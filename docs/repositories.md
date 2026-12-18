@@ -1,31 +1,33 @@
 # Repositories
 
-A team connects its GitHub or GitLab once, and its projects link a
+An organization connects its GitHub or GitLab once, and its projects link a
 repository and a branch through that connection. What the link is for next
 (deploying on a push to that branch, checks on a pull request, koder
 cloning and pushing a branch) builds on it; today the link is kept and
 shown, and GitHub's pushes are recorded for that work.
 
-## Connecting the team
+<span id="connecting-the-team"></span>
 
-**Team settings → Git** (or `foldrun team git connect github|gitlab`).
+## Connecting the organization
+
+**Organization settings → Git** (or `foldrun organization git connect github|gitlab`).
 Owners and admins of every project connect and disconnect; editors link
-projects; everyone in the team sees the list.
+projects; everyone in the organization sees the list.
 
 - **GitHub.** foldrun is a GitHub App. *Connect GitHub* sends you to
-  GitHub to install it on your account or an organisation, on all its
+  GitHub to install it on your organization or an organisation, on all its
   repositories or the ones you pick. When you come back, foldrun checks with
   your own GitHub sign-in that you can see that installation and that the
-  account it is on is yours, or an organisation you are an owner or admin
+  organization it is on is yours, or an organisation you are an owner or admin
   of (reading one of its repositories is not enough), then gives that
   sign-in back: nothing of yours is kept. One installation belongs to
-  one team; another team trying to connect the same one is refused.
+  one organization; another organization trying to connect the same one is refused.
   *Use an installation you already have* picks one your GitHub account
   already has, without installing again. An organisation member who may not
   install asks its owners; GitHub tells them, and once they approve you
   pick it with *Use an installation you already have*.
 - **GitLab.** *Connect GitLab* asks you to authorise foldrun's GitLab
-  application (scope `api`). Its tokens are kept sealed under your team's
+  application (scope `api`). Its tokens are kept sealed under your organization's
   own key and refreshed when they near their end.
 
 A connection is finished in the browser where you are signed in, by the
@@ -38,14 +40,14 @@ repository and the permissions the read needs, and forgets it.
 
 **Disconnect** removes the connection and unlinks every project linked
 through it. For GitLab its access is given back to GitLab. For GitHub the
-App stays installed on the account until its owner removes it in GitHub's
+App stays installed on the organization until its owner removes it in GitHub's
 settings (Applications, then Installed GitHub Apps); when they
 do, GitHub tells foldrun and the connection goes on its own. A suspended
 installation is marked and nothing reads through it until it is lifted.
 
 ## Linking a project
 
-**Project settings → Repository** (or `foldrun workspace repo link
+**Project settings → Repository** (or `foldrun project repo link
 <connection> <owner/name> [--branch <b>] --to <project>`). Pick a connection,
 search its repositories, choose one, and the branch to follow (its default
 when left empty). foldrun checks with GitHub or GitLab that the connection
@@ -58,7 +60,7 @@ deleting the project removes it.
 
 `repo.connected`, `repo.disconnected`, `repo.linked`, `repo.unlinked` and
 `repo.installation_removed` (GitHub said the App was uninstalled) are in
-the team's audit log.
+the organization's audit log.
 
 ## For the operator
 

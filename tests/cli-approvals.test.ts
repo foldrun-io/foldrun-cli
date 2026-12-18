@@ -561,7 +561,7 @@ test("every one of them works from an account folder, a flat one, and nowhere in
   const flat = path.join(home, "solo");
   await cli(["init", flat, "--flat"]);
 
-  for (const cwd of [account, path.join(account, "workspaces", "blog-desk"), flat, os.tmpdir()]) {
+  for (const cwd of [account, path.join(account, "projects", "blog-desk"), flat, os.tmpdir()]) {
     for (const command of [["approvals"], ["runs"]]) {
       const r = await cli([...command, "--url", s.url, "--token", "k"], { cwd });
       assert.equal(r.code, 0, `${command[0]} in ${cwd}: ${r.out}`);

@@ -163,13 +163,13 @@ test("inbox read --all marks every unread item read, in calls of 200; a tab flag
   const items = Array.from({ length: 250 }, (_, i) => ({ id: `i${i}`, read: i % 50 === 0, kind: "run", bucket: "mine" }));
   const s = await serve({ "GET /v1/me/inbox": () => ({ person: "me@acme.test", items, counts: {} }), "POST /v1/me/inbox": () => ({ ok: true }) });
   const r = await at(s.url, "inbox", "read", "--all");
-  const team = await at(s.url, "inbox", "read", "--all", "--team", "--project", "blog-desk");
+  const team = await at(s.url, "inbox", "read", "--all", "--organization", "--project", "blog-desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(team.code, 0, team.out);
   const gets = s.seen.filter((x) => x.method === "GET");
   assert.equal(gets[0].query.get("bucket"), "all");
-  assert.deepEqual(Object.fromEntries(gets[1].query), { bucket: "team", workspace: "blog-desk" });
+  assert.deepEqual(Object.fromEntries(gets[1].query), { bucket: "organization", workspace: "blog-desk" });
   const posts = s.seen.filter((x) => x.method === "POST").slice(0, 2).map((x) => JSON.parse(x.body));
   assert.equal(posts[0].ids.length, 200);
   assert.equal(posts[1].ids.length, 45);

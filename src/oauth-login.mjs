@@ -134,10 +134,11 @@ export async function exchange(/** @type {(path: string, init: RequestInit) => P
   const body = await res.json().catch(() => ({}));
   // A key or nothing (Codex): an empty one stored would replace a working sign-in with one that opens nothing.
   if (!res.ok || typeof body.access_token !== "string" || !body.access_token.trim()) throw new Error(body.error_description ?? body.error ?? `HTTP ${res.status}`);
-  const a = body.account ?? {};
+  const a = body.organization ?? body.account ?? {};
   // The team it signed in to, or no sign-in (Codex): without it the saved profile could not be matched.
-  if (typeof a.team !== "string" || !a.team) throw new Error("the platform's answer did not name the team");
-  return { token: body.access_token, email: a.email_address ?? body.email ?? null, account: a.team, role: a.role };
+  const organization = a.organization ?? a.team;
+  if (typeof organization !== "string" || !organization) throw new Error("the platform's answer did not name the organization");
+  return { token: body.access_token, email: a.email_address ?? body.email ?? null, organization, role: a.role };
 }
 
 /** Whether the platform has this sign-in (/v1/signin/token answers an OAuth error to an empty request);

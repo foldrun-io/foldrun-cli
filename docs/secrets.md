@@ -10,8 +10,8 @@ git — which is what makes a project safe to commit.
 ## Setting one
 
 ```sh
-foldrun secrets set STRIPE_KEY               # this workspace's; prompted, never echoed
-foldrun secrets set STRIPE_KEY --account     # the account's, shared by every workspace
+foldrun secrets set STRIPE_KEY               # this project's; prompted, never echoed
+foldrun secrets set STRIPE_KEY --organization     # the organization's, shared by every project
 foldrun secrets set STRIPE_KEY --site api.stripe.com   # bound: never in a sandbox (below)
 foldrun secrets ls
 ```
@@ -28,7 +28,7 @@ PUT /v1/secrets   { "name": "STRIPE_KEY", "value": "sk_live_…" }
 |---|---|
 | `value` | a string — an API key, a password |
 | `file` | a PEM, a certificate, a service-account JSON |
-| `oauth2` | a connected third-party account (see below) |
+| `oauth2` | a connected third-party organization (see below) |
 | `service_account`, `ssh`, `api` | structured credentials the platform knows how to present |
 | `client_cert` | a certificate and key for mutual TLS, presented by the egress proxy |
 | `identity` | keyless cloud access: an audience, and tokens the platform signs (below) |
@@ -62,36 +62,36 @@ tokens (RFC 8705), which foldrun does not do.
 
 ## Scopes
 
-A secret lives at the **account** or in one **project**. An agent looks in
-its project first, then the account; a project secret shadows an account
+A secret lives at the **organization** or in one **project**. An agent looks in
+its project first, then the organization; a project secret shadows an organization
 one of the same name. The run trace says which scope each secret came from
 (`secret DATAFORSEO_LOGIN ← workspace scope`), so a project quietly falling
 back to a shared credential is visible rather than silent.
 
-Put a credential at the account when every project should use the same one
+Put a credential at the organization when every project should use the same one
 — your model provider, your email sender. Put it in a project when it is
 that job's — a customer's Search Console, a CRM key.
 
 ### Limited to some projects
 
-An account secret is open to every project by default. To share one
+An organization secret is open to every project by default. To share one
 credential with a few projects but not the rest — the way GitHub limits an
 organisation secret to selected repositories — limit it:
 
 ```sh
-foldrun secrets set STRIPE_KEY --account --workspaces sales,billing   # a new one, limited from the start
-foldrun secrets workspaces STRIPE_KEY sales billing   # only these two
-foldrun secrets workspaces STRIPE_KEY                 # which may use it
-foldrun secrets workspaces STRIPE_KEY --none          # no workspace
-foldrun secrets workspaces STRIPE_KEY --all           # every workspace again
+foldrun secrets set STRIPE_KEY --organization --projects sales,billing   # a new one, limited from the start
+foldrun secrets projects STRIPE_KEY sales billing   # only these two
+foldrun secrets projects STRIPE_KEY                 # which may use it
+foldrun secrets projects STRIPE_KEY --none          # no project
+foldrun secrets projects STRIPE_KEY --all           # every project again
 ```
 
-A script that read the list first can say so: `--if-workspaces sales,billing`
+A script that read the list first can say so: `--if-projects sales,billing`
 (or `all`, or `none`) changes it only while it is still that list, and is
 refused (409) when another admin changed it since — what Settings sends as
 `ifWorkspaces`.
 
-In the dashboard it is **Workspaces: all / selected** on the secret's row in
+In the dashboard it is **Projects: all / selected** on the secret's row in
 Settings → Secrets, and on the form that adds one; over the API,
 `PATCH /v1/secrets { name, workspaces }` (`null` for every project, `[]`
 for none), or `workspaces` on the `PUT` that stores the value. Given with the
@@ -101,7 +101,7 @@ secret **not set**, exactly as if it had never been stored: a run reports it
 missing, a tool test and a `notify:` or `telemetry:` header leave
 `${NAME}` unfilled, the egress proxy has nothing to fill, an MCP server does
 not get it, a notification email it sends does not go out through the
-account's `RESEND_API_KEY` or `EMAIL_FROM` (the platform's sender is used, if
+organization's `RESEND_API_KEY` or `EMAIL_FROM` (the platform's sender is used, if
 there is one), and the project's secret list and the editor's completions
 leave it out. A project's own secret of the same name still works there.
 
@@ -114,9 +114,9 @@ place on every list; deleting one takes it off first, so a new project
 given the old name inherits nothing. If a secret limited to it cannot be read
 with the platform's keys, the rename or delete is refused and names it — set
 it again or delete it, then try again. Only an admin with access to every
-project sets the limit, and the account's `RESEND_API_KEY` and `EMAIL_FROM`
-stay the owner's, signed in (no key, not even `foldrun login`). The account's own uses of a secret — its model key in
-Settings → Models, and the mail the platform sends for the account (password
+project sets the limit, and the organization's `RESEND_API_KEY` and `EMAIL_FROM`
+stay the owner's, signed in (no key, not even `foldrun login`). The organization's own uses of a secret — its model key in
+Settings → Models, and the mail the platform sends for the organization (password
 resets, invites, billing) — are not a project's and are not limited. A new
 value or a new site binding keeps the limit. Limiting a secret seals the list
 with the value, like `sites` (see [How they are kept](#how-they-are-kept)),
@@ -191,7 +191,7 @@ to api.resend.com stays literal. Every request through it is one line in
 the trace — `egress: POST api.resend.com/emails → 200 (312ms)
 [RESEND_API_KEY]` — and the model's own calls are grouped, `× 34`. Leases
 live in the worker's memory, or in Redis when the install has one — as
-ciphertext under the account's key, six-hour expiry — so a request may
+ciphertext under the organization's key, six-hour expiry — so a request may
 land on any worker behind the Service and still find its lease. Without
 a proxy configured (the CLI, a compose install without
 `FOLDRUN_EGRESS_URL`) an agent's sandbox gets everything materialised, as it always did.
@@ -269,7 +269,9 @@ sandbox. The run trace says which way each secret went:
 secrets: GA_KEY materialised in the sandbox for bash; DATAFORSEO_PASSWORD bound to sites — filled by the egress proxy, never in the sandbox; api tools and the model key go through the egress proxy
 ```
 
-## Connected accounts
+<span id="connected-accounts"></span>
+
+## OAuth connections
 
 Some third parties are connected rather than pasted — Google, GitHub,
 anything OAuth. Settings → Secrets → Connections walks the consent flow once and stores
@@ -291,7 +293,7 @@ connection keeps its own scopes, so one app serves any number of APIs from
 the same provider (an ads API in one secret, a search API in another), and
 **Reconnect** asks for that connection's scopes again. The provider decides
 what the app may ask for; foldrun only carries the words. From a terminal:
-`foldrun connect NAME --client <saved app> --scopes "<scopes>" --to <workspace>`.
+`foldrun connect NAME --client <saved app> --scopes "<scopes>" --to <project>`.
 
 How a connection is kept safe, whatever the provider:
 
@@ -386,7 +388,7 @@ Some places have no browser to send a consent through: a terminal over ssh,
 or a provider that will not redirect to your address. If a saved app's
 provider has a device authorization endpoint (RFC 8628; Discover finds it),
 the form shows **Connect with a code**. It gives you a short code and a page:
-open that page on any device, sign in as the account that owns the resource,
+open that page on any device, sign in as the organization that owns the resource,
 and type the code. foldrun stores the grant the moment the provider says yes,
 exactly as a browser consent would. From a terminal:
 `foldrun connect NAME --client <saved app> --device`, or `foldrun connect
@@ -450,13 +452,13 @@ The safest credential is none at all. A cloud that supports workload
 identity federation — AWS (`AssumeRoleWithWebIdentity`), Google Cloud
 (Workload Identity Federation), Microsoft Entra (federated credentials) —
 can trust **foldrun's signature** instead of a key you store: an agent's sandbox proves
-which account, project and agent it is, and the cloud gives it a
+which organization, project and agent it is, and the cloud gives it a
 short-lived credential of its own.
 
 1. In your cloud, trust this install as an OIDC provider: its issuer is
    shown by `foldrun identity` (and in the Connections form). Pin the
-   subject — `account:<account>:workspace:<workspace>:agent:<agent>` — at
-   least to your account, and the audience you choose.
+   subject — `account:<organization>:workspace:<project>:agent:<agent>` — at
+   least to your organization, and the audience you choose.
 2. `foldrun secrets set AWS_ID --kind identity --audience sts.amazonaws.com`
    (or Connections → Identity). Nothing secret is stored: only the audience.
 3. Name it in an agent's `secrets:`. The agent gets **`$AWS_ID_FILE`**: a
@@ -477,8 +479,8 @@ What it is and is not:
   agent's work in the run stops or ends.
 - Stopping the agent stops renewal; it cannot recall a token already issued,
   which expires within ten minutes on its own.
-- Within an account, a project or agent recreated under the same name
-  is the same subject: pin your trust policy to the account at least.
+- Within an organization, a project or agent recreated under the same name
+  is the same subject: pin your trust policy to the organization at least.
 - Who may run or edit an agent that names the identity may use it — as
   with every secret.
 - Not on a laptop: only an agent in a sandbox on a platform whose operator set
@@ -486,9 +488,9 @@ What it is and is not:
 
 ## How they are kept
 
-Every account has its own encryption key. Secrets are sealed under it, and
-the account keys are wrapped by one root key the platform holds. A stolen
-copy of one account's secrets file opens nothing without the root key, and
+Every organization has its own encryption key. Secrets are sealed under it, and
+the organization keys are wrapped by one root key the platform holds. A stolen
+copy of one organization's secrets file opens nothing without the root key, and
 the root key is not in any backup — every backup file, the platform's own
 configuration included, is encrypted to a key the platform does not hold. See
 [Security](security) and, for the CLI on your machine, [Running it yourself](self-hosting).

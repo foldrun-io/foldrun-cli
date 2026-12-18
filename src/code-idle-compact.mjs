@@ -434,7 +434,7 @@ export function guardedFetch(real, guard) {
  * @param {{ accountMoved?: boolean, stale?: boolean, modelChanged?: boolean, measureModel?: string, model?: string, toolsChanged?: boolean, now: number, lastAt: number, ttlMs: number, disk?: unknown, held?: unknown }} o
  */
 export function idleReady(o) {
-  if (o.accountMoved) return "account changed";
+  if (o.accountMoved) return "organization changed";
   if (o.stale) return "cache prefix changed";
   if (o.modelChanged) return "model changed";
   // measureModel is the model the measured turn asked for; a measure from an older version has none: skip.

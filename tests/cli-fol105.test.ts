@@ -2,7 +2,7 @@
 //
 //  - `foldrun login` and `whoami` named ~/.foldrun/credentials.json even when
 //    FOLDRUN_HOME had put the key somewhere else. They print the real file.
-//  - `workspace set network_enforce off` printed "✓ set" under an account that
+//  - `workspace set network_enforce off` printed "✓ set" under an organization that
 //    enforces it, and the workspace view said "does not ask to refuse" — while
 //    every run there was still refused (either level's true is enough). Both
 //    now say what a run actually gets.
@@ -43,13 +43,13 @@ test("login and whoami name the credentials file FOLDRUN_HOME chose, not ~/.fold
   }
 });
 
-/** A workspace whose AGENTS.md may say network_enforce, under an account that may. */
+/** A project whose AGENTS.md may say network_enforce, under an organization that may. */
 function platform(accountOn: boolean, workspaceOn: boolean) {
   let wsOn = workspaceOn;
   return serve({
     "/v1/projects/blog-desk/source": () => ({ path: "AGENTS.md", content: wsOn ? "---\nnetwork_enforce: true\n---\n" : "---\nname: blog-desk\n---\n" }),
     "/v1/projects/blog-desk/pause": () => ({ paused: null }),
-    "/v1/team/defaults": () => ({ defaults: { networkEnforce: accountOn } }),
+    "/v1/organization/defaults": () => ({ defaults: { networkEnforce: accountOn } }),
     "PATCH /v1/projects/blog-desk": (b) => {
       wsOn = JSON.parse(b).network_enforce === true;
       return { ok: true, name: "blog-desk", renamed: false, defaults: { timezone: null, budget: null, notify: null, networkEnforce: wsOn }, brokeWebhooks: [] };
@@ -57,37 +57,37 @@ function platform(accountOn: boolean, workspaceOn: boolean) {
   });
 }
 
-test("off under an account that enforces it: the write goes through, and it says runs are still refused", async () => {
+test("off under an organization that enforces it: the write goes through, and it says runs are still refused", async () => {
   const s = await platform(true, true);
-  const off = await at(s.url, "workspace", "set", "network_enforce", "off", "--to", "blog-desk");
-  const view = await at(s.url, "workspace", "--to", "blog-desk");
+  const off = await at(s.url, "project", "set", "network_enforce", "off", "--to", "blog-desk");
+  const view = await at(s.url, "project", "--to", "blog-desk");
   s.close();
   assert.equal(off.code, 0, off.out);
   assert.deepEqual(s.seen.filter((x) => x.method === "PATCH").map((x) => JSON.parse(x.body)), [{ network_enforce: false }]);
-  assert.match(off.out, /network\s+refused — the account enforces it/);
-  assert.match(off.out, /still refused here: the account enforces network_enforce — `foldrun account set network_enforce off`/);
-  assert.match(view.out, /network\s+refused — the account enforces it/);
+  assert.match(off.out, /network\s+refused — the organization enforces it/);
+  assert.match(off.out, /still refused here: the organization enforces network_enforce — `foldrun organization set network_enforce off`/);
+  assert.match(view.out, /network\s+refused — the organization enforces it/);
   assert.doesNotMatch(view.out, /does not ask to refuse/);
 });
 
-test("off under an account that does not: no warning, and the view says it is the account's", async () => {
+test("off under an organization that does not: no warning, and the view says it is the organization's", async () => {
   const s = await platform(false, true);
-  const off = await at(s.url, "workspace", "set", "network_enforce", "off", "--to", "blog-desk");
-  const view = await at(s.url, "workspace", "--to", "blog-desk");
+  const off = await at(s.url, "project", "set", "network_enforce", "off", "--to", "blog-desk");
+  const view = await at(s.url, "project", "--to", "blog-desk");
   s.close();
   assert.equal(off.code, 0, off.out);
   assert.doesNotMatch(off.out, /still refused/);
-  assert.match(view.out, /network\s+the account's — this file does not ask to refuse/);
+  assert.match(view.out, /network\s+the organization's — this file does not ask to refuse/);
 });
 
-test("a key that may not read the account still shows the workspace (the account's value unknown)", async () => {
+test("a key that may not read the organization still shows the project (the organization's value unknown)", async () => {
   const s = await serve({
     "/v1/projects/blog-desk/source": () => ({ path: "AGENTS.md", content: "---\nname: blog-desk\n---\n" }),
     "/v1/projects/blog-desk/pause": () => ({ paused: null }),
-    "/v1/team/defaults": () => ({ __status: 403, body: { error: "this key is scoped to workspaces" } }),
+    "/v1/organization/defaults": () => ({ __status: 403, body: { error: "this key is scoped to projects" } }),
   });
-  const view = await at(s.url, "workspace", "--to", "blog-desk");
+  const view = await at(s.url, "project", "--to", "blog-desk");
   s.close();
   assert.equal(view.code, 0, view.out);
-  assert.match(view.out, /network\s+the account's — this file does not ask to refuse/);
+  assert.match(view.out, /network\s+the organization's — this file does not ask to refuse/);
 });

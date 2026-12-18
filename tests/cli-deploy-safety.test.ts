@@ -200,7 +200,7 @@ test("pull and library listing report a platform without team shelf routes", asy
     for (const command of ["pull", "library"]) {
       const result = await cli([command, "--url", fake.url, "--token", "k"], { cwd: dest });
       assert.equal(result.code, 1, result.out);
-      assert.match(result.out, /does not serve the team shelf API/);
+      assert.match(result.out, /does not serve the organization shelf API/);
     }
     assert.equal(fs.existsSync(path.join(dest, "library")), false);
   } finally {
@@ -218,7 +218,7 @@ test("an unavailable shelf stops an account deploy before project writes", async
   try {
     const result = await run(dir, fake.url, "--yes");
     assert.equal(result.code, 1, result.out);
-    assert.ok(fake.seen.some(req => req.url === "/v1/knowledge"));
+    assert.ok(fake.seen.some(req => req.url === "/v1/organization/knowledge"));
     assert.ok(fake.seen.every(req => req.method === "GET"));
   } finally {
     fake.close();
@@ -235,18 +235,20 @@ test("deploy and pull carry project and library skill attachments as bytes", asy
   }
   let project: any;
   let shared: any;
+  const readShared = (_: string, q: URLSearchParams) => q.has("path") ? shared : { entries: shared ? [{ path: shared.path }] : [] };
   const fake = await serve({
     "/v1/version": () => ({ api: "2026-12-16", capabilities: { skillAttachments: true, projectRoutes: true } }),
     "/v1/projects/blog-desk/deploy": (body) => {
       project = JSON.parse(body).files.find((f: { path: string }) => f.path === rel);
       return { added: [rel], updated: [], removed: [], issues: [], warnings: [], blockedBy: [] };
     },
-    "PUT /v1/team/skills": (body) => { shared = JSON.parse(body); return { ok: true }; },
+    "PUT /v1/organization/skills": (body) => { shared = JSON.parse(body); return { ok: true }; },
     "/v1/projects": (_body, _q, headers) => headers["foldrun-version"] === "2026-12-16"
       ? { workspaces: [{ name: "blog-desk" }] }
       : failing(400, { error: `unknown API version ${API_VERSION}`, code: "unknown_api_version", known: ["2026-12-16"] }),
     "/v1/projects/blog-desk/source": (_, q) => q.has("path") ? project : { files: [rel] },
-    "GET /v1/team/skills": (_, q) => q.has("path") ? shared : { entries: shared ? [{ path: shared.path }] : [] },
+    "GET /v1/organization/skills": readShared,
+    "GET /v1/team/skills": readShared,
   });
   try {
     const push = await run(dir, fake.url, "--yes");
@@ -259,10 +261,11 @@ test("deploy and pull carry project and library skill attachments as bytes", asy
     const pull = await cli(["pull", "--url", fake.url, "--token", "k"], { cwd: dest });
     assert.equal(pull.code, 0, pull.out);
     assert.ok(fake.seen.some((x) => x.url === "/v1/projects" && x.headers["foldrun-version"] === "2026-12-16"));
-    for (const x of fake.seen.filter((x) => /\/(source|deploy|team\/skills)$/.test(x.url))) {
+    assert.ok(fake.seen.some((x) => x.url === "/v1/team/skills" && x.query.get("path") === "diagrams/logo.png"));
+    for (const x of fake.seen.filter((x) => /\/(source|deploy|(organization|team)\/skills)$/.test(x.url))) {
       assert.equal(x.headers["foldrun-version"], "2026-12-18", x.url);
     }
-    for (const root of ["workspaces/blog-desk", "library"]) assert.deepEqual(fs.readFileSync(path.join(dest, root, rel)), bytes);
+    for (const root of ["projects/blog-desk", "library"]) assert.deepEqual(fs.readFileSync(path.join(dest, root, rel)), bytes);
   } finally {
     fake.close();
   }
@@ -290,8 +293,8 @@ test("an encoded deploy never steps back, even if another server advertised atta
 test("a downgrade during identity lookup cannot change the apply or the next project's preview", async () => {
   const dir = flatWorkspace();
   const account = path.dirname(dir);
-  fs.mkdirSync(path.join(account, "workspaces"));
-  for (const name of ["one", "two"]) fs.cpSync(dir, path.join(account, "workspaces", name), { recursive: true });
+  fs.mkdirSync(path.join(account, "projects"));
+  for (const name of ["one", "two"]) fs.cpSync(dir, path.join(account, "projects", name), { recursive: true });
   const plan = () => ({ added: [], updated: [], removed: ["skills/print/logo.png"], issues: [] });
   const fake = await serve({
     "/v1/projects/one/deploy": plan,

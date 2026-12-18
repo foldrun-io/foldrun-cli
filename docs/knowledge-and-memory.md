@@ -14,7 +14,7 @@ one that repeats itself.
 ## Knowledge is given, not learned
 
 `knowledge/` at the project is read by every agent there; `knowledge/`
-inside an agent's folder by that agent alone; the account library's by
+inside an agent's folder by that agent alone; the organization library's by
 every project. Writing to any of them is denied outright — through the
 file tools and through a script. An agent that rewrites the price list it was
 handed has corrupted its own source of truth; what it discovers goes to
@@ -48,7 +48,7 @@ a push does not mention, so what was learned survives the next edit to the
 prompt.
 
 Memory is per agent by default; the project's `memory/` is shared by the
-desk, and the library's by the account.
+desk, and the library's by the organization.
 
 ## Finding it: search and history
 

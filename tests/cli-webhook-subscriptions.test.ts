@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { serve, at } from "./fake-platform.ts";
+import { run as runCommand } from "../src/commands.mjs";
 
 const sub = (over: Record<string, unknown> = {}) => ({
   id: "whs_1",
@@ -45,7 +46,7 @@ test("subscriptions lists each with its events, projects and secret hint", async
 
 test("add posts url, events and projects, and prints the secret once", async () => {
   const s = await serve({ "POST /v1/webhooks": () => ({ subscription: sub(), secret: SECRET }) });
-  const r = await at(s.url, "webhooks", "subscriptions", "add", "https://hooks.example.com/in", "--events", "failed, completed", "--workspaces", "desk,seo", "--description", "ops");
+  const r = await at(s.url, "webhooks", "subscriptions", "add", "https://hooks.example.com/in", "--events", "failed, completed", "--projects", "desk,seo", "--description", "ops");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0].method, "POST");
@@ -65,7 +66,7 @@ test("add without --events says how", async () => {
 
 test("set sends only what it names; --receiver is the new url, --url stays the platform's; a rotated secret is printed", async () => {
   const s = await serve({ "PATCH /v1/webhooks/whs_1": () => ({ subscription: sub({ enabled: false }), secret: SECRET }) });
-  const r = await at(s.url, "webhooks", "subscriptions", "set", "whs_1", "--receiver", "https://new.example/in", "--workspaces", "*", "--enabled", "false", "--rotate-secret");
+  const r = await at(s.url, "webhooks", "subscriptions", "set", "whs_1", "--receiver", "https://new.example/in", "--projects", "*", "--enabled", "false", "--rotate-secret");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(s.seen[0].body), { url: "https://new.example/in", workspaces: null, enabled: false, rotateSecret: true });
@@ -127,7 +128,7 @@ test("api spec --asyncapi saves the AsyncAPI document", async () => {
 
 test("add with --workspaces given empty sends it empty, for the platform to refuse — never every project", async () => {
   const s = await serve({ "POST /v1/webhooks": () => ({ subscription: sub(), secret: SECRET }) });
-  await at(s.url, "webhooks", "subscriptions", "add", "https://hooks.example.com/in", "--events", "failed", "--workspaces", "");
+  await at(s.url, "webhooks", "subscriptions", "add", "https://hooks.example.com/in", "--events", "failed", "--projects", "");
   s.close();
   assert.deepEqual(JSON.parse(s.seen[0].body).workspaces, []);
 });
@@ -164,18 +165,23 @@ test("near misses are refused, not dropped: --project, add --enabled, a word aft
   assert.equal(s.seen.length, 0, "nothing was sent");
 });
 
-test("add and set refuse a flag they do not read, so a misspelt scope never means every project", async () => {
-  const s = await serve({});
-  const r = await at(s.url, "webhooks", "subscriptions", "add", "https://x.example/", "--events", "failed", "--projects", "desk");
-  s.close();
-  assert.notEqual(r.code, 0);
-  assert.match(r.out, /--workspaces a,b/);
-  assert.equal(s.seen.length, 0);
+test("add and set refuse a flag they do not read, so a misspelt scope never means every project", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => assert.fail("an invalid scope must never be sent"));
+  const flags = { url: "https://platform.example.test", token: "fixture", project: "desk" };
+  await assert.rejects(
+    runCommand("webhooks", ["subscriptions", "add", "https://x.example/"], { ...flags, events: "failed" }, process.cwd(), null),
+    /does not read --project .*--projects a,b/,
+  );
+  await assert.rejects(
+    runCommand("webhooks", ["subscriptions", "set", "whs_1"], flags, process.cwd(), null),
+    /does not read --project .*--projects a,b/,
+  );
+  assert.equal(fetch.mock.callCount(), 0);
 });
 
 test("set --workspaces all names a project called all; only '*' widens to every project", async () => {
   const s = await serve({ "PATCH /v1/webhooks/whs_1": () => ({ subscription: sub() }) });
-  await at(s.url, "webhooks", "subscriptions", "set", "whs_1", "--workspaces", "all");
+  await at(s.url, "webhooks", "subscriptions", "set", "whs_1", "--projects", "all");
   s.close();
   assert.deepEqual(JSON.parse(s.seen[0].body), { workspaces: ["all"] });
 });

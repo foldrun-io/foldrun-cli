@@ -1,4 +1,4 @@
-// `foldrun account providers` — the account's own model keys, and whether
+// `foldrun organization providers` — the account's own model keys, and whether
 // each still answers.
 //
 //   node --test tests/cli-providers.test.ts
@@ -17,8 +17,8 @@ const checked = { checkedAt: "2026-09-24T01:00:00.000Z", results: [
 ] };
 
 test("lists what would be checked, marks the last check's verdicts, and a dead key is a non-zero exit", async () => {
-  const s = await serve({ "/v1/team/providers": () => ({ configured, lastCheck: checked }) });
-  const r = await at(s.url, "account", "providers");
+  const s = await serve({ "/v1/organization/providers": () => ({ configured, lastCheck: checked }) });
+  const r = await at(s.url, "organization", "providers");
   s.close();
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /✓ openrouter/);
@@ -28,13 +28,13 @@ test("lists what would be checked, marks the last check's verdicts, and a dead k
 
 test("never checked is said plainly, and --check asks the platform now", async () => {
   const s = await serve({
-    "GET /v1/team/providers": () => ({ configured, lastCheck: null }),
-    "POST /v1/team/providers": () => ({ ok: true, lastCheck: { ...checked, results: checked.results.map((x) => ({ ...x, ok: true, verdict: "ok" })) } }),
+    "GET /v1/organization/providers": () => ({ configured, lastCheck: null }),
+    "POST /v1/organization/providers": () => ({ ok: true, lastCheck: { ...checked, results: checked.results.map((x) => ({ ...x, ok: true, verdict: "ok" })) } }),
   });
-  const quiet = await at(s.url, "account", "providers");
+  const quiet = await at(s.url, "organization", "providers");
   assert.equal(quiet.code, 0, quiet.out);
   assert.match(quiet.out, /never checked yet/);
-  const now = await at(s.url, "account", "providers", "--check");
+  const now = await at(s.url, "organization", "providers", "--check");
   s.close();
   assert.equal(now.code, 0, now.out);
   assert.match(now.out, /all answering/);
@@ -42,8 +42,8 @@ test("never checked is said plainly, and --check asks the platform now", async (
 });
 
 test("an account on the platform's own credential has nothing to check", async () => {
-  const s = await serve({ "/v1/team/providers": () => ({ configured: [], lastCheck: null }) });
-  const r = await at(s.url, "account", "providers");
+  const s = await serve({ "/v1/organization/providers": () => ({ configured: [], lastCheck: null }) });
+  const r = await at(s.url, "organization", "providers");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /platform's credential/);

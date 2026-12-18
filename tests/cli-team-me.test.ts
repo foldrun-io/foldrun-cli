@@ -1,4 +1,4 @@
-// `foldrun team invite | role | access | remove` and `foldrun me` — the
+// `foldrun organization invite | role | access | remove` and `foldrun me` — the
 // person's acts from this machine's `foldrun login` (owner decision,
 // 4 Nov 2026). The platform decides who may; these pin what the CLI sends.
 //
@@ -17,9 +17,9 @@ const MEMBERS = {
 
 test("team invite posts the role, workspaces and address, and prints the full link once", async () => {
   const s = await serve({
-    "POST /v1/team": (body) => ({ ok: true, id: "inv_1", ...JSON.parse(body), path: "/signup?invite=tok", expires: "2026-11-12T00:00:00Z", sent: null, sendError: null }),
+    "POST /v1/organization": (body) => ({ ok: true, id: "inv_1", ...JSON.parse(body), path: "/signup?invite=tok", expires: "2026-11-12T00:00:00Z", sent: null, sendError: null }),
   });
-  const r = await at(s.url, "team", "invite", "new@acme.test", "--role", "viewer", "--workspaces", "sales,ops", "--no-send");
+  const r = await at(s.url, "organization", "invite", "new@acme.test", "--role", "viewer", "--projects", "sales,ops", "--no-send");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(s.seen[0].body), { role: "viewer", workspaces: ["sales", "ops"], email: "new@acme.test", send: false });
@@ -28,19 +28,19 @@ test("team invite posts the role, workspaces and address, and prints the full li
 });
 
 test("team invite --all opens every workspace; a role that is not one is refused before anything is sent", async () => {
-  const s = await serve({ "POST /v1/team": (body) => ({ ok: true, id: "i", ...JSON.parse(body), path: "/signup?invite=t", expires: "2026-11-12" }) });
-  const r = await at(s.url, "team", "invite", "--all");
+  const s = await serve({ "POST /v1/organization": (body) => ({ ok: true, id: "i", ...JSON.parse(body), path: "/signup?invite=t", expires: "2026-11-12" }) });
+  const r = await at(s.url, "organization", "invite", "--all");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(s.seen[0].body), { role: "editor", workspaces: null });
-  const bad = await at(s.url, "team", "invite", "--role", "owner");
+  const bad = await at(s.url, "organization", "invite", "--role", "owner");
   s.close();
   assert.notEqual(bad.code, 0);
   assert.equal(s.seen.length, 1);
 });
 
 test("team role finds the member by address in any case and patches their role", async () => {
-  const s = await serve({ "GET /v1/team": () => MEMBERS, "PATCH /v1/team/members/u2": (body) => ({ ok: true, ...JSON.parse(body), workspaces: ["sales"] }) });
-  const r = await at(s.url, "team", "role", "ed@acme.test", "viewer");
+  const s = await serve({ "GET /v1/organization": () => MEMBERS, "PATCH /v1/organization/members/u2": (body) => ({ ok: true, ...JSON.parse(body), workspaces: ["sales"] }) });
+  const r = await at(s.url, "organization", "role", "ed@acme.test", "viewer");
   s.close();
   assert.equal(r.code, 0, r.out);
   const patch = s.seen.find((x) => x.method === "PATCH")!;
@@ -49,32 +49,32 @@ test("team role finds the member by address in any case and patches their role",
 });
 
 test("team access sends the list, null for --all and [] for --none", async () => {
-  const s = await serve({ "GET /v1/team": () => MEMBERS, "PATCH /v1/team/members/u2": (body) => ({ ok: true, role: "editor", ...JSON.parse(body) }) });
-  for (const [args, want] of [[["--workspaces", "ops"], ["ops"]], [["--all"], null], [["--none"], []]] as const) {
-    const r = await at(s.url, "team", "access", "u2", ...args);
+  const s = await serve({ "GET /v1/organization": () => MEMBERS, "PATCH /v1/organization/members/u2": (body) => ({ ok: true, role: "editor", ...JSON.parse(body) }) });
+  for (const [args, want] of [[["--projects", "ops"], ["ops"]], [["--all"], null], [["--none"], []]] as const) {
+    const r = await at(s.url, "organization", "access", "u2", ...args);
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(JSON.parse(s.seen.filter((x) => x.method === "PATCH").at(-1)!.body), { workspaces: want });
   }
-  const none = await at(s.url, "team", "access", "u2");
+  const none = await at(s.url, "organization", "access", "u2");
   s.close();
   assert.notEqual(none.code, 0, "no scope given: refused");
 });
 
 test("team remove needs --yes with no terminal, then deletes", async () => {
-  const s = await serve({ "GET /v1/team": () => MEMBERS, "DELETE /v1/team/members/u2": () => ({ ok: true }) });
-  const asked = await at(s.url, "team", "remove", "ed@acme.test");
+  const s = await serve({ "GET /v1/organization": () => MEMBERS, "DELETE /v1/organization/members/u2": () => ({ ok: true }) });
+  const asked = await at(s.url, "organization", "remove", "ed@acme.test");
   assert.notEqual(asked.code, 0);
   assert.match(asked.out, /--yes/);
   assert.equal(s.seen.filter((x) => x.method === "DELETE").length, 0);
-  const r = await at(s.url, "team", "remove", "ed@acme.test", "--yes");
+  const r = await at(s.url, "organization", "remove", "ed@acme.test", "--yes");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen.filter((x) => x.method === "DELETE").length, 1);
 });
 
 test("a key made by hand gets the platform's refusal, which says to use foldrun login", async () => {
-  const s = await serve({ "GET /v1/team": () => MEMBERS, "PATCH /v1/team/members/u2": () => failing(401, { error: "this action needs a person — signed in, or their own `foldrun login` on this machine — not an API key made by hand" }) });
-  const r = await at(s.url, "team", "role", "u2", "viewer");
+  const s = await serve({ "GET /v1/organization": () => MEMBERS, "PATCH /v1/organization/members/u2": () => failing(401, { error: "this action needs a person — signed in, or their own `foldrun login` on this machine — not an API key made by hand" }) });
+  const r = await at(s.url, "organization", "role", "u2", "viewer");
   s.close();
   assert.notEqual(r.code, 0);
   assert.match(r.out, /foldrun login/);
@@ -82,10 +82,10 @@ test("a key made by hand gets the platform's refusal, which says to use foldrun 
 
 test("team transfer points at the browser and sends nothing", async () => {
   const s = await serve({});
-  const r = await at(s.url, "team", "transfer", "u2");
+  const r = await at(s.url, "organization", "transfer", "u2");
   s.close();
   assert.notEqual(r.code, 0);
-  assert.match(r.out, /Settings → Team/);
+  assert.match(r.out, /Settings → Members/);
   assert.equal(s.seen.length, 0);
 });
 

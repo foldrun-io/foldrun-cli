@@ -21,8 +21,8 @@ its index in `steps`. An entry carries:
 | `turns`, `systemPromptChars`, `stopReason` | model turns, summed across attempts; the system prompt's length in characters (it rides on every turn); why the last turn ended. With the events' `bytes`, these say where an agent's input tokens went. From 18 Oct 2026 |
 | `promptLayers` | the system prompt's layers, stable ones first: `name` (`persona`, `agents.md`, `skills`, `knowledge`, `rules`, … then `memory`, `state`, `clock`), `chars`, `hash` (12 hex characters of its SHA-256) and `stable: false` on the ones that change between runs. Two entries of one agent compared layer by layer say why the [prompt cache](budgets-and-billing#prompt-caching) missed; the run page and `foldrun report` do the comparison. From 20 Oct 2026 |
 | `costUsd`, `tokens`, `computeSecs`, `startupSecs` | what it cost and how long the sandbox lived — **summed across its attempts**. `tokens` is `{ input, output, cacheRead, cacheWrite }`: `input` is all input, and `cacheRead` and `cacheWrite` the part of it the [prompt cache](budgets-and-billing#prompt-caching) served and stored. Entries recorded before 18 Oct 2026 have only `input` and `output` |
-| `startup` | where the agent's first seconds went: when each start-up phase ended, in seconds since the agent started — `services` (the account's search/browser pods up), `room` (room on the cluster to start — see [Budgets and billing](budgets-and-billing)), `applied` (sandbox created), `ready`, `files` (project copied in), `go` (agent released), `shim`, `system` (system packages restored), `driver`, `imports`, `tools` (runtime and tools built) and `model` (the model's first text or tool call). `services` can end after `ready` and `files`: the search and browser pods boot beside the agent's pod, and `go` waits for them. Only the phases the agent went through; `null` for an agent that ran in-process, absent before 17 Oct 2026. The last attempt's |
-| `image` | which runner image the agent's sandbox ran (isolated runs on a cluster): `variant` `full` or `slim`, `why`, and `pod: true` when an agent that browses ran slim and browsed through the account's browser pod ([slim images and a lost pod](tools#slim-images-and-a-lost-pod)) |
+| `startup` | where the agent's first seconds went: when each start-up phase ended, in seconds since the agent started — `services` (the organization's search/browser pods up), `room` (room on the cluster to start — see [Budgets and billing](budgets-and-billing)), `applied` (sandbox created), `ready`, `files` (project copied in), `go` (agent released), `shim`, `system` (system packages restored), `driver`, `imports`, `tools` (runtime and tools built) and `model` (the model's first text or tool call). `services` can end after `ready` and `files`: the search and browser pods boot beside the agent's pod, and `go` waits for them. Only the phases the agent went through; `null` for an agent that ran in-process, absent before 17 Oct 2026. The last attempt's |
+| `image` | which runner image the agent's sandbox ran (isolated runs on a cluster): `variant` `full` or `slim`, `why`, and `pod: true` when an agent that browses ran slim and browsed through the organization's browser pod ([slim images and a lost pod](tools#slim-images-and-a-lost-pod)) |
 | `browserPod` | on an agent that browsed through the pod from slim: `reconnects` (tries), `reconnected` (how many got through: the call went on after it) and `closedAgain` (how many reached the pod only for the call to drop again at once, when any did); when the pod was lost, `lost` (`cause` `lost` or `needs-full`, and `detail`) and `writes` (what the agent had written by then, worded); then `fallback: "browser pod lost; re-ran on full"` when it had only read and ran again on the full image, or `failure` — `browser pod died after the step had written <what>` — when it had written and was not re-run |
 | `tries` | one row per attempt, oldest first (and a `status: "lost"` row, `image: "slim"`, before the full re-run when the browser pod was lost under a slim agent that had only read — see [tools](tools#slim-images-and-a-lost-pod)): `n` (the try, numbered in the order they ran), `attempt` (the agent's attempt it belongs to, only when that is not `n` — the full re-run after a lost slim try 1 is `n: 2, attempt: 1`), `status`, `costUsd`, `tokens`, `turns`, `computeSecs`, `startedAt`, `finishedAt`, the attempt's `image` and its `browserPod` line when it had one, and the attempt's last `error` when it failed. An agent with `retry: 2` that failed twice and then passed has three rows, and its `costUsd` is all three — the run's spend, the flow's `budget:` and the bill read the agent's figure, so the figure is the total. A retry is handed what is left of the agent's own `budget:` after the failed attempt spent, and nothing left means no retry, said on the record |
 | `item` | for a fan-out instance, which item this one handled |
@@ -36,7 +36,7 @@ An agent that opens with "I'll start by…" makes all three useless.
 
 ## The run page
 
-Every run has a page of its own, `/dashboard/<workspace>/runs/<run>`, and
+Every run has a page of its own, `/dashboard/<project>/runs/<run>`, and
 every list, card, alert and search result that names a run opens it; the
 old `?run=` links still land there. It opens on the answer: how the run
 ended — status and the agent's verdict read together, so a run that
@@ -54,7 +54,7 @@ handed from earlier groups, what it returned, its cost, and how many times it
 reached for a path it was not allowed and was refused (see [Security](security)).
 A **start-up** chip in an agent's header says how long it took the agent to
 reach the model's first word; hover it for each phase's share. When the
-account's search or browser pod was still booting as the agent's pod came up,
+organization's search or browser pod was still booting as the agent's pod came up,
 `services` reads as its own lane (`services 8.00s alongside the pod`), the
 pod's phases keep their own shares, and `go` says how long it was held for
 the services (`go +0.10s (held 4.00s for services)`). The project's
@@ -89,7 +89,7 @@ only one kind, errors included; **full height** shows all of it at once. An
 agent that drove a browser shows it live, then plays its recordings — see
 [Tools](tools#watching-it-live-and-the-recording).
 
-The account's home opens on **mission control**: what is **running now**
+The organization's home opens on **mission control**: what is **running now**
 (each run's agent and its place in the flow, and anything running over an hour flagged), what
 **needs attention** (every open [issue](#issues), anything waiting for an
 approval or an answer, and anything stuck), and every
@@ -151,7 +151,7 @@ read, so runs recorded earlier have them too.
 What each says:
 
 - **A limit is said in figures.** *This step asks for 8 GiB of memory; one
-  step on this account may hold 4 GiB* — ask for less with `size:` or
+  step on this organization may hold 4 GiB* — ask for less with `size:` or
   `resources:`, or a plan that allows more. *The step ran out of memory.
   Memory limit: 4 GiB; last recorded peak: 3.9 GiB* — a larger `size:` or
   `resources: { memory: … }`. The same for cores, disk and `timeout:`. An
@@ -170,7 +170,7 @@ What each says:
   with the run's id. Only the platform writes this (an agent's own output
   saying the words is not one).
 - A budget, a stop, the model's cap or credential, a check that did not hold
-  and the account's own code each say so in their own words; anything else
+  and the organization's own code each say so in their own words; anything else
   is the agent's last error as it was, classed `platform_error` — a bucket,
   not a finding that the platform was at fault.
 
@@ -207,7 +207,7 @@ its commit) — and **how long it queued** before that. An agent that runs after
 an approval, or after a deploy mid-run, may run newer files than that.
 
 A project that should keep no content writes `capture: metadata` in its
-`AGENTS.md` (or the account's): model calls, tool names, sizes and timings
+`AGENTS.md` (or the organization's): model calls, tool names, sizes and timings
 are still recorded, inputs and outputs are not.
 
 ## The trace tree
@@ -239,11 +239,11 @@ telemetry:
     authorization: ${OTEL_TOKEN}             # a vault secret, by name
 ```
 
-In the account's `AGENTS.md` (Settings → Policies → Observability → *Send runs to your
-tracing*, or `foldrun account telemetry set <url> --header
+In the organization's `AGENTS.md` (Settings → Policies → Observability → *Send runs to your
+tracing*, or `foldrun organization telemetry set <url> --header
 authorization='${OTEL_TOKEN}'`), or a project's, which replaces the
-account's whole. Every run that finishes is sent as one trace. Resource
-attributes name the account, project, flow and run. Ids come from the
+organization's whole. Every run that finishes is sent as one trace. Resource
+attributes name the organization, project, flow and run. Ids come from the
 run's, so a run sent twice is one trace. Test runs are not sent.
 
 The spans follow the [OpenTelemetry GenAI semantic
@@ -291,7 +291,7 @@ beside the spec's names for one release, then dropped; move queries to
 `gen_ai.response.finish_reasons` and `gen_ai.usage.cache_read.input_tokens`
 / `cache_write.input_tokens`.
 
-*Send a test trace* (`foldrun account telemetry test`) sends one made-up run
+*Send a test trace* (`foldrun organization telemetry test`) sends one made-up run
 and says what the collector answered. A header whose secret is not in the
 vault stops the send and says which; a token written into the file is
 refused by `foldrun check` and the deploy. The collector is reached like a
@@ -314,7 +314,7 @@ yours), and `GET …/runs` takes `tool`, `tool_error`, `agent`, `model`,
 
 ## Insights
 
-The account's **Observe** page opens with **Insights**: the problems that keep
+The organization's **Observe** page opens with **Insights**: the problems that keep
 costing without failing anything, found in the last week of runs with nothing
 to set up. Each says what it is, why it happens, what to do, about how many
 credits it cost, and links the runs it was seen in:
@@ -334,7 +334,7 @@ days — with the one of the same length before it: the completion rate and
 what was charged, each with its change; **why runs went wrong**, the
 platform's causes first (no desk edit fixes those), then the desks' by how
 often; every desk, worst first; and the **agents** and **tools to watch**.
-`foldrun observe` prints the same analysis under its one-row-per-workspace
+`foldrun observe` prints the same analysis under its one-row-per-project
 table, over the same 7 days unless `--since` says otherwise; `GET
 /v1/observe` answers it.
 
@@ -398,7 +398,7 @@ missed schedules never close on their own.
 The **Issues** page lists them (Open, Snoozed, Resolved, All; a project's
 own from its home), Home lists the open ones under Needs attention, and
 `foldrun issues` and `GET /v1/issues` are the same list. A platform issue
-belongs to the account: closing it needs access to every project.
+belongs to the organization: closing it needs access to every project.
 
 Each agent also has an **Activity** page: every time it has worked, across
 flows and direct runs, with that work's own headline. It is where "how has
@@ -406,7 +406,7 @@ this agent been going" is answered without opening runs one at a time.
 
 ## Your inbox
 
-**Inbox**, top right and under View in the account's sidebar, is what waits
+**Inbox**, top right and under View in the organization's sidebar, is what waits
 on *you*, across every project you may see, in one list: gates to approve,
 questions agents are asking, open [issues](#issues), [proposed
 fixes](evals#proposed-fixes) to review, and your own runs that went wrong.
@@ -415,9 +415,9 @@ Three tabs that never mix:
 
 | tab | what is in it |
 |---|---|
-| **For me** | assigned to you: you are named in the flow's `approvers:`, you own the flow or agent (`owner:`, down to the project's and the account's), or you asked for the proposal |
+| **For me** | assigned to you: you are named in the flow's `approvers:`, you own the flow or agent (`owner:`, down to the project's and the organization's), or you asked for the proposal |
 | **Started by me** | runs you started: one that failed or ended BLOCKED or BAD in the last week, a gate on one (someone else must decide it — your own approval is refused), a question one is asking |
-| **Team** | everything else waiting in your projects, for whoever picks it up — a gate anyone may decide, an issue nobody owns |
+| **Organization** | everything else waiting in your projects, for whoever picks it up — a gate anyone may decide, an issue nobody owns |
 
 Nothing is kept in it: each item is read from where it lives and leaves on
 its own when it is done there — the gate decided, the issue resolved, the
@@ -428,7 +428,7 @@ for everyone else, and the gate is not decided. An item names its occurrence,
 so an issue that happens again after you set it aside comes back. The count
 on the top bar is what is unread in For me and Started by me.
 
-`foldrun inbox` prints the same (`--team`, `--all`, `--kind approval`); a key
+`foldrun inbox` prints the same (`--organization`, `--all`, `--kind approval`); a key
 reads the inbox of the person who minted it, within the key's own projects.
 The API is `GET /v1/me/inbox`.
 
@@ -462,7 +462,7 @@ role but no address, so a key is not caught by the self-approval rule and
 only an `approvers:` list constrains it.
 
 **How long it waits.** By default, forever — which also means the run holds
-its place in the account's concurrency for as long as nobody looks. A flow's
+its place in the organization's concurrency for as long as nobody looks. A flow's
 `approve_within:` stamps a deadline when the gate opens; past it the gate is
 **rejected**, the run fails, and the destination hears why. Rejection is the
 only safe way for a clock to answer a question a person was asked.
@@ -491,7 +491,7 @@ What the platform does on a test run, in the order an agent meets it:
 |---|---|
 | the egress proxy | any `POST`, `PUT`, `PATCH` or `DELETE` to a host that is not a model provider or a read-only service is **refused** with `403` and a JSON body `{ "test_mode": true, "would_have": { method, host, path, to, body } }`. A Resend `POST /emails` is instead **redirected**: the recipients become `delivered@resend.dev` (Resend's sink), the subject is prefixed `[TEST] `, and the call goes through — so a desk still gets a real message id. Reads (`GET`, `HEAD`, `OPTIONS`) pass. A host with no granted secret is refused as always |
 | the sandbox | secrets whose name says they can send — `RESEND_API_KEY`, `TWILIO_*`, `GETREACH_API_KEY`, `GITHUB_TOKEN`, `MONDAY_API_TOKEN`, `OI_CRM_API_KEY`, `CLOUDFLARE_*`, `LINKEDIN_*`, `MEDIUM_COOKIES`, `TIKTOK_*` — are **withheld**: the env var reads `TEST_MODE_WITHHELD`, so a script that never checked fails at the provider with an auth error rather than sending. An agent granted a script tool marked `outward: true` gets no real secret at all; one granting a tool marked `test_mode: allow` gets them all. The sandbox also has `FOLDRUN_TEST_MODE=1` and `FOLDRUN_RUN_TEST=1`, for scripts that branch on it. The http tools still go through the proxy, where the table above applies |
-| the browser | the agent is handed no account [browser pod](tools#where-the-browser-runs): the tool launches Chromium inside the run pod, which the run namespace's policy denies the internet, so a `web action=browse` call fails closed rather than fetching the world through a pod the policy does not select |
+| the browser | the agent is handed no organization [browser pod](tools#where-the-browser-runs): the tool launches Chromium inside the run pod, which the run namespace's policy denies the internet, so a `web action=browse` call fails closed rather than fetching the world through a pod the policy does not select |
 | the write-back | `state/` and `storage/` go into the sandbox as they are; what the agent wrote there comes out under `runs/<id>/test-writes/state/…` and `…/storage/…`, and the project's copies are untouched. Each later agent of the run gets those writes laid over its copy, times kept, so a flow that hands work on through `storage/` is tested as it runs live — the agent's log says how many files it sees. Nothing is harvested to the file store and nothing under `storage/public/` is published |
 | the record | `test: true`; the summary opens with `[test]`; a **TEST** badge beside the status in the runs list and on the run page; every refusal, redirect, diversion and withheld secret is an event carrying an `effect`, and the run page's **Test run** panel lists them — "would have written state/sends.md, +3 lines" |
 | the rest | gates still park, and the approve page says it is a test run; notifications go out only for `failed`; a `trigger: flow` chained on a test run starts as a test run |
@@ -540,7 +540,7 @@ The hardest question this platform gets is not about a run — it is about a
 run that does not exist. Every honest answer to it is a thing that
 deliberately did not happen: a duplicate delivery, a burst still being
 waited out, a throttled trigger, a flow switched off after a bad week, an
-`overlap: skip`, a fire missed while nothing was running, an account that
+`overlap: skip`, a fire missed while nothing was running, an organization that
 already had its most runs waiting (*too many runs waiting* —
 [how many runs may wait](budgets-and-billing#how-many-runs-may-wait)).
 
@@ -759,13 +759,13 @@ on code they share: the way two people at one keyboard would, without either
 laptop having to stay open.
 
 - **Let someone in**: `foldrun sessions share ana@example.com` (in koder,
-  `/sessions share ana@example.com`). Someone not in the account is invited
+  `/sessions share ana@example.com`). Someone not in the organization is invited
   as an editor of this project and mailed; a member without the project is
   given it. It prints one line to send them:
   `foldrun sessions join acme/desk`.
 - **Join**: they paste that line (`/sessions join acme/desk` in koder). The
   invite waiting for them is taken and the session opened. Signed in to
-  their own team, they need no second login: their sign-in gets one for
+  their own organization, they need no second login: their sign-in gets one for
   acme as well (`✓ signed in to acme with your own sign-in`), kept beside
   their own, which stays the one every other command uses. Signing out
   of their own (`foldrun logout`) signs out of both. A key set with `--token` or `FOLDRUN_TOKEN`
@@ -775,7 +775,7 @@ laptop having to stay open.
   there is more than one to open (this folder's project and the ones
   joined from this computer) `/sessions shared` lists them;
   `/sessions shared acme/desk` opens one by name. The list holds every
-  shared session you can reach in any of your teams, each with what is new
+  shared session you can reach in any of your organizations, each with what is new
   since you last looked; entering one is your join, and every member sees
   `Bijan joined` once. The prompt reads `shared · acme/desk ❯` and the status line
   `shared · acme/desk · 3 people`; the last ten turns print, then it goes
@@ -804,8 +804,8 @@ laptop having to stay open.
   code, never what you did. Reading the session anywhere — koder, `foldrun
   sessions shared`, the dashboard — counts as looking. `foldrun sessions
   shared all` lists them all from a terminal, and the dashboard's overview
-  shows them under **Shared sessions**, one click to open (another team's
-  switches the dashboard to that team first). All of it is free.
+  shows them under **Shared sessions**, one click to open (another organization's
+  switches the dashboard to that organization first). All of it is free.
 - **Take a turn from a terminal or a script**: `foldrun sessions shared
   send "add a login page"` follows the turn live and ends with it (exit 0
   when it is done, 1 otherwise; `--no-wait` leaves it running; `--json` the
@@ -823,10 +823,10 @@ laptop having to stay open.
   each turn made, who is running one now. There is no private turn here; a
   person's own `foldrun code` sessions stay theirs alone.
 - **No one's secrets**: a shared turn gets no secret at all — none the agent
-  declares, none an API names, none of the account's — because it runs for
+  declares, none an API names, none of the organization's — because it runs for
   everyone in the project. Code that needs a key gets it in a person's own
   session.
-- **Who pays**: the project's account, as for any cloud turn; the turn's
+- **Who pays**: the project's organization, as for any cloud turn; the turn's
   starter is recorded.
 - **Work on your laptop too**: `foldrun sessions shared pull [dir]` writes the
   shared code into a folder and remembers its revision; `publish [dir]` sends
@@ -948,8 +948,8 @@ to**, and a rerun keeps it. The full rules are in
 
 ## End customers
 
-When your account serves people of your own — a product built on foldrun,
-with many users behind one account — say which of them a run is for:
+When your organization serves people of your own — a product built on foldrun,
+with many users behind one organization — say which of them a run is for:
 **`customer`**, an id you choose (1–128 of letters, digits and `. _ : @ -`).
 It is opaque: you map it to a person, foldrun never does, and it must not be
 personal data (an email, a name).
@@ -965,21 +965,21 @@ re-run is for the same customer.
 What follows from it:
 
 - **Held alone.** Each customer is held to its own limits, checked before the
-  account's own: by default **30 run starts a minute** and **10 runs open at
+  organization's own: by default **30 run starts a minute** and **10 runs open at
   once** (queued, running or waiting at a gate, across every project). One
   customer past a limit is refused while your other customers carry on: too
   many starts is `429` with `Retry-After` and code `customer_rate`; too many
   open is `429` with code `customer_open_runs` — one must finish first. Open
   runs are counted from the runs themselves, so two starts at once cannot both
-  take the last place. Runs that name no customer are held to the account's
+  take the last place. Runs that name no customer are held to the organization's
   limits alone, as before.
 - **A daily spend of its own.** Set **model spend a day** and each customer's
   calls on foldrun's models may be charged at most that much in a UTC day,
-  held with the account's daily limit — each call at the most it could cost —
+  held with the organization's daily limit — each call at the most it could cost —
   so calls at once cannot pass it together. A run past it is refused at its
   next model call. None is set by default. `GET /v1/customers/usage?days=7`
   and `foldrun customers usage` show what each customer was charged, to a
-  caller with every project: the list is the whole account's.
+  caller with every project: the list is the whole organization's.
 - **Blocked.** An admin with every project can block a customer
   (API keys → Customers, `foldrun customers block <id>`, or
   `PUT /v1/customers/<id>/block`). Its runs are refused at start (`403`,
@@ -994,7 +994,7 @@ What follows from it:
   them.
 
 - **Counted by the plan.** On foldrun's hosted platform each id your runs
-  and gateway calls name is recorded as one of the account's end customers
+  and gateway calls name is recorded as one of the organization's end customers
   ([plan limits](budgets-and-billing#plan-limits)), before the run or call
   goes on. An admin over every project sees them in API keys → Customers,
   `foldrun customers tracked` or `GET /v1/customers/tracked`; adds ids by
@@ -1007,11 +1007,11 @@ What follows from it:
   else. Once the plan's figure is enforced, a **new** id past it is
   refused `402 plan_limit`; an id already recorded never is.
 
-The limits are the account's to change, in API keys → Customers,
+The limits are the organization's to change, in API keys → Customers,
 with `PATCH /v1/customers`, or `foldrun customers limits --max-open-runs 20
 --daily-model-usd 5` (`default`, or `none` for the spend, puts one back).
 A customer is a grouping and a limit, not an access boundary: anyone who may
-start runs in the account may name any customer. To make sure nothing slips
+start runs in the organization may name any customer. To make sure nothing slips
 past the limits by leaving the id out, mark the key your product uses
 **Require a customer id** (API keys, `foldrun keys create <label>
 --require-customer`, or `foldrun keys set <id> --customer required`): every
@@ -1024,7 +1024,7 @@ Every agent records what it cost. A flow's `budget:` (or the start's
 `budget`) is checked before each group: once the run has spent it, the run
 pauses at a budget gate and asks a person to continue once, continue with
 more, or stop ([a run's budget](flows#a-runs-budget)); a stop fails the run,
-kind `budget`. The project's and the account's `budget:` over time sit above
+kind `budget`. The project's and the organization's `budget:` over time sit above
 that. See [Budgets and billing](budgets-and-billing).
 
 ## How long a run is kept
@@ -1044,9 +1044,9 @@ Sooner is yours to decide:
   `foldrun runs rm <run-id> [<run-id>…]` (`DELETE …/runs/<id>`; a run still
   going is stopped first);
 - everything that started before a date: `foldrun runs rm --until 30d`
-  (or `--until 2026-08-01`, `--to <workspace>`, `--dry-run`), which is
+  (or `--until 2026-08-01`, `--to <project>`, `--dry-run`), which is
   `POST …/runs/bulk { action: "delete", until }` — finished runs only;
-- the whole account: close it (Settings → General → Close this account); the platform team then
+- the whole organization: close it (Organization → General → Close organization); the platform operator then
   deletes its data.
 
 Deleting needs an admin (`project:manage`). What the charge was stays on
@@ -1066,13 +1066,13 @@ list needs — id, flow, status, summary, times, and each agent's name,
 status, cost, tokens, seconds and last error — never a reply or a trace. It
 is written with the record and repaired from the directory by any reader
 that finds a row missing, stale, or orphaned, so it is never trusted over
-the files. The runs pages and the account-wide list read it; a run still
+the files. The runs pages and the organization-wide list read it; a run still
 live is read whole; a finished run's reply and trace are opened by id.
 
 The list pages by position, not by number: `GET …/runs` answers `next`, a
 cursor for the runs older than the last one it sent, and `before=<next>`
 asks for that page, so runs that start meanwhile shift nothing. One cursor
-pages every project, which is how `foldrun runs` pages the account:
+pages every project, which is how `foldrun runs` pages the organization:
 `--limit` sets the page, `--page 3` or `--before <cursor>` picks one (the
 command prints the next one's cursor), and `--all` reads every run that
 matches.

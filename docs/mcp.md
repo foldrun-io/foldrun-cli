@@ -2,7 +2,7 @@
 
 foldrun is an [MCP](https://modelcontextprotocol.io) server. An AI app that
 speaks MCP — Claude Code, Claude Desktop, Cursor, Codex — connects to your
-account and gets tools for what you would otherwise open the dashboard for:
+organization and gets tools for what you would otherwise open the dashboard for:
 what waits on you, the gates and questions, the runs and flows, a file, and
 the decisions — approve, answer, message, start, stop.
 
@@ -63,9 +63,9 @@ Claude Desktop, Cursor and other apps that take a JSON config:
 ```
 
 `foldrun mcp` forwards each message to the platform the CLI is signed in to,
-as the account `foldrun whoami` names — `--profile <name>` picks another
-signed-in account, `--url` and `--token` (or `FOLDRUN_URL`, `FOLDRUN_TOKEN`)
-another platform or key. The account is pinned when it starts — `foldrun use`
+as the organization `foldrun whoami` names — `--profile <name>` picks another
+signed-in profile, `--url` and `--token` (or `FOLDRUN_URL`, `FOLDRUN_TOKEN`)
+another platform or key. The organization is pinned when it starts — `foldrun use`
 in another terminal never moves a running session — and the key is read again
 for every message, so a sign-in another command renews is picked up; the
 renewal itself is checked again twice a day. Typed into a terminal it prints
@@ -80,7 +80,7 @@ claude mcp add --transport http foldrun https://<your platform>/v1/mcp \
   --header "Authorization: Bearer fr_api_..."
 ```
 
-**Connected apps** (under *In* in the team sidebar) shows this install's
+**Connected apps** (under *In* in the organization sidebar) shows this install's
 address and the same lines, above the apps already connected.
 
 ## Connected apps
@@ -103,7 +103,7 @@ foldrun mcp disconnect <id>        # asks first; --yes on a pipe
 What a connection may do is decided at every call, not only when it was
 approved: it acts as the person who approved it, at the lower of the role
 they chose then and the role they hold now, in the projects both allow. A
-person who leaves the account, or is made a viewer, takes their apps with
+person who leaves the organization, or is made a viewer, takes their apps with
 them. The access token lasts an hour and opens `/v1/mcp` only — sent to any
 other route it is refused. Refresh tokens rotate on every use, and one used
 twice disconnects the app: someone else has a copy. **Machine clients.** A program with no person to approve it, such as a
@@ -136,16 +136,16 @@ and that automatic disconnect are in the audit log (`mcp.connected`,
 
 | tool | does | route |
 |---|---|---|
-| `whoami` | the account, role and projects this key acts for | `GET /v1/me` |
-| `list_workspaces` | the projects it may open | `GET /v1/projects` |
-| `inbox` | what waits on you: approvals, questions, issues, proposed fixes, your failed runs (`bucket`, `kind`, `workspace`) | `GET /v1/me/inbox` |
+| `whoami` | the organization, role and projects this key acts for | `GET /v1/me` |
+| `list_projects` | the projects it may open | `GET /v1/projects` |
+| `inbox` | what waits on you: approvals, questions, issues, proposed fixes, your failed runs (`bucket`, `kind`, `project`) | `GET /v1/me/inbox` |
 | `list_approvals` | every gate waiting on a person, and every question an agent is asking | `GET /v1/approvals` |
 | `list_flows` | a project's flows | `GET …/flows` |
 | `list_agents` | a project's agents: what each is for and when it last ran | `GET …/agents` |
 | `list_runs` | recent runs, with outcome, summary and failure (`limit` up to 100, default 20; `flow` keeps that flow's among the newest 500) | `GET …/runs` |
 | `get_run` | one run in full | `GET …/runs/<id>` |
 | `read_file` | one file of a project's source (with its `sha256`), or the tree | `GET …/source` |
-| `check_workspace` | what `foldrun check` says about a workspace: findings with rule ids (`security: true` for the security rules alone) | `GET …/check` |
+| `check_project` | what `foldrun check` says about a project: findings with rule ids (`security: true` for the security rules alone) | `GET …/check` |
 | `run_flow` | start a flow (`task`, `test: true` for a [test run](runs#test-runs), `context` for a turn of a [conversation](runs#conversations), `inputs` for [files](runs#inputs)) | `POST …/flows/<flow>/run` |
 | `run_agent` | run one agent on a task of your own, in its own sandbox, no flow needed (`task`, `test: true` for a [test run](runs#test-runs), `context` for a turn of a [conversation](runs#conversations), `inputs` for [files](runs#inputs)); answers a run id at once — read it with `get_run` | `POST …/agents/<agent>/run` |
 | `decide_approval` | approve or reject a gate (`note`, `step` — which waiting agent, its index in the run from 0; `gate` — the opening's id from `list_approvals`, so the decision never reaches one that opened since) | `POST …/runs/<id>/approve` |
@@ -156,7 +156,7 @@ and that automatic disconnect are in the audit log (`mcp.connected`,
 | `send_session_message` | message a koder session (`to`, `text`, `from` your return address); it reads it at its next turn | `POST …/sessions/<id>/messages` |
 | `session_messages` | what a conversation was sent — your inbox with `waiting: true`, a thread with `with` | `GET …/sessions/<id>/messages` |
 | `mark_session_messages_read` | mark the ids you read, so they stop showing as waiting | `POST …/sessions/<id>/messages/take` |
-| `create_workspace` | a new, blank project — an `AGENTS.md` and nothing else; refused when the name is taken | `POST /v1/projects` |
+| `create_project` | a new, blank project — an `AGENTS.md` and nothing else; refused when the name is taken | `POST /v1/projects` |
 | `write_file` | create or replace one file — an agent, a flow, knowledge, a skill, `AGENTS.md` (`message` for the revision, `if_match` below) | `PUT …/source` |
 | `delete_file` | delete one file or folder | `DELETE …/source` |
 
@@ -168,7 +168,7 @@ calling one.
 ### A tool for every flow and agent
 
 Beside these, `tools/list` offers each flow and each agent the key may run as
-a tool of its own, so an app sees what your account does by name:
+a tool of its own, so an app sees what your organization does by name:
 
 | tool | takes | does |
 |---|---|---|
@@ -181,7 +181,7 @@ answers a run id at once: read the run with `get_run`, stop it with
 `stop_run`. A key scoped to some projects lists only theirs; a viewer's key,
 and `?readonly=1`, list none (they cannot start runs). A flow that calls no agent,
 a name too long for a tool name (64 characters) or with characters a tool
-name cannot hold, and anything past the first 2,000 in the account are left
+name cannot hold, and anything past the first 2,000 in the organization are left
 out; `run_flow` and `run_agent` still reach them.
 
 They follow the fixed tools, 100 to a page: when there are more,
@@ -190,7 +190,7 @@ the URL lists the fixed tools only, for an app that would rather pick by
 name. The first page is read when it is asked for, so a deploy shows in the app's
 next `tools/list`; the pages after it reuse that read for a minute (shared
 between the platform's servers), so another listing in between moves nothing;
-after that a cursor's page is cut from the account as it is then. A project or
+after that a cursor's page is cut from the organization as it is then. A project or
 role the key lost since the first page drops from the later ones.
 
 MCP over foldrun answers each request with one JSON reply and keeps no
@@ -201,9 +201,9 @@ session, so a tool call does not stream the run's progress: follow it with
 ## Building with it
 
 The last three tools let an app with no shell, such as Claude Desktop,
-build an automation, not only drive one: `create_workspace`, then
+build an automation, not only drive one: `create_project`, then
 `write_file` for each agent (`agents/<name>/agent.md`) and flow
-(`flows/<name>.md`), then `check_workspace`, then `run_flow` with
+(`flows/<name>.md`), then `check_project`, then `run_flow` with
 `test: true`.
 
 - **A file written is live at once.** The next run reads it; there is no

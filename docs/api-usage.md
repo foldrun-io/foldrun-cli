@@ -20,7 +20,7 @@ handful of routes are a person's alone and refuse a key — see
 
 ## Versions
 
-Move `GET` and `PATCH /v1/account` to `/v1/team/defaults`. For each `/v1/account/<suffix>`, use `/v1/team/<suffix>` with the same HTTP method. `GET /v1/team` lists members. Retired paths return 404 even with an older version pin.
+Use `/v1/organization/defaults` for the old `GET` and `PATCH /v1/account` defaults operations and for `/v1/team/defaults`. The member-list operation `GET /v1/team` now lives at `GET /v1/organization`. For other `/v1/account/<suffix>` and `/v1/team/<suffix>` organization operations, use `/v1/organization/<suffix>` with the same method. The former `/v1/library/<kind>` and flat shelves (`/v1/knowledge`, `/v1/tools`, `/v1/hooks`, `/v1/memory`) now live at `/v1/organization/<kind>`, including their history. Published skills remain at `/v1/skills`. Use `/v1/cli/organization` in place of `/v1/cli/team`. Retired paths return 404 on a current server even with an older version pin.
 
 The API is versioned by date, Stripe-style. Send the version your code was
 written against:
@@ -31,8 +31,8 @@ Foldrun-Version: 2026-10-01
 
 Every response says which version answered it, in `Foldrun-Version`.
 
-- **No header**: for an API key, your account's pin (**API keys → API**, or
-  `PATCH /v1/team/api {"version": "2026-10-01"}`), and with no pin, the
+- **No header**: for an API key, your organization's pin (**API keys → API**, or
+  `PATCH /v1/organization/api {"version": "2026-10-01"}`), and with no pin, the
   current version. For compatibility, unversioned source, skills library
   and gallery reads and replacement deploys use the pre-attachment contract.
   The dashboard always uses the current version: it ships
@@ -54,28 +54,42 @@ The versions so far:
 
 | Version | What changed |
 |---|---|
-| `2026-12-22` | Workspace vocabulary omits loose scripts. Earlier pins receive empty script lists. As an exception to the usual sunset policy, for every pin the loose-script library and history, script asset creation and script sharing have been removed. Use folder tools for callable programs. |
+| `2026-12-24` | Organization and project replace older names in API fields, OAuth scopes and audit actions. Earlier pins receive the legacy response fields and audit action names on supported endpoints. The renamed routes take effect for every pin. See [request fields by version](#organization-request-fields). |
+| `2026-12-23` | Eval starts can enforce launch budgets and caps. The acceptance confirms enforcement with `launchCapsHeld: true`. |
+| `2026-12-22` | Project vocabulary omits loose scripts. Earlier pins receive empty script lists. As an exception to the usual sunset policy, for every pin the loose-script library and history, script asset creation and script sharing have been removed. Use folder tools for callable programs. |
 | `2026-12-21` | `GET /v1/billing` reports spendable credits in `paysFrom.creditsUsd`. Earlier pins receive the remaining top-up balance as `paysFrom.toppedUpUsd`. |
-| `2026-12-20` | Usage and rates omit the retired plan balance and carry-forward terms. Earlier pins receive `credits.pots.planUsd: 0` on usage and `rollover: false`, `rolloverCapCredits: 0` on any returned plan. Older JSON statements, billing entries and account exports report `carriedUsd: 0` on grants and `draw: null`. Older exports also return `pots: null`. |
+| `2026-12-20` | Usage and rates omit the retired plan balance and carry-forward terms. Earlier pins receive `credits.pots.planUsd: 0` on usage and `rollover: false`, `rolloverCapCredits: 0` on any returned plan. Older JSON statements, billing entries and organization exports report `carriedUsd: 0` on grants and `draw: null`. Older exports also return `pots: null`. |
 | `2026-12-19` | Parsed flow lines drop `model`, `models` and `effort`. Optional `retryModels` and `retryEffort` apply to retries only. Earlier pins show the old line options as written. Setting `model` or `effort` on a flow line returns `400` on every API pin. Both PATCH options forms accept `null` to clear either legacy setting. Set initial defaults in agent or flow frontmatter and use a `retry` mapping to change settings on existing retries. |
 | `2026-12-18` | [Skill attachments](api#deploy) travel as base64. Earlier pins omit them from source, library and gallery listings, refuse individual attachment reads with `400`, and keep omitted attachments on deploy. Encoded writes require an explicit version of `2026-12-18` or later. Older clients must update to deploy attachment paths. |
 | `2026-12-17` | This release moved private script and skill names to `agentLocal`. Earlier pins used the top-level lists. Servers running the December 22 change return empty script lists on these pins. |
 | `2026-12-16` | [HTTP 402 credit errors](api#errors) carry the balance needed, current balances and the billing link. Earlier pins on run routes keep the previous codes. |
-| `2026-12-14` | No "step" in the API: a number in the flow is `at`, an agent's name `agent`. A run's `steps` are `agents` (`GET …/runs`, `…/runs/<id>`, its stream, every start and `?wait` answer), and so are a flow's parsed lines (`GET …/<workspace>`, `…/flows`, `PATCH …/flows/<flow>`); an index `step` is `at` (approvals and questions, message, compare, compute's `waiting`, insights' evidence, hooks' `recent`, `rerunOf`; approve, the approve link and events answer `at` in place of `steps`); counts named `steps` are `agents` (schedule, compute's `inUse`, usage `bySize`, budget gates) or `ran` on a row that is one agent (observe, insights); compute's `stepVcpu`, `stepMemGiB`, `stepDiskGiB`, `stepDefault` are `agentVcpu`, `agentMemGiB`, `agentDiskGiB`, `agentDefault`. Usage buckets count `agents` (`totals`, each project, its `byFlow` and `byAgent`). Requests take `at` (and `agent` on message) and still read `step`; an `at` and `step` that disagree are a `400`, and so is a null `at` beside a `step`. Approve with nothing named decides the one agent waiting, and with several is a `400` listing them unless the body says `all: true`. An agent that took a kept answer (`reuse: true`) says where from as `reusedFrom: { run, at, time }`. A caller pinned earlier gets the old names (`reusedFrom: { run, step, at }`), and the old approve. |
+| `2026-12-14` | No "step" in the API: a number in the flow is `at`, an agent's name `agent`. A run's `steps` are `agents` (`GET …/runs`, `…/runs/<id>`, its stream, every start and `?wait` answer), and so are a flow's parsed lines (`GET …/<project>`, `…/flows`, `PATCH …/flows/<flow>`); an index `step` is `at` (approvals and questions, message, compare, compute's `waiting`, insights' evidence, hooks' `recent`, `rerunOf`; approve, the approve link and events answer `at` in place of `steps`); counts named `steps` are `agents` (schedule, compute's `inUse`, usage `bySize`, budget gates) or `ran` on a row that is one agent (observe, insights); compute's `stepVcpu`, `stepMemGiB`, `stepDiskGiB`, `stepDefault` are `agentVcpu`, `agentMemGiB`, `agentDiskGiB`, `agentDefault`. Usage buckets count `agents` (`totals`, each project, its `byFlow` and `byAgent`). Requests take `at` (and `agent` on message) and still read `step`; an `at` and `step` that disagree are a `400`, and so is a null `at` beside a `step`. Approve with nothing named decides the one agent waiting, and with several is a `400` listing them unless the body says `all: true`. An agent that took a kept answer (`reuse: true`) says where from as `reusedFrom: { run, at, time }`. A caller pinned earlier gets the old names (`reusedFrom: { run, step, at }`), and the old approve. |
 | `2026-12-13` | Hook listings and hook test responses rename `tool.call`, `tool.result`, `step.start`, `step.end`, `delivery` and `start` to `tool.before`, `tool.after`, `agent.before`, `agent.after`, `webhook.before` and `run.before`, respectively. Earlier pins receive the old event names. |
-| `2026-11-30` | The old platform plans are gone: `GET /v1/pricing` and `GET /v1/team/usage/rates` (its `catalogue`) no longer carry `plans`, and `GET /v1/billing/wallet` no longer carries `dunning`. A caller pinned earlier gets `plans: []` and `dunning: { "status": "none" }`. The routes `/v1/billing/plans` and `/v1/billing/subscribe` are removed. |
-| `2026-11-29` | An account key with no separate wallet limit can return `null` for `walletUsd`, including `modelAccess.walletUsd`. Earlier pins receive `100000` for that value. |
+| `2026-11-30` | The old platform plans are gone: `GET /v1/pricing` and `GET /v1/organization/usage/rates` (its `catalogue`) no longer carry `plans`, and `GET /v1/billing/wallet` no longer carries `dunning`. A caller pinned earlier gets `plans: []` and `dunning: { "status": "none" }`. The routes `/v1/billing/plans` and `/v1/billing/subscribe` are removed. |
+| `2026-11-29` | An organization key with no separate wallet limit can return `null` for `walletUsd`, including `modelAccess.walletUsd`. Earlier pins receive `100000` for that value. |
 | `2026-11-22` | One API, as Anthropic's: every refusal is Anthropic's error body, `{ "type": "error", "error": { "type", "message" } }`, with a `code` and figures inside `error` — the body `/v1` answers with. The key may be sent as `x-api-key` as well as `Authorization: Bearer` (that part breaks nothing). A caller pinned earlier, and a browser, keep `{ "error": "..." }`. |
-| `2026-10-26` | `GET /v1/team/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your account. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
+| `2026-10-26` | `GET /v1/organization/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your organization. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
 | `2026-10-01` | The first dated version. CLIs released before 16 Dec 2026 send it. Subsequent CLIs pinned `2026-12-14`, `2026-12-16` and then `2026-12-17`. |
 
-The CLI now sends `2026-12-21`. If an older platform refuses that pin, the
-CLI retries with the newest version both support, back to `2026-10-01`. Attachment requests are never retried on an older version: they stay on `2026-12-18`.
+The CLI now sends `2026-12-24`. If an older platform refuses that pin, the
+CLI retries with the newest version both support, back to `2026-10-01`. For a platform before the organization rename, the CLI also uses the earlier route paths and filter values. An older pin on a current server selects the older request and response fields where supported. The server still expects the current route paths. Attachment requests use an explicit pin and are exempt from automatic fallback.
 When there is no common version, the command exits with status 1:
 a platform older than the CLI names the CLI released with it
 (`npm i -g foldrun@<that version>`); a platform that has retired the CLI's
 version says to update (`npm i -g foldrun@latest`). `foldrun version` still
 shows the platform, and warns when its commands would be refused.
+
+### Organization request fields
+
+On the current server, send `account` with a pin before `2026-12-24` and
+`organization` with `2026-12-24` or later in these POST request bodies:
+
+- Sign-up at `/v1/auth/signup` and organization switching at `/v1/auth/session`.
+- Partner billing at `/v1/billing/partner/topups`, `/v1/billing/partner/topups/quote`,
+  `/v1/billing/partner/plans`, and `/v1/billing/partner/plans/offer`.
+
+The deployed storefront can still send an unversioned signed request with
+`account`. Its successful response uses the `2026-12-23` contract.
 
 ### Deprecation policy
 
@@ -94,7 +108,7 @@ shows the platform, and warns when its commands would be refused.
 - **You are told if it affects you.** Every request is counted by the
   version that answered it, and a call to a deprecated route by the key or
   person that made it. **API keys → API** and `foldrun api version` show the
-  last 30 days. An account that called a deprecated route in the last 30
+  last 30 days. An organization that called a deprecated route in the last 30
   days is emailed when it is first seen doing so, and again 90, 30 and 7
   days before the sunset — one email at each of those points, naming the keys that still
   call it. This is required mail: it cannot be switched off, because it is
@@ -109,13 +123,13 @@ shows the platform, and warns when its commands would be refused.
 ## Rate limits
 
 Every authenticated request counts against two buckets, and both must have
-room: one for **the key or person** making it, one for **the whole account**
+room: one for **the key or person** making it, one for **the whole organization**
 (three times the first). Reads (`GET`, `HEAD`) and writes count separately,
 per one-minute window. Health, status and version reads
 (`/v1/healthz`, `/v1/status`, `/v1/version`), signing out and ending a
 support view are never counted or refused; neither is the public `GET /v1/pricing`:
 
-| Subscription | Reads / key | Writes / key | Reads / account | Writes / account |
+| Subscription | Reads / key | Writes / key | Reads / organization | Writes / organization |
 |---|---|---|---|---|
 | none (and self-hosted), Starter | 300 | 60 | 900 | 180 |
 | Pro | 600 | 120 | 1,800 | 360 |
@@ -124,7 +138,7 @@ support view are never counted or refused; neither is the public `GET /v1/pricin
 Once the platform operator switches [plan limits](budgets-and-billing#plan-limits)
 on, the plan's **API rate** replaces this table: the first row (300 reads,
 60 writes a key) times the plan's figure — 1× with no plan or on Starter,
-3× on Pro (900 / 180 a key), 10× on Max (3,000 / 600). API keys → API and `foldrun api version` show the numbers that hold your account.
+3× on Pro (900 / 180 a key), 10× on Max (3,000 / 600). API keys → API and `foldrun api version` show the numbers that hold your organization.
 
 Every response carries the bucket closest to its limit:
 
@@ -140,7 +154,7 @@ Over the limit the answer is `429`, with `Retry-After` in seconds and
 { "error": "rate limit: this API key may make 120 writes a minute — retry in 41s", "retry_after": 41 }
 ```
 
-Your account's limits are on **API keys → API** and at `GET /v1/team/api`.
+Your organization's limits are on **API keys → API** and at `GET /v1/organization/api`.
 The counters are shared by every server in the deployment. A self-hosted
 install can switch them off with `FOLDRUN_API_RATE_LIMIT=off` (for example
 behind its own gateway).
@@ -175,8 +189,8 @@ Idempotency-Key: <a UUID you generate, one per operation>
   `null` — the secret is shown once and never stored. Revoke that key and
   mint another. Rotating a webhook is the same: a replay's `path` is `null`.
 
-Keys belong to the caller — your account and the API key or person sending
-them; another key of the same account never gets your stored answer — and to
+Keys belong to the caller — your organization and the API key or person sending
+them; another key of the same organization never gets your stored answer — and to
 the route: use a fresh UUID per
 operation, and the same one when you retry it. The OpenAPI document marks
 every operation that honours the header. The CLI sends one on every such
@@ -204,7 +218,7 @@ the same fields beside one string:
 ```
 
 On the API host a few refusals come before the platform reads your
-account — an unknown path, a dashboard-only route, a body over the host's
+organization — an unknown path, a dashboard-only route, a body over the host's
 limit — and those follow the `Foldrun-Version` header alone: send it to keep
 the older body there too. The model routes (`/v1/…`) answer in Anthropic's
 body whatever version is sent.
@@ -217,10 +231,10 @@ body whatever version is sent.
 | 402 | `billing_error` | another billing restriction, such as a spending limit |
 | 403 | `permission_error` | your role or scope does not cover this |
 | 404 | `not_found_error` | no such thing |
-| 409 | `invalid_request_error` | conflict — a run already live (`overlap: skip`), a file changed under `ifMatch`, an idempotent request still in flight, or the account already has its most runs waiting for their turn (`code: "waiting_cap"`, with `limit` and `waiting` — [how many runs may wait](budgets-and-billing#how-many-runs-may-wait); a webhook or inbound email gets this as a `503` with `Retry-After`) |
+| 409 | `invalid_request_error` | conflict — a run already live (`overlap: skip`), a file changed under `ifMatch`, an idempotent request still in flight, or the organization already has its most runs waiting for their turn (`code: "waiting_cap"`, with `limit` and `waiting` — [how many runs may wait](budgets-and-billing#how-many-runs-may-wait); a webhook or inbound email gets this as a `503` with `Retry-After`) |
 | 413 | `request_too_large` | body over 10 MB, or a deploy over 10 MB decoded or 16 MB as JSON |
 | 422 | `invalid_request_error` | a refusal to read: a deploy with issues, an Idempotency-Key reused with a different body |
-| 429 | `rate_limit_error` | rate limited — wait `Retry-After`; or, with `code: "busy_account"`, the account already has its limit of deploys, run starts or uploads in progress ([busy at the door](#busy-at-the-door)) |
+| 429 | `rate_limit_error` | rate limited — wait `Retry-After`; or, with `code: "busy_account"`, the organization already has its limit of deploys, run starts or uploads in progress ([busy at the door](#busy-at-the-door)) |
 | 503 | `api_error` | with `code: "busy_install"`, the whole install is at its cap for deploys, run starts and uploads ([busy at the door](#busy-at-the-door)); wait `Retry-After` |
 | 5xx | `api_error` | our fault; the detail is in our logs, not the response. Safe to retry with the same Idempotency-Key |
 
@@ -228,7 +242,7 @@ body whatever version is sent.
 
 foldrun answers programs at one address, everything under `/v1`: the model
 routes (`/v1/messages`, `/v1/models`) and the platform routes
-(`/v1/projects`, `/v1/keys`, `/v1/team/…`) together, for API keys, the
+(`/v1/projects`, `/v1/keys`, `/v1/organization/…`) together, for API keys, the
 CLI and Claude Code alike — with one key, sent as `x-api-key` or
 `Authorization: Bearer` on either half, and one error body.
 
@@ -240,7 +254,7 @@ curl -H "x-api-key: $FOLDRUN_TOKEN" https://api.foldrun.dev/v1/projects/my-desk/
 The path carries the API's generation, `v1`; the `Foldrun-Version` header
 ([Versions](#versions)) carries every dated change inside it, as Stripe's and
 Anthropic's do. Every platform route is named as in the
-[reference](api.md); the account's usage is `/v1/team/usage/…`, because
+[reference](api.md); the organization's usage is `/v1/organization/usage/…`, because
 `/v1/usage` is a key's own spend. There is no other spelling: `/api` is gone
 (23 Nov 2026), and a self-hosted install with no API address of its own
 serves the same `/v1` paths on its one address. Dev is `https://api.foldrun.dev`;
@@ -264,21 +278,21 @@ keeps your role and projects, so give an app a gateway key. The gateway's addres
 There is one kind of key, whatever made it (2 Dec 2026): a key from the
 dashboard, from `foldrun keys create`, from `foldrun login` or from the setup
 script is served the same. At standard speed, your foldrun plan pays for
-its calls (on an account with its Claude subscription, the subscription
-first), then the next plan or the wallet as your account allows.
+its calls (on an organization with its Claude subscription, the subscription
+first), then the next plan or the wallet as your organization allows.
 Nothing asks a subscriber for a dollar amount. A limit of the key's own
 (`capUsd`, `dailyUsd`) binds a key that serves end customers and any key of
-an account not on a plan. So does `walletUsd`: on an account on its plan,
+an organization not on a plan. So does `walletUsd`: on an organization on its plan,
 `walletUsd: 0` holds the key to the plan, while a positive amount binds only
 its calls for end customers.
 
 | Route | For |
 |---|---|
 | `POST /v1/messages` | a model call, whole or streamed |
-| `POST /v1/messages/batches`, `GET /v1/messages/batches` | submit [Message Batches](#message-batches) or list your team's batches |
+| `POST /v1/messages/batches`, `GET /v1/messages/batches` | submit [Message Batches](#message-batches) or list your organization's batches |
 | `POST /v1/messages/count_tokens` | what a request would count |
 | `GET /v1/models` | the models the key can call: on foldrun's models, only those on foldrun's price list (a model the list does not price is refused, so it is not shown); a key signed in to a Claude plan sees the whole list. Claude's models come first, as Anthropic lists them; then every other model foldrun serves that the key can call now (Bedrock, OpenAI, Gemini…), as `provider/model` — the name to send in `model` — paged together with Claude's |
-| `GET /v1/usage` | the key's spend; for a key that sees the whole account, also the plan (`plan`), what the wallet may still spend (`leftUsd`), the plan's windows and caps (`caps`), `room` and `creditsPerUsd`. `?format=line` is the one line Claude Code's status line prints, after the platform's name: `Pro · 12,400 credits left · weekly cap 40%`; a project-scoped key, what it spent (`312 of 2,000 credits · today 110 of 500 credits`) |
+| `GET /v1/usage` | the key's spend; for a key that sees the whole organization, also the plan (`plan`), what the wallet may still spend (`leftUsd`), the plan's windows and caps (`caps`), `room` and `creditsPerUsd`. `?format=line` is the one line Claude Code's status line prints, after the platform's name: `Pro · 12,400 credits left · weekly cap 40%`; a project-scoped key, what it spent (`312 of 2,000 credits · today 110 of 500 credits`) |
 | `POST /v1/transcribe` | a recording to text (WAV, 16 kHz mono; `?lang=auto\|fa\|en`): `{text, language, model, seconds}` — what `foldrun talk` sends |
 | `POST /v1/browse` | one page in a cloud browser, no model: [below](#server-tool-a-page-in-a-cloud-browser) |
 | `POST /v1/review` | a code review by another provider's model, no conversation: [below](#server-tool-a-code-review-from-another-providers-model) |
@@ -361,10 +375,10 @@ The console sets these limits. Concurrency counts individual requests.
 | Console setting | What it limits | Default |
 |---|---|---|
 | `gateway.batch_concurrency` | Requests running across all workers | 8 |
-| `gateway.batch_concurrency_per_team` | Requests running for one team | 2 |
+| `gateway.batch_concurrency_per_team` | Requests running for one organization | 2 |
 | `gateway.batch_max_requests` | Requests in one batch | 10,000 |
 | `gateway.batch_max_bytes` | Size of the whole JSON body | 32 MiB (33,554,432 bytes) |
-| `gateway.batch_in_progress_per_team` | Unfinished batches for one team | 5 |
+| `gateway.batch_in_progress_per_team` | Unfinished batches for one organization | 5 |
 | `gateway.batch_retries` | Retries per request after a busy response | 3 |
 
 ### Headers: what goes on to the provider
@@ -430,19 +444,19 @@ The options are Anthropic's: `max_uses`, `allowed_domains` or
 URL that is already in the conversation (from the user, a tool result, or an
 earlier search or fetch), never one the model made up, and a URL carrying a
 credential only when a person wrote that credential. Search, fetch and the
-model all run on foldrun's own accounts; to use your own search or scraping
+model all run on foldrun's own organizations; to use your own search or scraping
 service, give an agent its API (`apis:`, `mcpServers:`, `tools/`).
 The same search and fetch without a model are `POST /v1/search` and `POST
 /v1/fetch` ([tool routes](#tool-routes-search-fetch-and-debate-without-a-model)).
 
-The same search asked again by your account within ten minutes (same words,
+The same search asked again by your organization within ten minutes (same words,
 domain lists and location) may be answered from foldrun's short cache rather
-than run again. It is never shared with another account, and an answer that
+than run again. It is never shared with another organization, and an answer that
 looks like it carries a credential is never kept. A fetch is always run
 fresh.
 
 Searches and fetches that actually run (a cached answer does not count) are
-limited in how many run at once: per account, across all its keys, and on
+limited in how many run at once: per organization, across all its keys, and on
 each of foldrun's servers. A call over the limit waits its turn for a few
 seconds, then comes back as the tool's own `too_many_requests` error, as
 Anthropic's does, and the model can try again. It is a limit on load, not on
@@ -603,7 +617,7 @@ may already have acted (an action ran, then something failed or was cut off):
 the call is never repeated for you, and should not be repeated without
 looking at the page first. A resent request runs the model again, so its
 browses are new calls. One browse runs at a time per key and two per
-account (`too_many_requests` past that). It is charged by the browser-minute,
+organization (`too_many_requests` past that). It is charged by the browser-minute,
 one minute at least (a call is cut off at 45 seconds, so each is one minute),
 and only when the page came back.
 
@@ -638,9 +652,9 @@ error_code}`: `url_not_in_prior_context`, `url_not_allowed`,
 `url_not_accessible`, `too_large`, `unsupported_content_type`,
 `too_many_requests`, `max_uses_exceeded`, `invalid_tool_input` or
 `unavailable`. `usage.server_tool_use` adds `file_extract_requests`.
-A file is at most 24 MB. Extractions share your account's limits with
+A file is at most 24 MB. Extractions share your organization's limits with
 [`POST /v1/extract`](api#files-to-text): calls a minute per key, and how many
-run at once per account (`too_many_requests` past either). Charged like
+run at once per organization (`too_many_requests` past either). Charged like
 `/v1/extract`, by the pages, pages read by OCR and minutes it read, to the
 key's job ([Files to text](extract#what-it-costs)); a call that cannot be
 held or charged answers `unavailable`.
@@ -652,7 +666,7 @@ documentation and code examples from [Context7](https://context7.com)'s
 index, so the model writes code against the API as it is today, not as it
 remembers it — and foldrun's own docs, these pages. It is the
 [`docs` tool](tools#library-docs--docs) agents have, run by foldrun on its
-own Context7 account (no key of yours is needed or taken). The model gives
+own Context7 organization (no key of yours is needed or taken). The model gives
 `library`, a name (`next.js`) or a Context7 id (`/vercel/next.js`, or
 `/vercel/next.js/v16.2.9` for one version), and may add `topic` (what it
 needs, in a sentence: the passages are ranked by it; the library's name when
@@ -715,8 +729,8 @@ asked?, text, truncated}, usage: {requests: 1}}`, or, when nothing was found,
 {requests: 0}}` (Context7 busy is a failed answer too:
 `too_many_requests`). A read takes seconds and never answers `202`, so there
 is nothing to poll; `id` is for support. A bad body is a `400`; past your
-key's reads a minute, or the account's reads at once, a `429` with
-`Retry-After`; an account that cannot pay for the look-up, a `402`
+key's reads a minute, or the organization's reads at once, a `429` with
+`Retry-After`; an organization that cannot pay for the look-up, a `402`
 (`tool_refused`), before anything is read. A `succeeded` Context7 answer is
 charged once, a `failed` one and a replay never; `"library": "foldrun"` is
 never charged. `options` is an empty object for now. An `Idempotency-Key`
@@ -735,10 +749,10 @@ curl "$GATEWAY/v1/docs" -H "x-api-key: $KEY" -H "content-type: application/json"
 foldrun's cloud and gives back what it printed. It is for an AI app or a
 coding agent that has no sandbox of its own: run untrusted code, try a
 script, compute something. In agents and flows an agent's own `code` tool is
-unchanged (it runs in the agent's sandbox). It is on for every account;
+unchanged (it runs in the agent's sandbox). It is on for every organization;
 the operator may turn it off (the `code-run` flag), and then each call is
 `not_enabled`. The gateway names `code_run_20261201` in `foldrun-server-tools`
-only to an account it is on for.
+only to an organization it is on for.
 
 Each call gets its own sandbox, thrown away after it: no network at all (no
 DNS, no internet, no foldrun service), no files from you, no keys, a
@@ -763,7 +777,7 @@ stdout_truncated, stderr_truncated, stdout_bytes, stderr_bytes, seconds,
 size, cost_usd}` (and `cut: true` when the sandbox stopped answering before
 the command's exit was seen), or `{type: "code_run_tool_result_error",
 error_code}`: `not_enabled`, `too_large` (the size can never fit this
-account's compute), `too_many_requests`, `max_uses_exceeded`,
+organization's compute), `too_many_requests`, `max_uses_exceeded`,
 `invalid_tool_input`, `outcome_unknown` (the call was lost; it is never run
 again by itself) or `unavailable`. Each stream is kept up to 100 KB, and the
 model is shown up to 16 KB of each, told that the output is the program's —
@@ -787,7 +801,7 @@ cost_usd}}`: `200` with `succeeded` (it ran: whatever its exit code) or
 60). Read it again at `GET $GATEWAY/v1/code/{id}?wait=30` with the same key
 (and the same `x-foldrun-customer`); an answer is kept a day, then `404`. A
 caller that leaves only stops waiting: the command runs to its end and is
-charged. Each key may have one live `code_run` call. The team shares its
+charged. Each key may have one live `code_run` call. The organization shares its
 sandbox limit with `code_execution` (two by default) and may start 30 code
 calls a minute. If the queue is full or a call exceeds one of these limits,
 the route returns `429` with `Retry-After`. Insufficient credits for the
@@ -826,7 +840,7 @@ and the same key answers it once that call is done.
 Send `{"type": "code_execution_20260521", "name": "code_execution"}` on
 `/v1/messages` to run bash and edit files in foldrun's sandbox.
 `code_execution_20250825` and `code_execution_20260120` offer the same two
-tools. When `code_run` is enabled for your team, the gateway advertises
+tools. When `code_run` is enabled for your organization, the gateway advertises
 `code_execution_20260521` in `foldrun-server-tools`. The older Python-only
 `code_execution_20250522` gets HTTP `400` (`server_tool_not_offered`).
 
@@ -855,7 +869,7 @@ On the next request, including a `pause_turn` resend, keep the tool in
 creation. The container ends after five idle minutes or if its sandbox is
 lost. The sandbox stops taking new calls after 3 hours 40 minutes of its
 four-hour lifetime. When it ends, its files and processes go with it.
-An unknown id, another team's id or an ended container gets HTTP `400`.
+An unknown id, another organization's id or an ended container gets HTTP `400`.
 A malformed id or an extra field such as `expires_at` in the request's
 `container` gets `400` (`server_tool_not_offered`). Omit `container` to start fresh.
 
@@ -867,7 +881,7 @@ together across a turn, including a `pause_turn` resend. It defaults to 50
 and accepts 1–200. Both sub-tools are available up front. To force
 `code_execution` with `tool_choice`, make it the only tool.
 
-**How many at once.** `limits.code_run_at_once` defaults to 2 per team.
+**How many at once.** `limits.code_run_at_once` defaults to 2 per organization.
 Each live container holds one place, even between calls. One-off `code_run`
 calls being admitted, queued or running draw from the same limit. At the
 limit, creating a container returns `too_many_requests` in the tool result.
@@ -1037,11 +1051,11 @@ optional parameter and will not move the API version.
 ## Busy at the door
 
 Deploys, run starts (flow and agent runs, reruns, A2A messages) and file
-uploads each take a permit before they touch the database. One account's burst
-fills that account's own permits, never another's, and answers, approvals,
+uploads each take a permit before they touch the database. One organization's burst
+fills that organization's own permits, never another's, and answers, approvals,
 stops and a worker finishing an agent's work never need a permit.
 
-- The account is at its limit: `429` with `code: "busy_account"`.
+- The organization is at its limit: `429` with `code: "busy_account"`.
 - The whole install is at its cap: `503` with `code: "busy_install"`.
 - Both carry `Retry-After` (and `retry_after` in the body, seconds), and **nothing
   was started**, so the same request can be sent again as it was. The
@@ -1049,27 +1063,27 @@ stops and a worker finishing an agent's work never need a permit.
   `FOLDRUN_BUSY_WAIT` seconds (90; `0` asks once), says so, and reuses the same
   Idempotency-Key; the dashboard shows "busy, trying again".
 - The limits are the `admission.*` [settings](environment): two deploys and two
-  run starts at once and four uploads per account by default.
+  run starts at once and four uploads per organization by default.
 ## Diagnostics: how your model calls went
 
 Every model call that goes through foldrun (koder, Claude Code, Claude
-Desktop, the Anthropic SDKs) is recorded for your account as **counts and
+Desktop, the Anthropic SDKs) is recorded for your organization as **counts and
 words only**: when, client and version, model, status, how long, tokens in and
 out, how many tools the request offered, how many tool calls the reply made,
 how many of them in one reply, how many repeated the same tool, how many tool
 results came back as errors, and why the reply stopped. Never a prompt, a
 reply, a tool's input, a URL or a tool's result. Kept 14 days, deleted with
-the account, visible only to your account.
+the organization, visible only to your organization.
 
 - Dashboard: **Diagnostics**: last 7 days by client and by model, then the
   newest calls.
 - CLI: `foldrun usage --calls` (totals) and `foldrun usage --calls --list`
   (the newest calls); `--parallel <n>` keeps replies with at least *n* tool
   calls, `--errors` keeps failures and tool errors. See [cli](cli.md).
-- API: `GET /v1/team/diagnostics` and `GET /v1/team/diagnostics/calls`
+- API: `GET /v1/organization/diagnostics` and `GET /v1/organization/diagnostics/calls`
   ([api](api.md)).
 - Who sees it: a member or key with every project. The calls are the whole
-  account's, so one limited to some projects is refused.
+  organization's, so one limited to some projects is refused.
 
 How to read it: a client that opens a browser window for every action shows as
 replies with several tool calls at once (`parallel`) or the same tool twice
@@ -1078,4 +1092,4 @@ provider shows in p95. Rate limits (429) and 5xx are counted apart.
 
 ### Trace tool calls (opt in)
 
-The counts above show *that* a reply asked for several tools at once, not *what* it asked. When you need that, an admin of the account can switch on a trace from the Diagnostics page (or `foldrun usage --calls --trace on`). For the next 30 minutes (up to 120) foldrun keeps, for your own calls only, each tool call the model makes: the tool's name and its input (for example a page address or a tab id), with secrets masked and long inputs cut. It keeps no prompt, no reply text and no tool result, writes nothing to logs or metrics, shows it only to admins of the account, turns itself off, and deletes what it kept after a day or when you press **Stop and delete what it kept**.
+The counts above show *that* a reply asked for several tools at once, not *what* it asked. When you need that, an admin of the organization can switch on a trace from the Diagnostics page (or `foldrun usage --calls --trace on`). For the next 30 minutes (up to 120) foldrun keeps, for your own calls only, each tool call the model makes: the tool's name and its input (for example a page address or a tab id), with secrets masked and long inputs cut. It keeps no prompt, no reply text and no tool result, writes nothing to logs or metrics, shows it only to admins of the organization, turns itself off, and deletes what it kept after a day or when you press **Stop and delete what it kept**.

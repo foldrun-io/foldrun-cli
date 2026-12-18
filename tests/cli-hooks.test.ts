@@ -17,7 +17,7 @@ import { serve, at, cli } from "./fake-platform.ts";
 /** An account folder with one workspace, `main`, and one agent in it. */
 function account(agent = "---\nname: a\ndescription: Does a thing.\n---\n\nYou do it.\n"): { root: string; ws: string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-hooks-"));
-  const ws = path.join(root, "workspaces/main");
+  const ws = path.join(root, "projects/main");
   fs.mkdirSync(path.join(ws, "agents/a"), { recursive: true });
   fs.mkdirSync(path.join(root, "library"), { recursive: true });
   fs.writeFileSync(path.join(root, "AGENTS.md"), "# acct\n\nThe account.\n");
@@ -127,7 +127,7 @@ test("check: a hooks: name in an agent or AGENTS.md that is in neither hooks/ no
   await run(root, "hook", "add", "shared", "--on", "agent.before", "--library");
   const r = await run(root, "check");
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /error\s+agents\/a\s+hooks: \[ghost\] — no hooks\/ghost\/hook\.md in this project or the account library/);
+  assert.match(r.out, /error\s+agents\/a\s+hooks: \[ghost\] — no hooks\/ghost\/hook\.md in this project or the organization library/);
   assert.match(r.out, /error\s+AGENTS\.md\s+hooks: \[phantom\]/);
   assert.doesNotMatch(r.out, /hooks: \[guard\]|hooks: \[shared\]/, "a workspace hook and a library hook both resolve");
   fs.rmSync(root, { recursive: true, force: true });
@@ -231,6 +231,7 @@ test("a start hook: add scaffolds its contract; test runs it in the engine; chec
   assert.equal(add.code, 0, add.out);
   const md = fs.readFileSync(path.join(ws, "hooks/gate/hook.md"), "utf8");
   assert.match(md, /^---\non: run.before\ntimeout: 1/);
+  assert.match(fs.readFileSync(path.join(ws, "hooks/gate/run.mjs"), "utf8"), /start: \{ door, account, project/);
   assert.doesNotMatch(md, /secrets:/);
   assert.match(fs.readFileSync(path.join(ws, "hooks/gate/run.mjs"), "utf8"), /return \{ allow: true \}/);
   const t = await run(root, "hook", "test", "gate");
@@ -397,7 +398,7 @@ test("hook test says what a failing platform hook really does: a rejection stand
   assert.doesNotMatch(odd.out, /TypeError/);
 });
 
-test("check: a project hook named like a hook the team turns on is an error; one only the project has is not", async () => {
+test("check: a project hook named like a hook the organization turns on is an error; one only the project has is not", async () => {
   const { root, ws } = account();
   fs.writeFileSync(path.join(root, "AGENTS.md"), "---\nhooks: [guard, mine]\n---\n\nThe account.\n");
   for (const [dir, name] of [[path.join(root, "library"), "guard"], [ws, "guard"], [ws, "mine"]] as const) {
@@ -407,7 +408,7 @@ test("check: a project hook named like a hook the team turns on is an error; one
   }
   const r = await run(root, "check");
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /error\s+hooks\/guard\s+the team's AGENTS\.md turns on its own guard hook .* rename the project's hooks\/guard/);
+  assert.match(r.out, /error\s+hooks\/guard\s+the organization's AGENTS\.md turns on its own guard hook .* rename the project's hooks\/guard/);
   assert.doesNotMatch(r.out, /turns on its own mine hook/);
   fs.rmSync(root, { recursive: true, force: true });
 });

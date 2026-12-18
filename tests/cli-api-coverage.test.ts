@@ -29,12 +29,12 @@ const FLOWS = [
 
 // ------------------------------------------------------------ reading a workspace
 
-test("workspaces show <name> reads GET /v1/projects/<name>: agents, flows, files by folder", async () => {
+test("projects show <name> reads GET /v1/projects/<name>: agents, flows, files by folder", async () => {
   const doc = { name: "blog desk", agents: AGENTS, flows: FLOWS, files: ["AGENTS.md", "agents/researcher/agent.md", "agents/writer/agent.md", "flows/publish.md", "flows/nightly.md"] };
   const s = await serve({ "/v1/projects/blog%20desk": () => doc });
-  const r = await at(s.url, "workspaces", "show", "blog desk");
-  const j = await at(s.url, "workspaces", "show", "blog desk", "--json");
-  const none = await at(s.url, "workspaces", "show");
+  const r = await at(s.url, "projects", "show", "blog desk");
+  const j = await at(s.url, "projects", "show", "blog desk", "--json");
+  const none = await at(s.url, "projects", "show");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0].method, "GET");
@@ -100,7 +100,7 @@ test("agent import --list reads GET …/agents/import and imports nothing", asyn
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /rank-desk\/auditor\s+Audits pages\./);
-  assert.match(r.out, /foldrun agent import <workspace>\/<agent> --to blog-desk/);
+  assert.match(r.out, /foldrun agent import <project>\/<agent> --to blog-desk/);
   assert.deepEqual(writes(s), [], "a list, never a POST");
 });
 
@@ -196,11 +196,11 @@ test("source new <kind> <name> posts to …/assets — at workspace scope, or in
   ]);
 });
 
-test("library new <kind>/<name> posts { name, template, language } to /v1/<kind>; memory is a kind", async () => {
+test("library new <kind>/<name> posts { name, template, language } to /v1/organization/<kind>; memory is a kind", async () => {
   const s = await serve({
-    "POST /v1/tools": () => ({ ok: true, path: "uuid/tool.md" }),
-    "POST /v1/memory": () => ({ ok: true, path: "lessons.md" }),
-    "/v1/memory": () => ({ kind: "memory", entries: [{ name: "lessons", description: "What runs learned." }] }),
+    "POST /v1/organization/tools": () => ({ ok: true, path: "uuid/tool.md" }),
+    "POST /v1/organization/memory": () => ({ ok: true, path: "lessons.md" }),
+    "/v1/organization/memory": () => ({ kind: "memory", entries: [{ name: "lessons", description: "What runs learned." }] }),
   });
   const t = await at(s.url, "library", "new", "tools/uuid", "--template", "script", "--language", "bash");
   const m = await at(s.url, "library", "new", "memory/lessons");
@@ -213,16 +213,16 @@ test("library new <kind>/<name> posts { name, template, language } to /v1/<kind>
   assert.match(ls.out, /memory 1[\s\S]*lessons\s+What runs learned\./);
   assert.equal(bad.code, 1);
   assert.deepEqual(writes(s), [
-    { method: "POST", url: "/v1/tools", body: { name: "uuid", template: "script", language: "bash" } },
-    { method: "POST", url: "/v1/memory", body: { name: "lessons" } },
+    { method: "POST", url: "/v1/organization/tools", body: { name: "uuid", template: "script", language: "bash" } },
+    { method: "POST", url: "/v1/organization/memory", body: { name: "lessons" } },
   ]);
 });
 
-test("workspaces new <name> --platform posts { name, template: true } — or { name, starter: true }", async () => {
+test("projects new <name> --platform posts { name, template: true } — or { name, starter: true }", async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cov-"));
   const s = await serve({ "POST /v1/projects": (b) => ({ ok: true, name: JSON.parse(b).name, tenant: "default", agents: JSON.parse(b).starter ? 2 : 0, flows: JSON.parse(b).starter ? 1 : 0 }) });
-  const blank = await cli(["workspaces", "new", "ads-desk", "--platform", "--url", s.url, "--token", "k"], { cwd });
-  const starter = await cli(["workspaces", "new", "seo-desk", "--platform", "--starter", "--url", s.url, "--token", "k"], { cwd });
+  const blank = await cli(["projects", "new", "ads-desk", "--platform", "--url", s.url, "--token", "k"], { cwd });
+  const starter = await cli(["projects", "new", "seo-desk", "--platform", "--starter", "--url", s.url, "--token", "k"], { cwd });
   s.close();
   assert.equal(blank.code, 0, blank.out);
   assert.match(blank.out, /ads-desk.*0 agents, 0 flows/);
@@ -237,9 +237,9 @@ test("workspaces new <name> --platform posts { name, template: true } — or { n
 
 // ------------------------------------------------------------ the account
 
-test("backups requests reads GET /v1/team/backups/requests", async () => {
+test("backups requests reads GET /v1/organization/backups/requests", async () => {
   const requests = [{ id: "rr-1", tenant: "t", workspace: "blog-desk", target: "yesterday 9am", backupId: null, what: "runs", note: "lost a run", by: "me@x.com", at: "2026-10-04T09:00:00Z", status: "open", notified: true }];
-  const s = await serve({ "/v1/team/backups/requests": () => ({ requests }) });
+  const s = await serve({ "/v1/organization/backups/requests": () => ({ requests }) });
   const r = await at(s.url, "backups", "requests");
   const j = await at(s.url, "backups", "requests", "--json");
   s.close();
@@ -273,44 +273,45 @@ test("status --platform --history reads the open GET /v1/status/history?days=n, 
   assert.equal(s.seen.length, 1, "a bad --days asks nothing");
 });
 
-test("team lists members, roles and scopes from GET /v1/team — and refuses a verb it does not have", async () => {
+test("organization members lists members, roles and scopes from GET /v1/organization — and refuses a verb it does not have", async () => {
   const members = [
     { id: "u1", email: "owner@x.com", createdAt: "2026-01-02T00:00:00Z", owner: true, role: "owner", workspaces: null },
     { id: "u2", email: "ed@x.com", createdAt: "2026-03-04T00:00:00Z", owner: false, role: "editor", workspaces: ["blog-desk"] },
   ];
-  const s = await serve({ "/v1/team": () => ({ members }) });
-  const r = await at(s.url, "team");
-  const j = await at(s.url, "team", "--json");
-  const invite = await at(s.url, "team", "promote", "a@b.com");
+  const s = await serve({ "/v1/organization": () => ({ members }) });
+  const r = await at(s.url, "organization", "members");
+  const j = await at(s.url, "organization", "members", "--json");
+  const invite = await at(s.url, "organization", "promote", "a@b.com");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /owner@x\.com\s+owner\s+every project\s+joined 2026-01-02/);
   assert.match(r.out, /ed@x\.com\s+editor\s+blog-desk/);
-  assert.match(r.out, /foldrun team invite \| role \| access \| remove/);
+  assert.match(r.out, /foldrun organization invite \| role \| access \| remove/);
+  assert.equal(j.code, 0, j.out);
   assert.deepEqual(json(j.out), members);
   assert.equal(invite.code, 1);
-  assert.match(invite.out, /not "promote"/);
+  assert.match(invite.out, /unknown organization verb "promote"/);
   assert.equal(s.seen.length, 2, "the refused verb sent nothing");
 });
 
-test("team invites lists GET /v1/team/invites (--all asks for every one) and revoke sends DELETE …/invites/<id>", async () => {
+test("team invites lists GET /v1/organization/invites (--all asks for every one) and revoke sends DELETE …/invites/<id>", async () => {
   const invites = [
     { id: "a".repeat(32), email: "new@x.com", role: "editor", workspaces: ["blog-desk"], invitedBy: "owner@x.com", createdAt: "2026-10-29T00:00:00Z", expiresAt: "2026-11-05T00:00:00Z", status: "pending" },
     { id: "b".repeat(32), email: null, role: "viewer", workspaces: null, invitedBy: "owner@x.com", createdAt: "2026-10-28T00:00:00Z", expiresAt: "2026-11-04T00:00:00Z", status: "pending" },
   ];
   const s = await serve({
-    "/v1/team/invites": (_b, q) => ({ invites: q.get("all") === "1" ? [...invites, { ...invites[0], id: "c".repeat(32), status: "accepted" }] : invites }),
-    [`DELETE /v1/team/invites/${"a".repeat(32)}`]: () => ({ ok: true, revoked: true, invite: { ...invites[0], status: "revoked" } }),
-    [`DELETE /v1/team/invites/${"b".repeat(32)}`]: () => ({ ok: true, revoked: false, invite: { ...invites[1], status: "expired" } }),
-    [`DELETE /v1/team/invites/${"d".repeat(32)}`]: () => ({ __status: 409, body: { error: "that invite was already accepted — remove the member instead" } }),
+    "/v1/organization/invites": (_b, q) => ({ invites: q.get("all") === "1" ? [...invites, { ...invites[0], id: "c".repeat(32), status: "accepted" }] : invites }),
+    [`DELETE /v1/organization/invites/${"a".repeat(32)}`]: () => ({ ok: true, revoked: true, invite: { ...invites[0], status: "revoked" } }),
+    [`DELETE /v1/organization/invites/${"b".repeat(32)}`]: () => ({ ok: true, revoked: false, invite: { ...invites[1], status: "expired" } }),
+    [`DELETE /v1/organization/invites/${"d".repeat(32)}`]: () => ({ __status: 409, body: { error: "that invite was already accepted — remove the member instead" } }),
   });
-  const r = await at(s.url, "team", "invites");
-  const all = await at(s.url, "team", "invites", "--all", "--json");
-  const revoke = await at(s.url, "team", "invites", "revoke", "a".repeat(32));
-  const again = await at(s.url, "team", "invites", "revoke", "b".repeat(32));
-  const used = await at(s.url, "team", "invites", "revoke", "d".repeat(32));
-  const none = await at(s.url, "team", "invites", "revoke");
-  const odd = await at(s.url, "team", "invites", "promote");
+  const r = await at(s.url, "organization", "invites");
+  const all = await at(s.url, "organization", "invites", "--all", "--json");
+  const revoke = await at(s.url, "organization", "invites", "revoke", "a".repeat(32));
+  const again = await at(s.url, "organization", "invites", "revoke", "b".repeat(32));
+  const used = await at(s.url, "organization", "invites", "revoke", "d".repeat(32));
+  const none = await at(s.url, "organization", "invites", "revoke");
+  const odd = await at(s.url, "organization", "invites", "promote");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /new@x\.com\s+editor\s+blog-desk\s+by owner@x\.com · expires/);
@@ -326,7 +327,7 @@ test("team invites lists GET /v1/team/invites (--all asks for every one) and rev
   assert.match(again.out, /already expired — nothing changed/);
   assert.equal(used.code, 1);
   assert.match(used.out, /already accepted/);
-  assert.deepEqual(writes(s).map((w) => `${w.method} ${w.url}`), ["a", "b", "d"].map((c) => `DELETE /v1/team/invites/${c.repeat(32)}`));
+  assert.deepEqual(writes(s).map((w) => `${w.method} ${w.url}`), ["a", "b", "d"].map((c) => `DELETE /v1/organization/invites/${c.repeat(32)}`));
   assert.equal(none.code, 1);
   assert.match(none.out, /which invite\?/);
   assert.equal(odd.code, 1);
@@ -337,17 +338,17 @@ test("team invites resend and link act on one invite; mine, join and decline are
   const id = "a".repeat(32);
   const mine = [{ id, account: "acme", role: "editor", workspaces: null, invitedBy: "owner@x.com", createdAt: "2026-11-28T00:00:00Z", expiresAt: "2026-12-05T00:00:00Z", path: "/signup?invite=x" }];
   const s = await serve({
-    [`POST /v1/team/invites/${id}/resend`]: () => ({ ok: true, id, sent: true, sendError: null }),
-    [`POST /v1/team/invites/${id}/link`]: () => ({ ok: true, id, path: "/signup?invite=inv4.x", url: "https://dash.example/signup?invite=inv4.x", expires: "2026-12-05T00:00:00Z" }),
+    [`POST /v1/organization/invites/${id}/resend`]: () => ({ ok: true, id, sent: true, sendError: null }),
+    [`POST /v1/organization/invites/${id}/link`]: () => ({ ok: true, id, path: "/signup?invite=inv4.x", url: "https://dash.example/signup?invite=inv4.x", expires: "2026-12-05T00:00:00Z" }),
     "/v1/me/invites": () => ({ invites: mine }),
     [`POST /v1/me/invites/${id}`]: (b) => (JSON.parse(b).action === "join" ? { ok: true, joined: true, account: "acme", role: "editor", workspaces: null } : { ok: true, declined: true, account: "acme" }),
   });
-  const resend = await at(s.url, "team", "invites", "resend", id);
-  const link = await at(s.url, "team", "invites", "link", id);
-  const list = await at(s.url, "team", "invites", "mine");
-  const join = await at(s.url, "team", "invites", "join", id);
-  const decline = await at(s.url, "team", "invites", "decline", id);
-  const none = await at(s.url, "team", "invites", "join");
+  const resend = await at(s.url, "organization", "invites", "resend", id);
+  const link = await at(s.url, "organization", "invites", "link", id);
+  const list = await at(s.url, "organization", "invites", "mine");
+  const join = await at(s.url, "organization", "invites", "join", id);
+  const decline = await at(s.url, "organization", "invites", "decline", id);
+  const none = await at(s.url, "organization", "invites", "join");
   s.close();
   assert.equal(resend.code, 0, resend.out);
   assert.match(resend.out, /sent again/);
@@ -357,8 +358,8 @@ test("team invites resend and link act on one invite; mine, join and decline are
   assert.match(join.out, /joined acme as editor/);
   assert.match(decline.out, /declined the invite to acme/);
   assert.deepEqual(writes(s).map((w) => [w.method, w.url, w.body?.action ?? null]), [
-    ["POST", `/v1/team/invites/${id}/resend`, null],
-    ["POST", `/v1/team/invites/${id}/link`, null],
+    ["POST", `/v1/organization/invites/${id}/resend`, null],
+    ["POST", `/v1/organization/invites/${id}/link`, null],
     ["POST", `/v1/me/invites/${id}`, "join"],
     ["POST", `/v1/me/invites/${id}`, "decline"],
   ]);
@@ -437,8 +438,8 @@ test("text posts the file's bytes to /v1/extract; storage text posts { path, wri
 test("--help for each new verb names it and calls nothing", async () => {
   const s = await serve({});
   for (const [args, want] of [
-    [["team"], /foldrun team\s+who is in the account[\s\S]*team invites revoke <id>/],
-    [["workspaces"], /workspaces show <name>[\s\S]*workspaces new <name> --platform/],
+    [["organization"], /foldrun organization members\s+who is in the organization[\s\S]*organization invites revoke <id>/],
+    [["projects"], /projects show <name>[\s\S]*projects new <name> --platform/],
     [["agent"], /agent new <name> --platform[\s\S]*agent ls[\s\S]*agent import --list/],
     [["flow"], /flow new <name> --platform/],
     [["eval"], /eval new <name>/],

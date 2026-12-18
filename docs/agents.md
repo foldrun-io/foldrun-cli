@@ -27,14 +27,14 @@ and new posts. Write the digest to outputs/digest.md.
 
 | field | |
 |---|---|
-| `name` | kebab-case, unique in the account. The agent's identity — the folder must match |
+| `name` | kebab-case, unique in the organization. The agent's identity — the folder must match |
 | `description` | what it does *and when to use it*. Other agents read this when consulting; people read it in the dashboard |
-| `owner` | the person who answers for it — an email or a name. Unset, it is the project `AGENTS.md`'s `owner:`, then the account's. Shown on the agent list, the agent's page and `foldrun agent ls` |
+| `owner` | the person who answers for it — an email or a name. Unset, it is the project `AGENTS.md`'s `owner:`, then the organization's. Shown on the agent list, the agent's page and `foldrun agent ls` |
 
 The shared header has four fields. `name` defaults to the file or folder
 name, and `foldrun check` warns if a declared name differs. `description`
 says what it does and when to use it. `owner` defaults to the project’s
-owner, then the team’s. `metadata` is a YAML map of your own keys. File
+owner, then the organization’s. `metadata` is a YAML map of your own keys. File
 views and API responses can show it, and the runner ignores it.
 
 ### Who owns it, and whether anyone still uses it
@@ -74,11 +74,11 @@ refused. See [The four jobs](four-jobs).
 
 | field | values | |
 |---|---|---|
-| `model` | `fable` \| `opus` \| `sonnet` \| `haiku`, a pinned version (`opus-5.5`), a full id, or `provider/model` (any model behind foldrun's proxy, e.g. `openai/gpt-5.5`) | a family name is **that family's latest**, so agents don't rot when a new model ships; a version pins one. An unset model uses the flow's default, then the project's, then the team's, then foldrun's default. The old words `fast`, `default` and `max` are no longer model names: `foldrun check` and the deploy refuse them and name the family to write (`haiku`, `sonnet`, `opus`); a project already stored with one keeps running on that family, and the run's trail says which to write. The dashboard editor offers every model of foldrun's catalogue by its `provider/model` name, with its price and who pays (plan credit or top-ups); `foldrun account model prices` lists the same |
-| `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. An unset effort uses the flow's default, then the project's, then the team's, then the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
+| `model` | `fable` \| `opus` \| `sonnet` \| `haiku`, a pinned version (`opus-5.5`), a full id, or `provider/model` (any model behind foldrun's proxy, e.g. `openai/gpt-5.5`) | a family name is **that family's latest**, so agents don't rot when a new model ships; a version pins one. An unset model uses the flow's default, then the project's, then the organization's, then foldrun's default. The old words `fast`, `default` and `max` are no longer model names: `foldrun check` and the deploy refuse them and name the family to write (`haiku`, `sonnet`, `opus`); a project already stored with one keeps running on that family, and the run's trail says which to write. The dashboard editor offers every model of foldrun's catalogue by its `provider/model` name, with its price and who pays (plan credit or top-ups); `foldrun organization model prices` lists the same |
+| `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. An unset effort uses the flow's default, then the project's, then the organization's, then the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
 | `second_model` | `provider/model` of another provider than `model:` — `openai/gpt-5.5` | the model that answers the `debate` and `review` tools ([below](#a-second-opinion-debate-and-review)). Only with one of them in `tools:`; in `foldrun code` on [foldrun's models](providers#foldruns-models), and in cloud runs. In a `foldrun code` session, `/model second` sets it and the tools in one save |
 | `budget` | a number in USD | the most this agent may spend in **one run**, across every place it has in the flow. It stops mid-turn at what is left; a later turn of its own in the same run is refused before it starts. Unset is no limit. Per run only — a cap over a day, week or month belongs in `AGENTS.md` |
-| `timeout` | seconds or a duration such as `5m` | maximum time per attempt. A lower account, project, flow, step, or launch cap still applies |
+| `timeout` | seconds or a duration such as `5m` | maximum time per attempt. A lower organization, project, flow, step, or launch cap still applies |
 | `max_turns` | a positive whole number | maximum model turns per attempt. The lowest applicable cap wins |
 
 The two are orthogonal — the model is which brain, effort is how long it
@@ -88,7 +88,7 @@ to take its time.
 To change an agent's model without opening its file: **Edit agent
 definition…** on its card in the [flow page](flows#the-flow-page) (the
 deployed copy), or `foldrun agent link <agent> --model opus` (this folder,
-shipped by `foldrun deploy`; `--to <workspace>` edits the deployed copy). Both
+shipped by `foldrun deploy`; `--to <project>` edits the deployed copy). Both
 rewrite only the `model:` line. The agent's own model and effort each take precedence over the flow's defaults. A `retry:` mapping can change either setting after the first attempt ([model resolution](flows#model-resolution)).
 
 Match the model to the work, not to the importance of the desk. An agent that
@@ -108,15 +108,15 @@ The editor offers project names inside both `subagents: [` and a block list. See
 | `agents` | colleagues it may consult mid-run — an answer, no tools |
 | `subagents` | colleagues it may delegate a whole job to — own context, own tools, never more than its own ([below](#delegating-to-a-sub-agent)) |
 | `sandbox` | `own` \| `parent` (default) — delegated to as a sub-agent, run each job in a sandbox of its own, with its own tools, secrets and network ([below](#isolated-sub-agents-sandbox-own)). In a `.claude/agents/<name>.md` that is a sub-agent of a `foldrun code` session on your computer it means the same: its own sandbox on a private copy of the folder, its changes back as one patch you are asked about ([CLI](cli), `/setup agents`) |
-| `hooks` | your own code at every tool call, and when the agent starts and ends — refuse, rewrite, add context — the same on every model ([Hooks](hooks)). Also in a project's or the account's `AGENTS.md` for every agent under it |
+| `hooks` | your own code at every tool call, and when the agent starts and ends — refuse, rewrite, add context — the same on every model ([Hooks](hooks)). Also in a project's or the organization's `AGENTS.md` for every agent under it |
 | `apis` | an HTTP API declared inline, as one tool |
 | `mcpServers` | an MCP server declared inline. The same block in a `.claude/agents/<name>.md` also holds when that file is a sub-agent of a `foldrun code` session on your computer: the server is the sub-agent's own, started for its job with your yes ([CLI](cli), `/setup agents`) |
 | `remotes` | outside agents it may call over A2A — `[{name, card, secret?, description?}]`: the four `a2a_*` tools, and each card's own site added to its network ([below](#calling-an-outside-agent-remotes)) |
 | `secrets` | vault entries its tools may use — names only, never values. The names the agent's own model process reads (every `ANTHROPIC_*` and `CLAUDE_*` name, `CLAUDECODE`, the `OTEL_*` exporters, `BETA_TRACING_ENDPOINT`, `AWS_BEARER_TOKEN_BEDROCK`, `VERTEX_REGION_*`, `MAX_THINKING_TOKENS`, the prompt-caching, tool-search and telemetry switches, `API_TIMEOUT_MS`, and `FOLDRUN_MODEL_KEY`) never replace the model's own settings, and `foldrun check` warns: script and API tools and `verify:` get the declared value under that name, but the agent's own shell sees the model's — give it another name (`MY_ANTHROPIC_KEY`), or run the model on it with `provider:` |
 | `limits` | the most calls the agent may make each time it works in a run — per tool, per web action, or in all: `limits: {web.search: 40, crm: 20, calls: 300, repeat: 5}` (`repeat`: the same call with the same input). A call past a limit is refused, never run; every agent has `calls: 1000, repeat: 25` unless set, and one refused 20 times is stopped ([Tools](tools#limits--how-many-calls-an-agent-may-make)) |
-| `network` | which sites its sandbox may reach: `open`, `trusted` or `none`, or a list of sites added to the trusted list — `network: [api.hubapi.com]`. Unset, an agent that may fetch or browse the web is `open` and every other `trusted`. Also in a project's or the account's `AGENTS.md` ([Network](network)) |
+| `network` | which sites its sandbox may reach: `open`, `trusted` or `none`, or a list of sites added to the trusted list — `network: [api.hubapi.com]`. Unset, an agent that may fetch or browse the web is `open` and every other `trusted`. Also in a project's or the organization's `AGENTS.md` ([Network](network)) |
 | `permissionMode` | `plan` makes the run read-only, whatever else was granted |
-| `web` | the `web` tool's settings: `actions:` — which of its eight it may use (all when absent) — and who does each, `web: {search: brave, fetch: jina, browse: browserbase, crawl: firecrawl}`, with the key named in the vault. Unset is foldrun's own. `search:` also takes a block of the own engine's settings — engines, categories, safesearch, plugins ([Tools](tools#tuning-the-accounts-own-engine)); `browse:` a block of the browser's ([below](#webbrowse--which-browser-and-how-it-presents-itself)), and `browse:` alone cascades from `AGENTS.md`. The providers and their keys: [Tools](tools#reaching-the-web). A per-action key outside the block is not read — `check` errors on it |
+| `web` | the `web` tool's settings: `actions:` — which of its eight it may use (all when absent) — and who does each, `web: {search: brave, fetch: jina, browse: browserbase, crawl: firecrawl}`, with the key named in the vault. Unset is foldrun's own. `search:` also takes a block of the own engine's settings — engines, categories, safesearch, plugins ([Tools](tools#tuning-the-organizations-own-engine)); `browse:` a block of the browser's ([below](#webbrowse--which-browser-and-how-it-presents-itself)), and `browse:` alone cascades from `AGENTS.md`. The providers and their keys: [Tools](tools#reaching-the-web). A per-action key outside the block is not read — `check` errors on it |
 
 The built-ins, by what they reach. **Web** is the one whose outside vendor
 you choose, so it is the one with a provider setting (debate and review name
@@ -128,12 +128,12 @@ their other model in `second_model:`). The gallery adds `docs` and `video`
 | **Web** | `web` | eight actions — search, fetch, browse, crawl, map, extract, answer, monitor | one per action under `web:` — unset is ours |
 | **Files** | `read` | Read, Glob, Grep — inspect but never modify; Read shows an image (PNG, JPEG, GIF, WebP, up to 3.75 MB: a screenshot, a design, a chart) to a model that takes images, and a model that does not is told it was left out | — |
 | | `write` | Read, Write, Edit, Glob, Grep. Edit's `edits` makes one change across files — a rename and its callers — as a list of `{file_path, old_string, new_string, replace_all?}`, up to 50: every file must have been Read and be unchanged since, every match and the syntax check pass before anything is written, and a failed write puts back the files already written. All applied, or none | — |
-| | `text` | `extract_text(path, lang?, ocr?, save?)` — a file it can reach as text: images and scanned PDFs (Persian and English OCR), text PDFs, DOCX, PPTX, XLSX, EPUB, HTML, and the speech in audio and video, read by foldrun's own extraction service ([Files to text](extract)). `lang` is `fa`, `en` or `auto` (default); `save: true` also writes `<path>.txt` beside the file (or under `outputs/` where it cannot write, or where that file already exists — it never overwrites). Text over 200 KB returns its start; `save: true` keeps all of it in the file (a second call is answered from the cache); files over 200 MB are refused; a long recording may take minutes. Platform runs only — on `foldrun run` it says so and sends nothing. Named `text`, not `extract`, because `extract` is one of `web`'s actions. Platform limits: files up to the install's extraction limit (100 MB by default), 30 files a minute per agent in a run, 3 extractions at once per account (shared with the dashboard and API) — past one the tool says when to try again; the same file with the same options is answered from the account's earlier result. `limits: {text: 20}` caps it each time the agent works in a run | — |
+| | `text` | `extract_text(path, lang?, ocr?, save?)` — a file it can reach as text: images and scanned PDFs (Persian and English OCR), text PDFs, DOCX, PPTX, XLSX, EPUB, HTML, and the speech in audio and video, read by foldrun's own extraction service ([Files to text](extract)). `lang` is `fa`, `en` or `auto` (default); `save: true` also writes `<path>.txt` beside the file (or under `outputs/` where it cannot write, or where that file already exists — it never overwrites). Text over 200 KB returns its start; `save: true` keeps all of it in the file (a second call is answered from the cache); files over 200 MB are refused; a long recording may take minutes. Platform runs only — on `foldrun run` it says so and sends nothing. Named `text`, not `extract`, because `extract` is one of `web`'s actions. Platform limits: files up to the install's extraction limit (100 MB by default), 30 files a minute per agent in a run, 3 extractions at once per organization (shared with the dashboard and API) — past one the tool says when to try again; the same file with the same options is answered from the organization's earlier result. `limits: {text: 20}` caps it each time the agent works in a run | — |
 | | `symbols` | `symbols(action, file_path, line, symbol?, column?)` — where a name is defined (`definition`) or every place it is used (`references`), by a language server: TypeScript and JavaScript, Python, Go. It follows imports and types as the compiler does, which a text search cannot. The server runs in the agent's own sandbox, is installed there on its first call (some seconds), and shows only files the file tools may read. The same tool is `Symbols` in `foldrun code` |
 | **Code** | `code` | Bash — runs anything in the sandbox: Python and Node (packages via `runtime:`), Debian programs (`runtime: system:`), or a binary you ship. `run_in_background: true` starts a server, a watcher or a long build and answers with a job id (`b1`); Bash with `job:` alone then reads what it printed since, `stdin:` writes whole lines to its input (each checked as a command is), `wait:` waits up to that many ms for it to finish and `stop: true` ends it and all it started. At most 8 at once; they end when the agent's work ends | — |
 | **Memory** | `search` | `search_files(query)` over knowledge, memory, state and storage at every scope | — |
 | | `history` | `recall_runs()` and `read_run(id)` — the project's last thirty finished runs | — |
-| | `desks` | `recall_desk_runs()` and `read_desk_run(id)` — the same, across the account's *other* workspaces: ten recent runs each, named per line, up to 100 runs in all. Run records, not files: the way a digest agent reads what every desk concluded this week | — |
+| | `desks` | `recall_desk_runs()` and `read_desk_run(id)` — the same, across the organization's *other* projects: ten recent runs each, named per line, up to 100 runs in all. Run records, not files: the way a digest agent reads what every desk concluded this week | — |
 | **Second opinion** | `debate` · `review` | `debate(topic, position?, context?)` — another provider's model argues an idea back; `review(diff | diff_path, paths?, instructions?)` — it reviews a change and lists what is wrong. Answered by `second_model:` ([below](#a-second-opinion-debate-and-review)) | the model in `second_model:` |
 | **People** | `ask` | `ask_person(question, options?)` — asks the person running the desk while it works and waits for the answer ([below](#asking-a-person-while-it-works)) | — |
 | | `peers` | `peers_list()` and `peers_message(to, text)` — the other agents running beside it in its parallel group, and a message to one of them (or all), which reaches that agent after its next tool call ([below](#asking-a-colleague-beside-you)) | — |
@@ -188,7 +188,7 @@ second_model: openai/gpt-5.5
   platform, not the sandbox.
 - **What is checked.** They are offered only as the file grants them
   (`disallowedTools:` takes one away; in `foldrun code` also its project's
-  or the account's `AGENTS.md`), answered only by `second_model:`, and
+  or the organization's `AGENTS.md`), answered only by `second_model:`, and
   `{review: ask}` is not a grant: write `tools: [review]`. A missing or
   malformed `second_model:`, one of the same provider as `model:`, or one
   with neither tool, is a [check warning](checks).
@@ -295,7 +295,7 @@ error in `foldrun check` naming what to write instead: `files` and `bash`
 under `web:` (`web: {search: zai}`), and anything else is an unknown tool.
 
 Anything in `tools:` that no built-in claims is one of your own tools,
-resolved against the project's `tools/` and then the account library. A
+resolved against the project's `tools/` and then the organization library. A
 `[[link]]` makes that explicit and is the only way to grant a tool whose name
 a built-in would otherwise shadow:
 
@@ -431,7 +431,7 @@ What keeps it inside the parent's work:
   delegate again.
 - **Its `description:` is required.** The model picks a sub-agent by it; a
   sub-agent without one is not delegated to, and `foldrun check` says so.
-- **Its `model:`** takes precedence, followed by the flow, project and team
+- **Its `model:`** takes precedence, followed by the flow, project and organization
   defaults in that order. If none is set, it uses the parent's model. The
   parent's provider resolves the model for the shared sandbox.
 - **Inside the parent.** Flows still decide what runs next — a sub-agent is a helper
@@ -512,7 +512,7 @@ What holds:
   acted. When the parent hands the same sub-agent a job again in that run,
   the job asks for one [size](#where-it-runs) class up (small to large, large
   to heavy), as do the jobs after it in that run; the job's record says so,
-  and the account's limits still decide. That is a rescue, not a setting:
+  and the organization's limits still decide. That is a rescue, not a setting:
   give the sub-agent the `size:` or `resources:` it needs in its own file.
 - **Needs a run.** On the platform each job starts a sandbox of its own.
   With `foldrun run` on your machine no agent has a sandbox, so a job runs in
@@ -555,17 +555,17 @@ These are the defaults; an install can set its own
 All three are **hard ceilings**:
 
 - **Memory:** an agent over it is killed, because memory is not compressible.
-  On a single-node host, that protects every other tenant.
+  On a single-node host, that protects every other organization.
 - **Cores:** CPU is capped at the class's figure, so an agent cannot take the
   whole machine from the agents beside it. When every core is busy, a bigger
   class gets a bigger share.
 - **Disk:** an agent over it is evicted rather than the node filling up.
-  This is the agent's scratch space, not the account's storage: the
+  This is the agent's scratch space, not the organization's storage: the
   sandbox's copy of the project and whatever the agent writes while it
   runs. When the agent's work ends, the files it changed are copied back to the
   project and the sandbox, scratch space included, is deleted.
 
-A `size:` in the team or project `AGENTS.md` or the flow sets a ceiling for
+A `size:` in the organization or project `AGENTS.md` or the flow sets a ceiling for
 each agent. The smallest applicable class holds. An agent’s own
 `resources:` can choose different figures within that inherited ceiling.
 An automatic retry after memory or disk exhaustion can move up a class
@@ -621,8 +621,8 @@ more memory with `size:` or `resources:` when its work needs it. Each
 command may also run up to 10 minutes; a `timeout:` over that on the agent's flow line raises
 it to that.
 
-Your account's plan may also cap what one sandbox can hold, and how much all of
-an account's running sandboxes hold together
+Your organization's plan may also cap what one sandbox can hold, and how much all of
+an organization's running sandboxes hold together
 ([budgets and billing](budgets-and-billing)).
 
 ```yaml
@@ -641,7 +641,7 @@ installed by the run container's start-up, as root, **before** anything the
 model directs runs, and the agent then runs as the unprivileged agent user as
 always. A name is checked against Debian's own naming rule, so it can never
 become an apt option. The first sandbox that needs a set installs it with apt and
-saves the result as a snapshot in the account's runtime cache; every later
+saves the result as a snapshot in the organization's runtime cache; every later
 one restores the snapshot instead, in about a second (154 packages, 432 MB:
 30 s through apt, under 1 s from the snapshot). A snapshot belongs to the
 runner image it was built on: it is restored only onto an image whose
@@ -658,9 +658,9 @@ restores that one. A snapshot is also rebuilt 14 days after it was made, so
 the packages in it pick up Debian's fixes. The run log says `system packages ready: … (snapshot, 1s)` or
 `(apt, 30s)`, or fails the agent with apt's own reason.
 
-A snapshot is written into the account's runtime cache, which agents can
+A snapshot is written into the organization's runtime cache, which agents can
 write — and it is restored as root. So it is **sealed**: the platform keeps a
-key for each account that agents never see, and a snapshot is restored only if
+key for each organization that agents never see, and a snapshot is restored only if
 its seal, made with that key when the start-up built it, matches the package
 set, the image and every byte of the file. A snapshot an agent rewrote, or one
 whose seal does not match, is not restored; the sandbox installs with apt and the
@@ -690,7 +690,7 @@ does not repeat them.
 
 The image an agent runs in is small on purpose: an interpreter, `uv`, `npm`,
 and none of the world's packages — no compiler, no media tools. What an agent needs arrives through
-`runtime:` — built once per distinct declaration, kept in the account's
+`runtime:` — built once per distinct declaration, kept in the organization's
 cache, and reused by every later run and every agent that declares the same
 thing. The environment comes first on `PATH`, so a tool file that says
 `interpreter: python3`, a `#!/usr/bin/env python3` shebang and a bare
@@ -731,7 +731,7 @@ The agent is never root. A Debian package is installed by a small helper the
 container's root start-up leaves running before it drops to the agent user;
 the agent can only ask it, by name, and each name is checked against Debian's
 naming rule, so nothing but a package name reaches apt. It restores the same
-snapshots as `runtime: system:`, so a set the account's agents declare is back
+snapshots as `runtime: system:`, so a set the organization's agents declare is back
 in about a second; it never saves one, because it runs beside the agent's own
 code, and only a sandbox's start-up, before any of that code exists, seals a
 snapshot. Declare a package in `runtime: system:` to have it from a snapshot.
@@ -788,8 +788,8 @@ It resolves nearest-wins, and each level inherits the one above it unless it
 says otherwise:
 
 ```
-agent frontmatter → the flow's timezone: → workspace AGENTS.md →
-account AGENTS.md → FOLDRUN_TIMEZONE → UTC
+agent frontmatter → the flow's timezone: → project AGENTS.md →
+organization AGENTS.md → FOLDRUN_TIMEZONE → UTC
 ```
 
 So an agent that must file against a US business day says so on its own file
@@ -837,14 +837,13 @@ arguments and in a shell command.
 | a deliverable for a person | `workspace/storage/report.md` |
 | what the next run needs | `workspace/state/history.md` |
 | this run's scratch | `outputs/draft.md` |
-| the account library (read-only) | `account/knowledge/prices.md` |
+| the organization library (read-only) | `account/knowledge/prices.md` |
 
 `workspace/` resolves the same in the file tools (Read, Write, Edit, Glob,
 Grep), in Bash and the scripts it runs, in folder tools, and
 in a shell `verify:` — while the agent works its folder holds a
-`workspace` link to the project root, removed when its work ends. The older
-`../../storage/…` reaches the same place and keeps working; `foldrun check`
-points it out as a hint, never an error.
+`workspace` link to the project root, removed when its work ends. Existing `../../storage/…` paths still reach the same place.
+`foldrun check` suggests the `workspace/…` spelling.
 
 A program started through the link is its own main module, as it would be
 anywhere else. `node workspace/tools/check/run.mjs` loads the file by its
@@ -879,12 +878,12 @@ concluded; the file is the record.
 
 ## AGENTS.md — context above the agent
 
-Two scopes, both optional, both inherited: `<account>/AGENTS.md` for everyone,
-`<workspace>/AGENTS.md` for one project. Set `model:` and `effort:` in
+Two scopes, both optional, both inherited: `<organization>/AGENTS.md` for everyone,
+`<project>/AGENTS.md` for one project. Set `model:` and `effort:` in
 either file to supply defaults for agents and flows that leave them unset.
-The project wins over the team for each field. The values are the same as
+The project wins over the organization for each field. The values are the same as
 in `agent.md`, and the console's enabled model list still applies. See
-[Settings order](workspaces#settings-order).
+[Settings order](projects#settings-order).
 ### `language:` — the language this agent works in
 
 ```yaml
@@ -911,7 +910,7 @@ page's locale, and `web action=fetch` requests it. A `language=` argument on
 `web action=search`, or `locale=` on `web action=browse`, overrides it for one call.
 
 It cascades like the clock: agent frontmatter → project `AGENTS.md` →
-account `AGENTS.md` → `FOLDRUN_LANGUAGE` → English. Leave it out to
+organization `AGENTS.md` → `FOLDRUN_LANGUAGE` → English. Leave it out to
 inherit. A value that is not a tag — `Persian` where `fa` was meant — is
 refused by `check` and by the deploy, in one sentence, rather than being
 read as English by every tool.
@@ -934,7 +933,7 @@ rather than a cookie), `device`, `locale` and `timezone` complete the picture. `
 runs the same browser with a window (on a virtual screen where the machine
 has none); unset is the usual no-window browser. The same key still
 takes a vendor name on its own (`web: {browse: browserbase}`), and inside a
-block that is `via:`. It cascades like the clock — agent, project, account
+block that is `via:`. It cascades like the clock — agent, project, organization
 — and a call argument overrides it for one call. Full table and the reasons:
 [Tools](tools#how-this-agents-browser-presents-itself).
 
@@ -986,7 +985,7 @@ derivation is wrong for a business — `currency: usd` for an Iranian firm
 that invoices in dollars, `calendar: gregory` for one that files to a
 Gregorian regulator, `units: imperial` — and nothing else is a key.
 
-It cascades like `language:`: agent → project `AGENTS.md` → account
+It cascades like `language:`: agent → project `AGENTS.md` → organization
 `AGENTS.md` → `FOLDRUN_REGION` → the region in the language tag (`en-AU`
 says AU) → none. With none, nothing is invented: no currency, metric,
 Gregorian. `region: Australia`, `currency: dollars`, `units: both` and a
@@ -995,7 +994,7 @@ calendar the runtime does not know are refused by `check` and the deploy.
 `provider:`, `runtime:`, `timezone:` (see above — the clock cascades down
 from here), `notify:`, `budget:` (a cap in USD over
 a month — `60` — or a day or week — `60/day`, `60/week`; unset is no limit),
-`concurrency:` (in the account's file: how many of its runs go at once — the
+`concurrency:` (in the organization's file: how many of its runs go at once — the
 next one waits its turn; see [Budgets and billing](budgets-and-billing)),
 `deploy_block:` (`none`, the default, `secrets` or `security` — what the
 scanner's findings do to a deploy; see [Checks](checks#blocking-a-deploy)),
@@ -1005,7 +1004,7 @@ agent’s `limits: {web.search: 40}` can lower that key and inherits the rest),
 `foldrun_version:` — and the body is context every agent works under.
 
 Nearest wins, but a **key** replaces the whole value rather than merging into
-it: an agent's `notify:` replaces the account's, it does not add to it.
+it: an agent's `notify:` replaces the organization's, it does not add to it.
 
 ## Checking it
 

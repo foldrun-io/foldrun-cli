@@ -38,7 +38,7 @@ const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\n
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-rmstep-")), "acme");
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
-  const ws = path.join(root, "workspaces/main");
+  const ws = path.join(root, "projects/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
   fs.writeFileSync(path.join(ws, "flows/morning.md"), FLOW);

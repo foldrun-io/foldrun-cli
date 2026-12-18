@@ -39,7 +39,7 @@ const exists = (...p: string[]) => fs.existsSync(path.join(...p));
 
 // ------------------------------------------------------------------ init
 
-test("init makes the platform's own shape: AGENTS.md, library/, workspaces/<name>", () => {
+test("init makes the platform's own shape: AGENTS.md, library/, projects/<name>", () => {
   const root = path.join(tmp(), "acme");
   const r = foldrun("init", root);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -50,11 +50,11 @@ test("init makes the platform's own shape: AGENTS.md, library/, workspaces/<name
   for (const kind of ["tools", "knowledge", "memory", "skills"]) {
     assert.ok(exists(root, "library", kind), `library/${kind}`);
   }
-  assert.ok(exists(root, "workspaces", "main", "agents", "writer", "agent.md"));
-  assert.ok(exists(root, "workspaces", "main", "flows", "publish.md"));
-  assert.ok(exists(root, "workspaces", "main", "AGENTS.md"));
+  assert.ok(exists(root, "projects", "main", "agents", "writer", "agent.md"));
+  assert.ok(exists(root, "projects", "main", "flows", "publish.md"));
+  assert.ok(exists(root, "projects", "main", "AGENTS.md"));
   // The account's AGENTS.md is NOT the workspace's — two scopes, two files.
-  assert.notEqual(read(root, "AGENTS.md"), read(root, "workspaces", "main", "AGENTS.md"));
+  assert.notEqual(read(root, "AGENTS.md"), read(root, "projects", "main", "AGENTS.md"));
   // …and nothing was written outside the folder that was asked for.
   assert.deepEqual(fs.readdirSync(path.dirname(root)), ["acme"]);
 });
@@ -62,12 +62,12 @@ test("init makes the platform's own shape: AGENTS.md, library/, workspaces/<name
 test("--project names the first workspace, and --from fills it", () => {
   const root = path.join(tmp(), "acme");
   assert.equal(foldrun("init", root, "--project", "blog-desk").status, 0);
-  assert.ok(exists(root, "workspaces", "blog-desk", "flows", "publish.md"));
+  assert.ok(exists(root, "projects", "blog-desk", "flows", "publish.md"));
 
   const other = path.join(tmp(), "b");
   const r = foldrun("init", other, "--project", "hello", "--from", "templates/hello");
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.ok(exists(other, "workspaces", "hello", "AGENTS.md"));
+  assert.ok(exists(other, "projects", "hello", "AGENTS.md"));
   assert.ok(exists(other, "library"), "a template still lands inside an account");
 });
 
@@ -81,7 +81,7 @@ test("--flat still makes the old single-folder workspace", () => {
   const dir = path.join(tmp(), "my-desk");
   assert.equal(foldrun("init", dir, "--flat").status, 0);
   assert.ok(exists(dir, "agents", "writer", "agent.md"));
-  assert.ok(!exists(dir, "workspaces"), "no wrapper");
+  assert.ok(!exists(dir, "workspaces") && !exists(dir, "projects"), "no wrapper");
   assert.ok(exists(path.dirname(dir), "AGENTS.md"), "the account AGENTS.md is still written one up");
 });
 
@@ -103,9 +103,9 @@ test("new adds a second workspace beside the first", () => {
   const r = foldrunIn(root, "new", "ads-desk");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   // Blank: the folders, no example agents or flow (`--starter` brings them).
-  assert.ok(exists(root, "workspaces", "ads-desk", "AGENTS.md"));
-  assert.ok(exists(root, "workspaces", "ads-desk", "flows"));
-  assert.ok(!exists(root, "workspaces", "ads-desk", "flows", "publish.md"));
+  assert.ok(exists(root, "projects", "ads-desk", "AGENTS.md"));
+  assert.ok(exists(root, "projects", "ads-desk", "flows"));
+  assert.ok(!exists(root, "projects", "ads-desk", "flows", "publish.md"));
   assert.equal(foldrunIn(root, "new", "ads-desk").status, 1, "twice is a refusal");
 });
 
@@ -115,7 +115,7 @@ test("new in a flat workspace says what a flat workspace is, and makes nothing",
   const r = foldrunIn(dir, "new", "second");
   assert.equal(r.status, 1);
   assert.match(r.stderr, /single project/);
-  assert.ok(!exists(dir, "workspaces"));
+  assert.ok(!exists(dir, "workspaces") && !exists(dir, "projects"));
 });
 
 // ----------------------------------------------------------------- check
@@ -154,16 +154,16 @@ test("check on a flat workspace is unchanged", () => {
 
 // ---------------------------------------------- the library resolves shared
 
-test("an agent in an account workspace resolves the shared library beside workspaces/", () => {
+test("an agent in an account workspace resolves the shared library beside projects/", () => {
   const root = path.join(tmp(), "acme");
   foldrun("init", root);
   fs.mkdirSync(path.join(root, "library/tools"), { recursive: true });
   fs.writeFileSync(path.join(root, "library/tools/crm.md"), "---\nname: crm\ndescription: the CRM\ntransport: script\n---\n\n```sh\necho hi\n```\n");
-  const agent = path.join(root, "workspaces/main/agents/writer/agent.md");
+  const agent = path.join(root, "projects/main/agents/writer/agent.md");
   fs.writeFileSync(agent, "---\nname: writer\ndescription: writes\ntools: [crm]\n---\n\nWrite.\n");
 
   // Before the account root was resolved properly this said `crm` was missing:
-  // the account scope was `workspaces/`, which holds no library at all.
+  // the account scope was `projects/`, which holds no library at all.
   const r = foldrun("check", root, "--local");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /tools: \[crm\]/);
@@ -178,7 +178,7 @@ interface Fake {
   library: Map<string, Map<string, string>>;
   deploys: string[];
   deleted: string[];
-  /** The account's AGENTS.md (/v1/team/agents-md) — served only when `route` is on, as a platform of 11 Nov 2026 does. */
+  /** The account's AGENTS.md (/v1/organization/agents-md) — served only when `route` is on, as a platform of 11 Nov 2026 does. */
   accountMd: { route: boolean; content: string | null; puts: { content: string; ifMatch: unknown }[] };
 }
 
@@ -199,7 +199,7 @@ function fakePlatform(): Promise<Fake> {
         res.setHeader("content-type", "application/json");
         const send = (o: unknown) => res.end(JSON.stringify(o));
 
-        if (url.pathname === "/v1/team/agents-md" && accountMd.route) {
+        if (url.pathname === "/v1/organization/agents-md" && accountMd.route) {
           if (req.method === "PUT") {
             accountMd.puts.push({ content: json.content, ifMatch: json.ifMatch });
             const now = accountMd.content === null ? null : shaOf(accountMd.content);
@@ -238,9 +238,9 @@ function fakePlatform(): Promise<Fake> {
         if (url.pathname === "/v1/projects") {
           return send({ workspaces: [...workspaces.keys()].map((name) => ({ name })) });
         }
-        m = /^\/v1\/(team\/skills|tools|hooks|memory|knowledge)$/.exec(url.pathname);
+        m = /^\/v1\/organization\/(skills|tools|hooks|memory|knowledge)$/.exec(url.pathname);
         if (m) {
-          const shelf = m[1] === "team/skills" ? "skills" : m[1];
+          const shelf = m[1];
           const kind = library.get(shelf) ?? new Map<string, string>();
           if (req.method === "PUT") {
             kind.set(json.path, json.content);
@@ -334,8 +334,8 @@ test("status says what is added, changed and only-there, and writes nothing", as
   const p = await fakePlatform();
   try {
     await foldrunAsync(root, "deploy", "--url", p.url, "--token", "k");
-    fs.writeFileSync(path.join(root, "workspaces/main/flows/second.md"), "1. [[writer]] — go.\n");
-    fs.writeFileSync(path.join(root, "workspaces/main/AGENTS.md"), "# changed\n");
+    fs.writeFileSync(path.join(root, "projects/main/flows/second.md"), "1. [[writer]] — go.\n");
+    fs.writeFileSync(path.join(root, "projects/main/AGENTS.md"), "# changed\n");
     p.workspaces.get("main")!.set("flows/only-there.md", "1. [[writer]] — go.\n");
 
     const r = await foldrunAsync(root, "status", "--url", p.url, "--token", "k");
@@ -345,7 +345,7 @@ test("status says what is added, changed and only-there, and writes nothing", as
     assert.match(r.stdout, /- flows\/only-there\.md/);
     assert.match(r.stdout, /a deploy never removes it/);
     // Read-only: the local file is still what we wrote.
-    assert.equal(read(root, "workspaces/main/AGENTS.md"), "# changed\n");
+    assert.equal(read(root, "projects/main/AGENTS.md"), "# changed\n");
   } finally {
     p.close();
   }
@@ -375,7 +375,7 @@ test("pull brings workspaces and the library down into the folder", async () => 
   try {
     const r = await foldrunAsync(root, "pull", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(read(root, "workspaces/ads-desk/flows/daily.md"), "1. [[writer]] — go.\n");
+    assert.equal(read(root, "projects/ads-desk/flows/daily.md"), "1. [[writer]] — go.\n");
     assert.equal(read(root, "library/tools/crm.md"), "---\nname: crm\n---\n");
   } finally {
     p.close();
@@ -391,7 +391,7 @@ test("pull from an empty folder writes into that folder, never its parent, and s
   try {
     const r = await foldrunAsync(here, "pull", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(read(here, "workspaces/ads-desk/flows/daily.md"), "1. [[writer]] — go.\n");
+    assert.equal(read(here, "projects/ads-desk/flows/daily.md"), "1. [[writer]] — go.\n");
     assert.ok(exists(here, "AGENTS.md"));
     assert.deepEqual(fs.readdirSync(parent), ["empty"], "nothing written beside the folder");
     assert.ok(r.stdout.includes(`into ${fs.realpathSync(here)}`) || r.stdout.includes(`into ${here}`), r.stdout);
@@ -405,17 +405,17 @@ test("pull refuses to clobber a local edit, names it, and changes nothing until 
   foldrun("init", root);
   const p = await fakePlatform();
   p.workspaces.set("main", new Map([["flows/publish.md", "1. [[writer]] — the platform's version.\n"]]));
-  fs.writeFileSync(path.join(root, "workspaces/main/flows/publish.md"), "1. [[writer]] — mine.\n");
+  fs.writeFileSync(path.join(root, "projects/main/flows/publish.md"), "1. [[writer]] — mine.\n");
   try {
     const refused = await foldrunAsync(root, "pull", "--url", p.url, "--token", "k");
     assert.equal(refused.status, 1);
     assert.match(refused.stdout, /would be overwritten/);
-    assert.match(refused.stdout, /workspaces\/main\/flows\/publish\.md/);
-    assert.equal(read(root, "workspaces/main/flows/publish.md"), "1. [[writer]] — mine.\n");
+    assert.match(refused.stdout, /projects\/main\/flows\/publish\.md/);
+    assert.equal(read(root, "projects/main/flows/publish.md"), "1. [[writer]] — mine.\n");
 
     const forced = await foldrunAsync(root, "pull", "--url", p.url, "--token", "k", "--force");
     assert.equal(forced.status, 0, forced.stdout + forced.stderr);
-    assert.equal(read(root, "workspaces/main/flows/publish.md"), "1. [[writer]] — the platform's version.\n");
+    assert.equal(read(root, "projects/main/flows/publish.md"), "1. [[writer]] — the platform's version.\n");
   } finally {
     p.close();
   }
@@ -429,7 +429,7 @@ test("workspaces marks what is in both, here only, and there only", async () => 
   p.workspaces.set("main", new Map());
   p.workspaces.set("theirs", new Map());
   try {
-    const r = await foldrunAsync(root, "workspaces", "--url", p.url, "--token", "k");
+    const r = await foldrunAsync(root, "projects", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /● main\s+here ·/);
     assert.match(r.stdout, /○ ads-desk\s+here only/);
@@ -444,12 +444,12 @@ test("workspaces rm removes the local folder and leaves the platform alone", asy
   const p = await fakePlatform();
   p.workspaces.set("ads-desk", new Map());
   try {
-    const kept = await foldrunAsync(root, "workspaces", "rm", "ads-desk", "--url", p.url, "--token", "k");
+    const kept = await foldrunAsync(root, "projects", "rm", "ads-desk", "--url", p.url, "--token", "k");
     assert.notEqual(kept.status, 0, "deleting the folder asks first; no terminal means --yes");
-    assert.ok(exists(root, "workspaces", "ads-desk"), "refused means the folder is still there");
-    const r = await foldrunAsync(root, "workspaces", "rm", "ads-desk", "--yes", "--url", p.url, "--token", "k");
+    assert.ok(exists(root, "projects", "ads-desk"), "refused means the folder is still there");
+    const r = await foldrunAsync(root, "projects", "rm", "ads-desk", "--yes", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.ok(!exists(root, "workspaces", "ads-desk"));
+    assert.ok(!exists(root, "projects", "ads-desk"));
     assert.deepEqual(p.deleted, []);
   } finally {
     p.close();
@@ -463,13 +463,13 @@ test("workspaces rm refuses anything that is not one of this account's workspace
   const p = await fakePlatform();
   try {
     for (const name of ["..", ".", "ads-desk/..", "../ads-desk", "a/b", "nope"]) {
-      const r = await foldrunAsync(root, "workspaces", "rm", name, "--yes", "--url", p.url, "--token", "k");
+      const r = await foldrunAsync(root, "projects", "rm", name, "--yes", "--url", p.url, "--token", "k");
       assert.notEqual(r.status, 0, `rm ${name} refused`);
       assert.match(r.stderr, /no project|not a project name/, r.stderr);
     }
-    assert.ok(exists(root, "workspaces", "ads-desk"));
+    assert.ok(exists(root, "projects", "ads-desk"));
     assert.ok(fs.existsSync(root), "the account folder is still there");
-    const plat = await foldrunAsync(root, "workspaces", "rm", "..", "--platform", "--yes", "--url", p.url, "--token", "k");
+    const plat = await foldrunAsync(root, "projects", "rm", "..", "--platform", "--yes", "--url", p.url, "--token", "k");
     assert.notEqual(plat.status, 0);
     assert.deepEqual(p.deleted, []);
   } finally {
@@ -482,13 +482,13 @@ test("deleting on the platform needs saying so twice", async () => {
   const p = await fakePlatform();
   p.workspaces.set("ads-desk", new Map());
   try {
-    const refused = await foldrunAsync(root, "workspaces", "rm", "ads-desk", "--platform", "--url", p.url, "--token", "k");
+    const refused = await foldrunAsync(root, "projects", "rm", "ads-desk", "--platform", "--url", p.url, "--token", "k");
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /--yes/);
     assert.deepEqual(p.deleted, []);
-    assert.ok(exists(root, "workspaces", "ads-desk"), "the local copy is untouched by a refusal");
+    assert.ok(exists(root, "projects", "ads-desk"), "the local copy is untouched by a refusal");
 
-    const done = await foldrunAsync(root, "workspaces", "rm", "ads-desk", "--platform", "--yes", "--url", p.url, "--token", "k");
+    const done = await foldrunAsync(root, "projects", "rm", "ads-desk", "--platform", "--yes", "--url", p.url, "--token", "k");
     assert.equal(done.status, 0, done.stdout + done.stderr);
     assert.deepEqual(p.deleted, ["ads-desk"]);
   } finally {
@@ -547,16 +547,16 @@ test("deploy sends the account AGENTS.md when it differs, with ifMatch, and not 
   try {
     const r = await foldrunAsync(root, "deploy", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /AGENTS\.md \(account\) sent/);
+    assert.match(r.stdout, /AGENTS\.md \(organization\) sent/);
     assert.equal(p.accountMd.puts.length, 1);
     assert.equal(p.accountMd.puts[0]!.ifMatch, null, "there was no file: ifMatch null");
     assert.equal(p.accountMd.content, prose);
     const again = await foldrunAsync(root, "deploy", "--url", p.url, "--token", "k");
-    assert.match(again.stdout, /AGENTS\.md \(account\) unchanged/);
+    assert.match(again.stdout, /AGENTS\.md \(organization\) unchanged/);
     assert.equal(p.accountMd.puts.length, 1, "nothing sent when nothing changed");
     fs.writeFileSync(path.join(root, "AGENTS.md"), prose + "More.\n");
     const dry = await foldrunAsync(root, "deploy", "--dry-run", "--url", p.url, "--token", "k");
-    assert.match(dry.stdout, /AGENTS\.md \(account\) would be updated/);
+    assert.match(dry.stdout, /AGENTS\.md \(organization\) would be updated/);
     assert.equal(p.accountMd.puts.length, 1, "a dry run sends nothing");
   } finally {
     p.close();
@@ -612,7 +612,7 @@ test("a change of blank lines alone is a change: deploy sends it (Codex)", async
   try {
     const r = await foldrunAsync(root, "deploy", "--yes", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /AGENTS\.md \(account\) sent/);
+    assert.match(r.stdout, /AGENTS\.md \(organization\) sent/);
     assert.equal(p.accountMd.content, fs.readFileSync(path.join(root, "AGENTS.md"), "utf8"));
   } finally {
     p.close();
@@ -632,23 +632,23 @@ test("deploy never replaces the account's own AGENTS.md unasked: a folder holdin
     fs.writeFileSync(path.join(blockOnly, "AGENTS.md"), agentRulesBlock() + "\n");
     const a = await foldrunAsync(blockOnly, "deploy", "--yes", "--url", p.url, "--token", "k");
     assert.equal(a.status, 0, a.stdout + a.stderr);
-    assert.match(a.stdout, /AGENTS\.md \(account\) not sent — this folder's AGENTS\.md holds only the CLI's block/);
+    assert.match(a.stdout, /AGENTS\.md \(organization\) not sent — this folder's AGENTS\.md holds only the CLI's block/);
     assert.equal(p.accountMd.puts.length, 0);
     assert.equal(p.accountMd.content, mine);
 
     const other = account();
     fs.writeFileSync(path.join(other, "AGENTS.md"), "# a different file\n");
     const dry = await foldrunAsync(other, "deploy", "--dry-run", "--url", p.url, "--token", "k");
-    assert.match(dry.stdout, /would be updated — it differs from the account's own, and a deploy asks first/);
+    assert.match(dry.stdout, /would be updated — it differs from the organization's own, and a deploy asks first/);
     const refused = await foldrunAsync(other, "deploy", "--url", p.url, "--token", "k");
     assert.notEqual(refused.status, 0, "no terminal, no --yes: refused");
-    assert.match(refused.stdout, /AGENTS\.md \(account\) not sent — it differs from the account's own and this is not a terminal: pass --yes/);
+    assert.match(refused.stdout, /AGENTS\.md \(organization\) not sent — it differs from the organization's own and this is not a terminal: pass --yes/);
     assert.equal(p.accountMd.puts.length, 0);
     assert.equal(p.accountMd.content, mine, "the account's file is as it was");
 
     const yes = await foldrunAsync(other, "deploy", "--yes", "--url", p.url, "--token", "k");
     assert.equal(yes.status, 0, yes.stdout + yes.stderr);
-    assert.match(yes.stdout, /AGENTS\.md \(account\) sent/);
+    assert.match(yes.stdout, /AGENTS\.md \(organization\) sent/);
     assert.equal(p.accountMd.puts.length, 1);
   } finally {
     p.close();

@@ -10,14 +10,14 @@ the platform owns.
 ```sh
 foldrun login                            # once per machine: approve in the browser
 foldrun check                            # first, always — it costs nothing
-foldrun deploy                           # this folder → the workspace named after it
+foldrun deploy                           # this folder → the project named after it
 foldrun deploy --to leads --commit $(git rev-parse HEAD)
 ```
 
 In CI there is no browser: set `FOLDRUN_URL` and `FOLDRUN_TOKEN` (a key from
 the API keys page, or `foldrun keys create`) and the same commands run. A
 key for CI should open the one project it deploys:
-`foldrun keys create ci --workspaces leads`.
+`foldrun keys create ci --projects leads`.
 
 `--commit` records which commit of your own repository the files came from;
 the project page and its Versions show it.

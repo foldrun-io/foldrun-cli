@@ -94,7 +94,7 @@ test("a GET that meets 503 is asked once more after Retry-After, and carries the
   try {
     const r = await run(["whoami", "--url", p.url, "--token", "k"]);
     assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /account\s+acme/);
+    assert.match(r.out, /organization\s+acme/);
     assert.equal(p.seen.length, 2, "one retry, no more");
     assert.match(String(p.seen[0].headers["user-agent"]), /^foldrun-cli\/\d+\.\d+\.\d+/);
   } finally {

@@ -29,7 +29,7 @@ test("keys create --gateway posts { purpose: gateway, credential: account, capUs
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(s.seen[0].body), { label: "laptop", purpose: "gateway", credential: "account", capUsd: 20, dailyUsd: 5, expires: "90d" });
-  assert.match(r.out, /✓ laptop\s+g1\s+gateway · Claude Code · your plan, then your account's terms · \$0\.00 of \$20\.00 · \$0\.00 of \$5\.00 today/);
+  assert.match(r.out, /✓ laptop\s+g1\s+gateway · Claude Code · your plan, then your organization's terms · \$0\.00 of \$20\.00 · \$0\.00 of \$5\.00 today/);
   assert.equal(r.out.split("mda_gwsecret").length - 1, 1, "the key is printed once");
   assert.match(r.out, /export ANTHROPIC_BASE_URL=https:\/\/gateway\.example\.test/);
   assert.match(r.out, /export ANTHROPIC_AUTH_TOKEN=<key>/, "the auth token: an API key makes Claude Code ask, with No preselected");
@@ -55,7 +55,7 @@ test("keys create --gateway refuses, before any request, a bad limit or a role; 
   p.close();
   assert.equal(plain.code, 0, plain.out);
   assert.deepEqual(JSON.parse(p.seen[0].body), { label: "x", purpose: "gateway", credential: "account", expires: "90d" });
-  assert.match(plain.out, /your plan, then your account's terms/);
+  assert.match(plain.out, /your plan, then your organization's terms/);
   assert.match(role.out, /not --role/);
   assert.match(both.out, /--a2a or --gateway, not both/);
   assert.equal(s.seen.length, 0);
@@ -72,7 +72,7 @@ test("keys ls shows a gateway key's limits and what it has spent", async () => {
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /gateway · Claude Code · \$3\.42 of \$20\.00 · \$1\.27 of \$5\.00 today/);
-  assert.doesNotMatch(r.out, /all workspaces/, "not shown as a workspace key");
+  assert.doesNotMatch(r.out, /all (?:projects|workspaces)/, "no all-projects scope is shown");
 });
 
 test("--gateway is a switch: a word after it is not swallowed as its value", async () => {
@@ -103,7 +103,7 @@ test("one kind of key (2 Dec 2026): --login and --plan are deprecated, change no
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(JSON.parse(s.seen[0].body), { label: "mine", purpose: "gateway", credential: "account", expires: "90d" }, "no login credential, no plan sent");
   assert.match(r.out, /--login and --plan are deprecated and changed nothing/);
-  assert.match(r.out, /your plan, then your account's terms/);
+  assert.match(r.out, /your plan, then your organization's terms/);
   assert.equal(capped.code, 0, capped.out);
   assert.deepEqual(JSON.parse(s.seen[1].body), { label: "partner", purpose: "gateway", credential: "account", capUsd: 5, expires: "90d" });
   assert.equal(odd.code, 1);
@@ -490,26 +490,26 @@ test("gateway with no subcommand says what it does", async () => {
   assert.match(r.out, /gateway status-line/);
 });
 
-test("keys create --gateway --account posts credential account with its wallet budget (none sent when not given: the account's terms) and says plan first", async () => {
+test("keys create --gateway --organization posts credential account with its wallet budget and says plan first", async () => {
   const s = await serve({
     "POST /v1/keys": (body: string) => {
       const b = JSON.parse(body);
       return { ok: true, key: "fr_gw_acct", id: "a1", purpose: "gateway", credential: "account", walletUsd: b.walletUsd, capUsd: null, dailyUsd: 50, gatewayUrl: "https://gateway.example.test" };
     },
   });
-  const withWallet = await at(s.url, "keys", "create", "laptop", "--gateway", "--account", "--daily", "50", "--wallet", "15");
-  const planOnly = await at(s.url, "keys", "create", "desk", "--gateway", "--account", "--daily", "50");
+  const withWallet = await at(s.url, "keys", "create", "laptop", "--gateway", "--organization", "--daily", "50", "--wallet", "15");
+  const planOnly = await at(s.url, "keys", "create", "desk", "--gateway", "--organization", "--daily", "50");
   s.close();
   assert.equal(withWallet.code, 0, withWallet.out);
   assert.deepEqual(JSON.parse(s.seen[0].body), { label: "laptop", purpose: "gateway", credential: "account", walletUsd: 15, dailyUsd: 50, expires: "90d" });
   assert.match(withWallet.out, /plan first · credits \$0\.00 of \$15\.00/);
   assert.equal(JSON.parse(s.seen[1].body).walletUsd, undefined, "no --wallet: no amount sent — the platform's billing decides (28 Nov 2026)");
-  assert.match(planOnly.out, /your plan, then your account's terms/);
+  assert.match(planOnly.out, /your plan, then your organization's terms/);
 });
 
 test("--wallet needs no --account any more (one kind of key); a bad --wallet is refused before any request", async () => {
   const s = await serve({ "POST /v1/keys": (body: string) => ({ ok: true, key: "fr_gw_w", id: "w1", purpose: "gateway", credential: "account", walletUsd: JSON.parse(body).walletUsd, capUsd: null, dailyUsd: 5, gatewayUrl: "https://gateway.example.test" }) });
-  const bad = await at(s.url, "keys", "create", "x", "--gateway", "--account", "--daily", "5", "--wallet", "-1");
+  const bad = await at(s.url, "keys", "create", "x", "--gateway", "--organization", "--daily", "5", "--wallet", "-1");
   assert.equal(bad.code, 1, bad.out);
   assert.match(bad.out, /--wallet is a number of dollars from 0/);
   assert.equal(s.seen.length, 0);
@@ -538,7 +538,7 @@ test("keys set <id> --wallet <usd> sends walletUsd alone; keys ls shows an accou
 
 test("--account or --wallet without --gateway, and keys set --wallet with another change, are refused before any request", async () => {
   const s = await serve({ "POST /v1/keys": () => ({ ok: true }), "PATCH /v1/keys/a1": () => ({ ok: true }) });
-  const noGw = await at(s.url, "keys", "create", "x", "--account");
+  const noGw = await at(s.url, "keys", "create", "x", "--organization");
   const walletOnly = await at(s.url, "keys", "create", "x", "--wallet", "3");
   const both = await at(s.url, "keys", "set", "a1", "--customer", "required", "--wallet", "0");
   s.close();
@@ -553,7 +553,7 @@ test("keys create --gateway --account on a platform that ignores the kind: the k
     "POST /v1/keys": () => ({ ok: true, key: "fr_gw_plain", id: "p1", purpose: "gateway", capUsd: null, dailyUsd: 50, gatewayUrl: "https://gateway.example.test" }),
     "DELETE /v1/keys": () => ({ ok: true }),
   });
-  const r = await at(s.url, "keys", "create", "x", "--gateway", "--account", "--daily", "50", "--wallet", "5");
+  const r = await at(s.url, "keys", "create", "x", "--gateway", "--organization", "--daily", "50", "--wallet", "5");
   s.close();
   assert.equal(r.code, 1, r.out);
   assert.doesNotMatch(r.out, /fr_gw_plain/, "the key is never printed");

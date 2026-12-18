@@ -111,7 +111,7 @@ Shares need the install to know its public address (`FOLDRUN_PUBLIC_URL`);
 without it the request answers `409` rather than minting a link that only
 works from inside.
 
-A share is a record the platform keeps, not a file in the workspace: minted
+A share is a record the platform keeps, not a file in the project: minted
 from the dashboard or after an agent's work, it lands in the platform's database,
 so every web and worker process sees the same links and a link survives a
 project being redeployed.
@@ -147,9 +147,11 @@ secrets could be checked again. A run that does not hold the secret a mark
 names cannot lift the mark by rewriting the file; your own upload always
 can.
 
-## The account view
+<span id="the-account-view"></span>
 
-Storage at the account level lists every project as its own section, each
+## The organization view
+
+Storage at the organization level lists every project as its own section, each
 closed until you open it, with each file's size, age and share state. It is a
 view: a run still sees only its own project's folder.
 

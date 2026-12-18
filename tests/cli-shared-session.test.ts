@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { serve, at, cli, failing } from "./fake-platform.ts";
+import { run as runCommand } from "../src/commands.mjs";
 import { parseJoinCode } from "../src/shared-session.mjs";
 
 const ME = { account: "acme", actor: { id: "u1", kind: "user" } };
@@ -24,13 +25,13 @@ test("join codes: the pasted line or the code alone; nothing else", () => {
 test("share: a person not in the account is invited as an editor of this project, and the join line is printed", async () => {
   const s = await serve({
     "/v1/me": () => ME,
-    "GET /v1/team": () => ({ members: [{ id: "u1", email: "me@x.io", role: "admin", workspaces: null }] }),
-    "POST /v1/team": () => ({ id: "inv1", email: "ben@x.io", role: "editor", workspaces: ["desk"], sent: true }),
+    "GET /v1/organization": () => ({ members: [{ id: "u1", email: "me@x.io", role: "admin", workspaces: null }] }),
+    "POST /v1/organization": () => ({ id: "inv1", email: "ben@x.io", role: "editor", workspaces: ["desk"], sent: true }),
   });
   const r = await at(s.url, "sessions", "share", "ben@x.io", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
-  const post = s.seen.find((x) => x.method === "POST" && x.url === "/v1/team")!;
+  const post = s.seen.find((x) => x.method === "POST" && x.url === "/v1/organization")!;
   assert.deepEqual(JSON.parse(post.body), { email: "ben@x.io", role: "editor", workspaces: ["desk"] });
   assert.match(r.out, /foldrun sessions join acme\/desk/);
 });
@@ -38,25 +39,25 @@ test("share: a person not in the account is invited as an editor of this project
 test("share: a member without this project is given it, nobody is re-invited", async () => {
   const s = await serve({
     "/v1/me": () => ME,
-    "GET /v1/team": () => ({ members: [{ id: "u2", email: "ben@x.io", role: "editor", workspaces: ["other"] }] }),
-    "PATCH /v1/team/members/u2": () => ({ ok: true }),
+    "GET /v1/organization": () => ({ members: [{ id: "u2", email: "ben@x.io", role: "editor", workspaces: ["other"] }] }),
+    "PATCH /v1/organization/members/u2": () => ({ ok: true }),
   });
   const r = await at(s.url, "sessions", "share", "ben@x.io", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.ok(!s.seen.some((x) => x.method === "POST" && x.url === "/v1/team"));
+  assert.ok(!s.seen.some((x) => x.method === "POST" && x.url === "/v1/organization"));
   assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "PATCH")!.body), { workspaces: ["other", "desk"] });
 });
 
 test("share: a viewer already in the project is told the command that lets them take turns", async () => {
   const s = await serve({
     "/v1/me": () => ME,
-    "GET /v1/team": () => ({ members: [{ id: "u2", email: "ben@x.io", role: "viewer", workspaces: ["desk"] }] }),
+    "GET /v1/organization": () => ({ members: [{ id: "u2", email: "ben@x.io", role: "viewer", workspaces: ["desk"] }] }),
   });
   const r = await at(s.url, "sessions", "share", "ben@x.io", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /as a viewer \(reads only\) — `foldrun team role ben@x\.io editor`/);
+  assert.match(r.out, /as a viewer \(reads only\) — `foldrun organization role ben@x\.io editor`/);
   assert.match(r.out, /foldrun sessions join /);
 });
 
@@ -747,7 +748,7 @@ const teamPlatform = async (opts: { secondKeyAnswers?: boolean } = {}) => {
     "POST /v1/me/invites/i9": () => ({ account: "acme", role: "editor" }),
     "/v1/me": (_b, _q, h) =>
       who(h).includes("fr_api_acme") ? (opts.secondKeyAnswers === false ? failing(401, { error: "invalid API key" }) : { account: "acme", actor: { id: "k2", kind: "key" } }) : { account: "mine", actor: { id: "k1", kind: "key" } },
-    "POST /v1/cli/team": (b) => ({ key: "fr_api_acme_new", team: JSON.parse(b).team, email: "bijan@example.com", role: "editor", workspaces: ["desk"], expiresAt: null }),
+    "POST /v1/cli/organization": (b) => ({ key: "fr_api_acme_new", organization: JSON.parse(b).organization, email: "bijan@example.com", role: "editor", workspaces: ["desk"], expiresAt: null }),
     "/v1/projects/desk/shared-agent": () => STATE([{ id: "t1", kind: "turn", by: "Ana", mine: false, prompt: "add a login page", status: "done", answer: "added it", revision: 1, at: "2026-12-02T10:00:00Z" }]),
     "DELETE /v1/keys": () => ({ ok: true }),
   });
@@ -766,9 +767,9 @@ test("join another team (FOL-689): a sign-in there is made from this one, kept b
   const r = await cli(["sessions", "join", "acme/desk"], { cwd: fs.mkdtempSync(path.join(os.tmpdir(), "join-")), env: { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: cfg } });
   s.close();
   assert.equal(r.code, 0, r.out);
-  const mint = s.seen.find((x) => x.method === "POST" && x.url === "/v1/cli/team");
+  const mint = s.seen.find((x) => x.method === "POST" && x.url === "/v1/cli/organization");
   assert.ok(mint, "asked for a sign-in in acme");
-  assert.equal(JSON.parse(mint.body).team, "acme");
+  assert.equal(JSON.parse(mint.body).organization, "acme");
   assert.match(String(mint.headers.authorization), /fr_api_mine/, "asked with this machine's own sign-in");
   const read = s.seen.find((x) => x.url === "/v1/projects/desk/shared-agent");
   assert.match(String(read?.headers.authorization), /fr_api_acme_new/, "the session is read as acme, never as the own team");
@@ -784,6 +785,53 @@ test("join another team (FOL-689): a sign-in there is made from this one, kept b
   assert.deepEqual(Object.values(joined).map((j: any) => `${j.account}/${j.project}:${j.profile}`), [`acme/desk:${Object.keys(creds.profiles).find((n) => creds.profiles[n].account === "acme")}`]);
 });
 
+test("join another organization on a legacy platform sends and reads the team field", async (t) => {
+  const url = "https://old-session.example.test";
+  const home = homeWith(url);
+  const vars = { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "cfg-")) };
+  for (const [name, value] of Object.entries(vars)) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
+  const requests: { path: string; headers: Headers }[] = [];
+  t.mock.method(globalThis, "fetch", async (input: URL | string, init?: RequestInit) => {
+    const { pathname } = new URL(input);
+    const headers = new Headers(init?.headers);
+    const inAcme = headers.get("authorization") === "Bearer fr_api_acme_new";
+    switch (pathname) {
+      case "/v1/me/invites": return Response.json({ invites: [] });
+      case "/v1/me": return Response.json({ account: inAcme ? "acme" : "mine", actor: { id: "key", kind: "key" } });
+      case "/v1/version": return Response.json({ api: "2026-12-23" });
+      case "/v1/cli/organization":
+        requests.push({ path: pathname, headers });
+        assert.equal(JSON.parse(String(init?.body)).organization, "acme");
+        return Response.json({ error: "no route" }, { status: 404 });
+      case "/v1/cli/team": {
+        requests.push({ path: pathname, headers });
+        const { hostname, ...body } = JSON.parse(String(init?.body));
+        assert.equal(typeof hostname, "string");
+        assert.deepEqual(body, { team: "acme" });
+        return Response.json({ key: "fr_api_acme_new", team: "acme", email: "bijan@example.com", role: "editor" });
+      }
+      case "/v1/projects/desk/shared-agent":
+        assert.ok(inAcme, "reads the session with the minted sign-in");
+        return Response.json(STATE());
+      default: assert.fail(`unexpected request to ${input}`);
+    }
+  });
+  assert.equal(await runCommand("sessions", ["join", "acme/desk"], { url }, process.cwd(), null), 0);
+  assert.equal(readCreds(home).profiles.acme.account, "acme");
+  assert.equal(readCreds(home).profiles.acme.token, "fr_api_acme_new");
+  assert.equal(readCreds(home).current, "mine");
+  assert.deepEqual(requests.map((x) => x.path), ["/v1/cli/organization", "/v1/cli/team"]);
+  assert.ok(requests[0].headers.has("idempotency-key"));
+  assert.equal(requests[0].headers.get("idempotency-key"), requests[1].headers.get("idempotency-key"));
+});
+
 test("join again: the sign-in already kept for that team is used, no new one made; a dead one is replaced", async () => {
   for (const alive of [true, false]) {
     const s = await teamPlatform({ secondKeyAnswers: alive });
@@ -791,7 +839,7 @@ test("join again: the sign-in already kept for that team is used, no new one mad
     const r = await cli(["sessions", "join", "acme/desk"], { env: { FOLDRUN_HOME: home, FOLDRUN_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "cfg-")) } });
     s.close();
     assert.equal(r.code, 0, r.out);
-    const minted = s.seen.some((x) => x.url === "/v1/cli/team");
+    const minted = s.seen.some((x) => x.url === "/v1/cli/organization");
     assert.equal(minted, !alive, alive ? "the live one is reused" : "a dead one is replaced");
     assert.equal(readCreds(home).profiles.acme.token, alive ? "fr_api_acme_old" : "fr_api_acme_new", "the same profile, not a second one");
     assert.equal(Object.keys(readCreds(home).profiles).length, 2);
@@ -828,13 +876,13 @@ test("join another team: another person's sign-in of that team on this computer 
   const t = await serve({
     "/v1/me/invites": () => ({ invites: [] }),
     "/v1/me": (_b, _q, h) => (String(h?.authorization ?? "").includes("fr_api_acme_old") ? failing(500, { error: "boom" }) : { account: "mine", actor: { id: "k1", kind: "key" } }),
-    "POST /v1/cli/team": () => ({ key: "fr_api_acme_new", team: "acme", email: "bijan@example.com", role: "editor" }),
+    "POST /v1/cli/organization": () => ({ key: "fr_api_acme_new", organization: "acme", email: "bijan@example.com", role: "editor" }),
   });
   const home2 = homeWith(t.url, { acme: { url: t.url, token: "fr_api_acme_old", account: "acme", email: "bijan@example.com", minted: true, from: "mine" } });
   const r2 = await cli(["sessions", "join", "acme/desk"], { env: { FOLDRUN_HOME: home2, FOLDRUN_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "cfg-")), FOLDRUN_RETRIES: "0" } });
   t.close();
   assert.notEqual(r2.code, 0, r2.out);
-  assert.ok(!t.seen.some((x) => x.url === "/v1/cli/team"), "no sign-in made on a failure that is not a refusal");
+  assert.ok(!t.seen.some((x) => x.url === "/v1/cli/organization"), "no sign-in made on a failure that is not a refusal");
   assert.equal(readCreds(home2).profiles.acme.token, "fr_api_acme_old");
 });
 
@@ -890,7 +938,7 @@ test("sharedNotices (FOL-688): one line for what others did — joined, started,
   assert.deepEqual(sharedNotices(after, after, plain), [], "nothing new, nothing said");
 });
 
-test("shared all (FOL-688): every shared session the person can reach, in every team, with what is new — no project needed", async () => {
+test("shared all (FOL-688): every shared session the person can reach, in every organization, with what is new — no project needed", async () => {
   const sessions = [
     { team: "acme", project: "web", current: false, revision: 3, busy: null, lastAt: "2026-12-08T10:00:00Z", joinedAt: "x", seenAt: "y", unseen: 3, unseenBy: ["Bijan", "Ana"] },
     { team: "mine", project: "desk", current: true, revision: 0, busy: { by: "Sara", mine: false }, lastAt: null, joinedAt: null, seenAt: null, unseen: 0, unseenBy: [] },
@@ -902,7 +950,7 @@ test("shared all (FOL-688): every shared session the person can reach, in every 
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /acme\/web — 3 new since you last looked from Bijan, Ana · revision 3/);
-  assert.match(r.out, /mine\/desk \(this team\) — Sara's turn is running/);
+  assert.match(r.out, /mine\/desk \(this organization\) — Sara's turn is running/);
   assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("[\n"), j.out.lastIndexOf("]") + 1)), sessions);
 });
 

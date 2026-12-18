@@ -1,4 +1,4 @@
-// The CLI asks for API 2026-12-21 and reads its answers in that shape and in
+// The CLI asks for API 2026-12-24 and reads its answers in that shape and in
 // the older ones a platform may still answer in. The shapes below are what
 // production answered on 16 Dec 2026 for each version (GET …/runs,
 // …/usage/compute, /v1/schedule, a 404, an unknown Foldrun-Version).
@@ -13,8 +13,8 @@ import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent,
 
 const envelope = (type: string, message: string, extra: Record<string, unknown> = {}) => ({ type: "error", error: { type, message, ...extra } });
 
-test("the CLI pins the API version that carries paysFrom.creditsUsd", () => {
-  assert.equal(API_VERSION, "2026-12-21");
+test("the CLI pins the API version that carries organization fields", () => {
+  assert.equal(API_VERSION, "2026-12-24");
   assert.ok(OLDEST_API_VERSION < API_VERSION);
 });
 
@@ -138,18 +138,24 @@ test("two reads at once to an older platform: each steps back, neither fails bec
   let n = 0;
   const refuse = () => failing(400, envelope("invalid_request_error", "unknown API version", { code: "unknown_api_version", known: ["2026-10-01", older] }));
   const s = await serve({
-    "/v1/team/usage": (_b, _q, h) => (h["foldrun-version"] === older ? { totals: { costUsd: 0, steps: 0 }, bySize: [] } : refuse()),
-    "/v1/team/usage/history": async (_b, _q, h) => {
+    "/v1/organization/usage": refuse,
+    "/v1/organization/usage/history": async () => {
       // the second refusal arrives after the first has already been settled
-      if (h["foldrun-version"] !== older) { n++; await new Promise((r) => setTimeout(r, 150)); return refuse(); }
-      return { days: [] };
+      n++;
+      await new Promise((r) => setTimeout(r, 150));
+      return refuse();
     },
+    "/v1/team/usage": (_b, _q, h) => h["foldrun-version"] === older ? { totals: { costUsd: 0, steps: 0 }, bySize: [] } : refuse(),
+    "/v1/team/usage/history": (_b, _q, h) => h["foldrun-version"] === older ? { days: [] } : refuse(),
   });
   const r = await at(s.url, "usage");
   s.close();
+  assert.equal(r.code, 0, r.out);
   assert.doesNotMatch(r.out, /answers API versions up to|older than the CLI|no longer answers/, r.out);
   assert.equal(n, 1, "the history read was refused once");
-  assert.ok(s.seen.some((x) => x.url.startsWith("/v1/team/usage/history") && x.headers["foldrun-version"] === older), "and asked again in the older version");
+  for (const route of ["/v1/team/usage", "/v1/team/usage/history"]) {
+    assert.deepEqual(s.seen.filter((x) => x.url === route).map((x) => x.headers["foldrun-version"]), [older]);
+  }
 });
 
 const refuseUnless = (ok: string, known: string[]) => (h: Record<string, unknown>) =>
@@ -173,7 +179,7 @@ test("a retry that lands on an older platform steps back too (a 502 first, then 
 
 test("a refusal about another date (an account pin in the body) is not asked again in an older version", async () => {
   const s = await serve({
-    "PATCH /v1/team/api": () => failing(400, envelope("invalid_request_error", "unknown API version 2026-09-25", { code: "unknown_api_version", known: ["2026-10-01", API_VERSION] })),
+    "PATCH /v1/organization/api": () => failing(400, envelope("invalid_request_error", "unknown API version 2026-09-25", { code: "unknown_api_version", known: ["2026-10-01", API_VERSION] })),
   });
   const r = await at(s.url, "api", "version", "pin", "2026-09-25");
   s.close();

@@ -13,10 +13,10 @@ the difference:
 |---|---|---|
 | **400** | the request is malformed | fails the agent's attempt — retrying sends the same thing |
 | **401 / 403** | not signed in, or not allowed | tries the fallback provider if one is declared |
-| **402** | out of credit | fallback provider; often a reservation against a large token ceiling rather than an empty account |
+| **402** | out of credit | fallback provider; often a reservation against a large token ceiling rather than an empty organization |
 | **404** | no such model or path | fails; usually a base_url with the wrong `format:` |
 | **422** | understood and refused | fails, with the reason in the agent's output |
-| **429** | too many requests | **waits and asks again** — up to three times, 2s / 4s / 8s with jitter, honouring a `retry-after` the provider names, on the same key. A 429 that mentions quota, credit or billing is the account, not the traffic, and goes to the fallback instead |
+| **429** | too many requests | **waits and asks again** — up to three times, 2s / 4s / 8s with jitter, honouring a `retry-after` the provider names, on the same key. A 429 that mentions quota, credit or billing is the organization, not the traffic, and goes to the fallback instead |
 | **500 / 502 / 503 / 529** | broken or busy at their end | same wait-and-retry as 429 |
 
 Every wait is a line in the run log (`provider busy … waiting 3.4s, attempt
@@ -58,7 +58,7 @@ lives there instead.
 ## "is at its budget — $x spent today of $y/day"
 
 A cap over time, reached. New runs refuse until the window turns — tomorrow,
-next week, the new month — in the account's own `timezone:`. Raise it in
+next week, the new month — in the organization's own `timezone:`. Raise it in
 Settings or in the file, or remove the line.
 
 ## "was denied: … is outside this project"
@@ -82,8 +82,8 @@ until it is there.
 
 ## The run is parked and nobody knows
 
-Check the account's `notify:` — a project that declared its own block
-replaced the account's whole, and may have dropped `awaiting-approval`. The
+Check the organization's `notify:` — a project that declared its own block
+replaced the organization's whole, and may have dropped `awaiting-approval`. The
 dashboard banner shows every parked run across projects regardless.
 
 ## It ran on the wrong model

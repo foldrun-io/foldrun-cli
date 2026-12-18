@@ -583,7 +583,7 @@ export async function sharedCmd(args, flags, d) {
       return 0;
     }
     if (!rows.length) {
-      console.log(`\n  ${c.dim("no shared session you can reach yet — `foldrun sessions shared send \"…\"` starts this project's; `foldrun sessions join <team>/<project>` joins one you were sent")}\n`);
+      console.log(`\n  ${c.dim("no shared session you can reach yet — `foldrun sessions shared send \"…\"` starts this project's; `foldrun sessions join <organization>/<project>` joins one you were sent")}\n`);
       return 0;
     }
     console.log();
@@ -596,9 +596,9 @@ export async function sharedCmd(args, flags, d) {
             ? `last active ${String(r.lastAt).slice(0, 16).replace("T", " ")}`
             : "nothing yet";
       const rev = r.revision > 0 ? ` · revision ${r.revision}` : "";
-      console.log(`  ${c.bold(`${plainText(r.team)}/${plainText(r.project)}`)}${r.current ? c.dim(" (this team)") : ""} ${c.dim(`— ${what}${rev}`)}`);
+      console.log(`  ${c.bold(`${plainText(r.organization ?? r.team)}/${plainText(r.project)}`)}${r.current ? c.dim(" (this organization)") : ""} ${c.dim(`— ${what}${rev}`)}`);
     }
-    console.log(`\n  ${c.dim("open one: foldrun sessions join <team>/<project>, or /sessions shared in koder")}\n`);
+    console.log(`\n  ${c.dim("open one: foldrun sessions join <organization>/<project>, or /sessions shared in koder")}\n`);
     return 0;
   }
   if (verb === "show" || verb === "ls" || verb === "history") {
@@ -813,24 +813,24 @@ export async function shareCmd(args, flags, d) {
   const email = String(args[0] ?? "").trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("`foldrun sessions share <email>` — the address of the person to let in");
   const me = await remoteCall(url, flags, "/v1/me");
-  const account = String(me?.account ?? "");
+  const account = String(me?.organization ?? me?.account ?? "");
   let said = "";
   try {
-    const { members = [] } = await remoteCall(url, flags, "/v1/team");
+    const { members = [] } = await remoteCall(url, flags, "/v1/organization");
     const m = members.find((x) => String(x.email).toLowerCase() === email.toLowerCase());
     if (!m) {
-      const r = await remoteCall(url, flags, "/v1/team", { method: "POST", body: JSON.stringify({ email, role: "editor", workspaces: [ws] }) });
+      const r = await remoteCall(url, flags, "/v1/organization", { method: "POST", body: JSON.stringify({ email, role: "editor", workspaces: [ws] }) });
       said = r.sent === false ? `invited ${email} as an editor of ${ws} — the mail did not go (${r.sendError ?? "no mail"}); the join line below takes the invite too` : `invited ${email} as an editor of ${ws} (mailed)`;
     } else if (Array.isArray(m.workspaces) && !m.workspaces.includes(ws)) {
-      await remoteCall(url, flags, `/v1/team/members/${encodeURIComponent(m.id)}`, { method: "PATCH", body: JSON.stringify({ workspaces: [...m.workspaces, ws] }) });
-      said = `${email} can now open ${ws}${m.role === "viewer" ? ` — as a viewer: they read the session; \`foldrun team role ${email} editor\` (an admin) lets them take turns` : ""}`;
+      await remoteCall(url, flags, `/v1/organization/members/${encodeURIComponent(m.id)}`, { method: "PATCH", body: JSON.stringify({ workspaces: [...m.workspaces, ws] }) });
+      said = `${email} can now open ${ws}${m.role === "viewer" ? ` — as a viewer: they read the session; \`foldrun organization role ${email} editor\` (an admin) lets them take turns` : ""}`;
     } else {
-      said = `${email} is already in ${ws}${m.role === "viewer" ? ` as a viewer (reads only) — \`foldrun team role ${email} editor\` (an admin) lets them take turns` : ""}`;
+      said = `${email} is already in ${ws}${m.role === "viewer" ? ` as a viewer (reads only) — \`foldrun organization role ${email} editor\` (an admin) lets them take turns` : ""}`;
     }
   } catch (err) {
     const status = /** @type {any} */ (err)?.status;
     if (status !== 401 && status !== 403) throw err;
-    said = `you cannot invite people in this account — an admin runs \`foldrun sessions share ${email}\` (or \`foldrun team invite ${email} --workspaces ${ws}\`)`;
+    said = `you cannot invite people in this organization — an admin runs \`foldrun sessions share ${email}\` (or \`foldrun organization invite ${email} --projects ${ws}\`)`;
   }
   const line = joinLine(account, ws);
   if (flags.json === true) {
@@ -850,9 +850,9 @@ export async function shareCmd(args, flags, d) {
 export async function joinCmd(args, flags, d) {
   const { url, remoteCall, c, plainText } = d;
   const code = parseJoinCode(args.join(" "));
-  if (!code) throw new Error("`foldrun sessions join <account>/<project>` — the line `foldrun sessions share` printed");
+  if (!code) throw new Error("`foldrun sessions join <organization>/<project>` — the line `foldrun sessions share` printed");
   const { invites = [] } = await remoteCall(url, flags, "/v1/me/invites").catch(() => ({ invites: [] }));
-  const waiting = invites.find((i) => i.account === code.account);
+  const waiting = invites.find((i) => (i.organization ?? i.account) === code.account);
   if (waiting) {
     await remoteCall(url, flags, `/v1/me/invites/${encodeURIComponent(waiting.id)}`, { method: "POST", body: JSON.stringify({ action: "join" }) });
     console.log(`\n  ${c.green("✓")} joined ${plainText(code.account)} as ${waiting.role}`);
@@ -863,8 +863,8 @@ export async function joinCmd(args, flags, d) {
   if (typeof d.teamFlags === "function") use = await d.teamFlags(code.account, flags);
   else {
     const me = await remoteCall(url, flags, "/v1/me");
-    if (String(me?.account ?? "") !== code.account) {
-      console.log(`\n  ${c.amber("!")} this machine is signed in to ${plainText(String(me?.account ?? "another team"))} — run ${c.bold("foldrun login")} and pick ${plainText(code.account)}, then paste the join line again\n`);
+    if (String(me?.organization ?? me?.account ?? "") !== code.account) {
+      console.log(`\n  ${c.amber("!")} this machine is signed in to ${plainText(String(me?.organization ?? me?.account ?? "another organization"))} — run ${c.bold("foldrun login")} and pick ${plainText(code.account)}, then paste the join line again\n`);
       return 1;
     }
   }

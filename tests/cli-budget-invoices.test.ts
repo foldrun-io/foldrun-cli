@@ -1,6 +1,6 @@
 // Two dashboard pages the CLI could not reach (5 Nov 2026): Spend limits —
 // `foldrun usage budget`, each cap and what is spent in its window, from
-// GET /v1/team/usage/budget — and the Invoices tab — `foldrun billing invoices`,
+// GET /v1/organization/usage/budget — and the Invoices tab — `foldrun billing invoices`,
 // the plan's tax invoices and every credit purchase with its receipt, from
 // GET /v1/billing/invoices.
 //
@@ -9,11 +9,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { serve, at, failing } from "./fake-platform.ts";
+import { run as runCommand } from "../src/commands.mjs";
 
 const json = (out: string) => JSON.parse(out.slice(out.search(/[[{]/)));
 
 const BUDGET = {
-  account: { budget: { usd: 500, period: "month" }, label: "$500/month", spentUsd: 410, window: "this month" },
+  organization: { budget: { usd: 500, period: "month" }, label: "$500/month", spentUsd: 410, window: "this month" },
   workspaces: [
     { workspace: "desk", budget: { usd: 60, period: "day" }, label: "$60/day", spentUsd: 61.2, window: "today" },
     { workspace: "blog", budget: { usd: 100, period: "week" }, label: "$100/week", spentUsd: 20, window: "this week" },
@@ -22,19 +23,19 @@ const BUDGET = {
 };
 
 test("usage budget: the account's cap and each workspace's, spent in its window, how close, and the one at its cap", async () => {
-  const s = await serve({ "/v1/team/usage/budget": () => BUDGET });
+  const s = await serve({ "/v1/organization/usage/budget": () => BUDGET });
   const r = await at(s.url, "usage", "budget");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0].method, "GET");
-  assert.match(r.out, /account +! \$410\.00 of \$500\/month this month · 82% · past the 80% warning/);
+  assert.match(r.out, /organization +! \$410\.00 of \$500\/month this month · 82% · past the 80% warning/);
   assert.match(r.out, /desk +✗ \$61\.20 of \$60\/day today · 102% · at the cap, new runs are refused until tomorrow/);
   assert.match(r.out, /blog +✓ \$20\.00 of \$100\/week this week · 20%/);
   assert.match(r.out, /quiet +\$1\.50 spent this month · no cap/);
 });
 
 test("usage budget --to <ws>: that workspace alone; one the key cannot open is said so", async () => {
-  const s = await serve({ "/v1/team/usage/budget": () => BUDGET });
+  const s = await serve({ "/v1/organization/usage/budget": () => BUDGET });
   const one = await at(s.url, "usage", "budget", "--to", "blog");
   const asJson = await at(s.url, "usage", "budget", "--to", "blog", "--json");
   const none = await at(s.url, "usage", "budget", "--to", "nope");
@@ -48,13 +49,13 @@ test("usage budget --to <ws>: that workspace alone; one the key cannot open is s
 });
 
 test("usage budget for a scoped key: the account's figure is hidden, and why", async () => {
-  const s = await serve({ "/v1/team/usage/budget": () => ({ account: null, accountHidden: true, workspaces: [BUDGET.workspaces[1]] }) });
+  const s = await serve({ "/v1/organization/usage/budget": () => ({ organization: null, organizationHidden: true, workspaces: [BUDGET.workspaces[1]] }) });
   const r = await at(s.url, "usage", "budget");
   const j = await at(s.url, "usage", "budget", "--json");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /account +shown only to a member or key with every project/);
-  assert.equal(json(j.out).accountHidden, true);
+  assert.match(r.out, /organization +shown only to a member or key with every project/);
+  assert.equal(json(j.out).organizationHidden, true);
 });
 
 const INVOICES = {
@@ -90,7 +91,7 @@ test("billing invoices without Stripe: says so rather than an empty table", asyn
   const r = await at(s.url, "billing", "invoices");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /none — Stripe is not set up for this account/);
+  assert.match(r.out, /none — Stripe is not set up for this organization/);
   assert.match(r.out, /no payments yet/);
 });
 
@@ -111,10 +112,31 @@ test("billing invoices with a scoped key (403): needs every workspace", async ()
 });
 
 test("usage budget: $995 of $1,000 shows 100% but is not at the cap", async () => {
-  const s = await serve({ "/v1/team/usage/budget": () => ({ account: { budget: { usd: 1000, period: "month" }, label: "$1000/month", window: "this month", spentUsd: 995 }, workspaces: [] }) });
+  const s = await serve({ "/v1/organization/usage/budget": () => ({ organization: { budget: { usd: 1000, period: "month" }, label: "$1000/month", window: "this month", spentUsd: 995 }, workspaces: [] }) });
   const r = await at(s.url, "usage", "budget");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /100% · past the 80% warning/);
   assert.doesNotMatch(r.out, /at the cap/);
+});
+
+test("usage budget renders an older platform's totals and hidden notice", async (t) => {
+  let hidden = false;
+  t.mock.method(globalThis, "fetch", async (input: URL | string) => {
+    switch (new URL(input).pathname) {
+      case "/v1/organization/usage/budget": return Response.json({ error: "no route" }, { status: 404 });
+      case "/v1/version": return Response.json({ api: "2026-12-23" });
+      case "/v1/team/usage/budget": return Response.json({ account: hidden ? null : BUDGET.organization, accountHidden: hidden, workspaces: [] });
+      default: assert.fail(`unexpected request to ${input}`);
+    }
+  });
+  const lines: string[] = [];
+  t.mock.method(console, "log", (...parts: string[]) => lines.push(parts.join(" ")));
+  const run = () => runCommand("usage", ["budget"], { url: "https://old-budget.example.test", token: "fixture" }, process.cwd(), null);
+  assert.equal(await run(), 0);
+  assert.match(lines.join("\n"), /organization +! \$410\.00 of \$500\/month/);
+  hidden = true;
+  lines.length = 0;
+  assert.equal(await run(), 0);
+  assert.match(lines.join("\n"), /organization +shown only to a member or key with every project/);
 });

@@ -9,7 +9,7 @@ Open it with **Ask AI** at the bottom right. **Draft with AI** on the Flows
 page opens it too, with "Draft a flow that" ready to finish.
 
 Inside a project it works in that project. Anywhere else, such as the
-account home, Billing or the docs, it works in the one chosen in its header;
+organization home, Billing or the docs, it works in the one chosen in its header;
 your browser remembers the choice. Each project keeps its own conversation.
 
 ## What it knows
@@ -21,8 +21,8 @@ Only three things:
   `[doc › section]`, which links to the heading. Under each reply,
   **Read N doc sections** lists them.
 - **This project's files**: its `AGENTS.md`, agents, flows, skills,
-  tools, hooks, knowledge and evals, plus the account library and
-  the account's `AGENTS.md`. It lists project files by page and reads them in
+  tools, hooks, knowledge and evals, plus the organization library and
+  the organization's `AGENTS.md`. It lists project files by page and reads them in
   sections, including state and memory. It opens stored files through the file
   store. The vault, staged credentials and stored files marked as holding a
   secret are excluded.
@@ -41,7 +41,7 @@ A run that failed, or ended BAD or BLOCKED, has a **Doctor** button on its
 page, and so does each [issue](runs#issues) under Needs attention and on the
 Issues page, for the issue's newest run. It opens the assistant with "Doctor:
 why did run <id> fail, and how do I fix it?" ready to send, in the project
-that run is in — from the account home too. The assistant reads the run, then the
+that run is in — from the organization home too. The assistant reads the run, then the
 failing agent's work in full and the files it names, and answers in this order:
 
 1. **Cause**, one of four:
@@ -59,7 +59,7 @@ failing agent's work in full and the files it names, and answers in this order:
 It never proposes a verify that accepts BLOCKED, or removes a check to make
 a run pass. Nothing is saved or rerun by itself: you save the fix, then
 rerun from the run page. From a terminal:
-`foldrun runs doctor <run-id> --to <workspace>`, or `foldrun issues doctor
+`foldrun runs doctor <run-id> --to <project>`, or `foldrun issues doctor
 <issue-id>` for an issue's newest run.
 
 ## What it writes
@@ -85,7 +85,7 @@ starts blank, with only its `AGENTS.md`. The dashboard then opens it, and the
 conversation carries on there: the assistant writes the new project's
 agents, flows, tools and skills for you to save.
 
-It never proposes a name that is taken. An account with no project yet
+It never proposes a name that is taken. An organization with no project yet
 gets a box to name its first one.
 
 Every file it proposes is checked as it writes it, and the model sees the
@@ -122,7 +122,7 @@ can see; type to search them, by title or by anything said in them. Open one
 to carry it on: the files it proposed and you did not save come back with
 it, and the panel moves to its project. **New chat** starts another.
 
-Conversations are yours alone. Nobody else in the account, owners included,
+Conversations are yours alone. Nobody else in the organization, owners included,
 can list or read them; an API key's conversations belong to that key. Each
 person keeps their newest 500.
 
@@ -131,9 +131,9 @@ person keeps their newest 500.
 Not in the dashboard. Each reply is queued and answered by the platform's
 assistant workers, a pool of its own that grows with the queue, so a burst
 of questions never slows the dashboard or takes a turn from your runs. At
-most three replies of one account run at once; more wait their turn, and the
+most three replies of one organization run at once; more wait their turn, and the
 panel says so. The model only ever reads through the assistant's own tools,
-on the server, scoped to your account and project; it runs no code and has
+on the server, scoped to your organization and project; it runs no code and has
 no network or shell of its own.
 
 The workers themselves reach the internet at the model API and nowhere
@@ -146,7 +146,7 @@ You need to be able to edit the project (`project:write`: editor,
 admin or owner). Viewers do not see the button enabled.
 
 Each reply is one model call that may use several tools, on the same models
-your runs use: the project's or account's own [provider](providers) or
+your runs use: the project's or organization's own [provider](providers) or
 key when there is one, otherwise the platform's. On the platform's models
 the balance is checked first, and the reply is charged at the same price as
 a run's tokens, as one line on [usage](budgets-and-billing), flow
@@ -156,7 +156,7 @@ foldrun charges nothing.
 Under every reply is what it used: tokens in (with the share the prompt cache served) and out,
 and what it was charged, or "on your own model key". One reply is capped at
 $2, 30 tool calls and five minutes. Each person or key can send 60 replies an
-hour, and when the platform's models answer, an account can send 300 a day.
+hour, and when the platform's models answer, an organization can send 300 a day.
 
 **Stop** stops what you see, not the reply: it finishes on the server within
 those caps and is charged, because what a reply cost is only known when it
@@ -164,7 +164,7 @@ ends. Its answer is in **History**.
 
 ## From a terminal, and the API
 
-`foldrun assistant "<message>" --to <workspace>` (or `foldrun ai`) asks
+`foldrun assistant "<message>" --to <project>` (or `foldrun ai`) asks
 once, prints the reply, what it read and every proposed file as a diff, and
 saves on yes. With no message, in a terminal, it is a conversation.
 `foldrun assistant history` lists your kept conversations and

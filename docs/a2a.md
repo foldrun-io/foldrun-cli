@@ -63,7 +63,7 @@ block) and shows the card URL and a `curl` to try it. From the terminal:
 ```sh
 foldrun a2a publish lead-finder --to sales --name "Lead researcher" --description "Finds three leads"
 foldrun a2a card lead-finder --to sales      # the card URL, and the card
-foldrun a2a ls --to sales                    # what the workspace serves, and its recent tasks
+foldrun a2a ls --to sales                    # what the project serves, and its recent tasks
 foldrun a2a unpublish lead-finder --to sales
 ```
 
@@ -153,7 +153,7 @@ through and is written to the audit log as `a2a.agent_widened`.
 
 What this does not cover: the **code** of a script, hook or folder tool, and
 an agent's prose, stay an editor's — they change how an agent uses what it
-has, not what it has. A change to the account library (`/v1/knowledge`, `/v1/tools`, `/v1/hooks`, `/v1/memory`, `/v1/team/skills`) is
+has, not what it has. A change to the organization library (`/v1/organization/knowledge`, `/v1/organization/tools`, `/v1/organization/hooks`, `/v1/organization/memory`, `/v1/organization/skills`) is
 not checked here; the serve-time check above still refuses new tasks for a
 secret-and-code agent it creates.
 
@@ -184,14 +184,14 @@ shown once.
   `foldrun keys rotate`). A task belongs to the key that made it; a rotated
   key keeps its predecessor's tasks, so the caller can still read and cancel
   them.
-- It counts in its account's rate limit with its own bucket, like any key.
+- It counts in its organization's rate limit with its own bucket, like any key.
 
 The API: `POST /v1/keys { purpose: "a2a", workspace, flows, maxTasks?, label?, expires? }`
-([api](api#account)).
+([api](api#organization)).
 
 ### Service accounts
 
-A key a person mints is **theirs**: it stops when they leave the team, lose
+A key a person mints is **theirs**: it stops when they leave the organization, lose
 the project, or change their password or second factor. That is right for
 their own laptop and wrong for a partner's agent, which should not break
 because someone left. A **service account** is the project's own identity
@@ -200,12 +200,11 @@ for one partner or system, and a key it owns is the project's:
 - It keeps working when the person who made it leaves or changes their
   sign-in. Who issued it is kept beside it, for the record.
 - It lives **90 days at most** (90 unless you say less). Rotate it before it
-  ends; the rotated key stays the account's.
-- **Disabling** the account revokes every key it owns at once; a disabled
-  account is not turned back on (make a new one). **Deleting** it does the
-  same and frees its name. Deleting the project ends its accounts too, and
-  deleting the team erases them. An expiring key's notice links to its
-  project's Service accounts.
+  ends; the rotated key stays with the same service account.
+- **Disabling** a service account revokes every key it owns at once. A disabled
+  service account cannot be re-enabled. **Deleting** a service account also
+  revokes its keys and frees its name. Deleting a project ends its service
+  accounts. An expiring key's notice links to its project's Service accounts.
 - Only a **person who manages the project** makes, disables or deletes one,
   or makes, rotates or revokes its keys: signed in, or their own `foldrun
   login`. An API key made by hand, an app or the setup door is refused.
@@ -227,7 +226,7 @@ workspace, flows }` ([api](api#flows)).
 
 ## Calling a published flow
 
-Each published flow has three addresses. `<account>` is your account's name;
+Each published flow has three addresses. `<organization>` is your organization's name;
 the flow's page and `foldrun a2a card` show them whole.
 
 | | |
@@ -396,7 +395,7 @@ role, tools or limits.
 or an `ask:`, or an agent asking a question (`tools: [ask]`) shows the caller
 `TASK_STATE_WORKING` with the status message "waiting for a person" — never
 who, never a link, never an address. No A2A call can approve, reject or
-answer: those are your team's, in the dashboard, the inbox or the emailed
+answer: those are your organization's, in the dashboard, the inbox or the emailed
 link, as for any run. A blocking `SendMessage` waits through a gate only as
 long as its bound, then answers WORKING.
 
@@ -414,7 +413,7 @@ request foldrun cannot take **now** is `-32000` with a foldrun reason:
 | reason | |
 |---|---|
 | `BUSY` | the flow is `overlap: skip` and a run is live — send the same message later |
-| `PAUSED` | the project or account is paused |
+| `PAUSED` | the project or organization is paused |
 | `UNAVAILABLE` | out of budget or funds, or otherwise not taking work |
 | `RATE_LIMITED` | the key's rate limit (`429` from the proxy carries `Retry-After`) |
 | `TOO_MANY_TASKS` | the key has `maxTasks` open |

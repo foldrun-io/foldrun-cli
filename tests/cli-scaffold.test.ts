@@ -38,7 +38,7 @@ test("agent new writes the agent, names every key, and check passes on it", () =
   const root = account("main");
   const r = run(root, "agent", "new", "checker");
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const file = path.join(root, "workspaces/main/agents/checker/agent.md");
+  const file = path.join(root, "projects/main/agents/checker/agent.md");
   assert.ok(fs.existsSync(file));
   assert.match(read(file), /^name: checker$/m);
   assert.match(r.stdout, /created agent checker/);
@@ -55,7 +55,7 @@ test("flow new names an agent that actually exists here", () => {
   run(root, "agent", "new", "checker");
   const r = run(root, "flow", "new", "nightly");
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const flow = read(root, "workspaces/main/flows/nightly.md");
+  const flow = read(root, "projects/main/flows/nightly.md");
   assert.match(flow, /^trigger: manual$/m);
   assert.match(flow, /\[\[(checker|researcher|writer)\]\]/, "a real agent, not a placeholder");
   assert.equal(run(root, "check").status, 0);
@@ -65,25 +65,25 @@ test("tool new makes a folder with the program beside the definition", () => {
   const root = account("main");
   const r = run(root, "tool", "new", "uuid-service");
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.ok(exists(root, "workspaces/main/tools/uuid-service/tool.md"));
-  assert.ok(exists(root, "workspaces/main/tools/uuid-service/run.mjs"), "the code is a file, not a fenced block");
-  assert.match(read(root, "workspaces/main/tools/uuid-service/tool.md"), /^run: run\.mjs$/m);
-  assert.doesNotMatch(read(root, "workspaces/main/tools/uuid-service/tool.md"), /^transport:/m);
+  assert.ok(exists(root, "projects/main/tools/uuid-service/tool.md"));
+  assert.ok(exists(root, "projects/main/tools/uuid-service/run.mjs"), "the code is a file, not a fenced block");
+  assert.match(read(root, "projects/main/tools/uuid-service/tool.md"), /^run: run\.mjs$/m);
+  assert.doesNotMatch(read(root, "projects/main/tools/uuid-service/tool.md"), /^transport:/m);
   assert.equal(run(root, "check").status, 0);
 });
 
 test("--language picks the program's language, and --transport its kind", async () => {
   const root = account("main");
   assert.equal(run(root, "tool", "new", "py-thing", "--language", "python").status, 0);
-  assert.ok(exists(root, "workspaces/main/tools/py-thing/run.py"));
+  assert.ok(exists(root, "projects/main/tools/py-thing/run.py"));
 
   assert.equal(run(root, "tool", "new", "remote-api", "--transport", "http").status, 0);
-  assert.match(read(root, "workspaces/main/tools/remote-api/tool.md"), /^base: /m);
+  assert.match(read(root, "projects/main/tools/remote-api/tool.md"), /^base: /m);
 
   // A GraphQL API is one file too, with core's template (FOL-679).
   assert.equal(run(root, "tool", "new", "gh-api", "--transport", "graphql").status, 0);
-  assert.match(read(root, "workspaces/main/tools/gh-api/tool.md"), /^mutations: false/m);
-  assert.match(read(root, "workspaces/main/tools/gh-api/tool.md"), /^url: https:\/\//m);
+  assert.match(read(root, "projects/main/tools/gh-api/tool.md"), /^mutations: false/m);
+  assert.match(read(root, "projects/main/tools/gh-api/tool.md"), /^url: https:\/\//m);
 
   // A WebSocket tool too (FOL-681) — with a core that has its template;
   // an older one says so and writes nothing rather than a guess.
@@ -91,12 +91,12 @@ test("--language picks the program's language, and --transport its kind", async 
   const kinds = await import("@foldrun/core/kinds");
   if (typeof (kinds as Record<string, unknown>).websocketToolStarter === "function") {
     assert.equal(ws.status, 0, ws.stderr);
-    assert.match(read(root, "workspaces/main/tools/price-feed/tool.md"), /^url: wss?:\/\//m);
-    assert.match(read(root, "workspaces/main/tools/price-feed/tool.md"), /^url: wss:\/\//m);
+    assert.match(read(root, "projects/main/tools/price-feed/tool.md"), /^url: wss?:\/\//m);
+    assert.match(read(root, "projects/main/tools/price-feed/tool.md"), /^url: wss:\/\//m);
   } else {
     assert.equal(ws.status, 1);
     assert.match(ws.stderr, /--transport websocket needs a newer @foldrun\/core/);
-    assert.ok(!exists(root, "workspaces/main/tools/price-feed/tool.md"));
+    assert.ok(!exists(root, "projects/main/tools/price-feed/tool.md"));
   }
 
   // A gRPC service is a folder: tool.md and the .proto it names, with core's
@@ -104,31 +104,31 @@ test("--language picks the program's language, and --transport its kind", async 
   const grpc = run(root, "tool", "new", "billing", "--transport", "grpc");
   if (typeof (kinds as Record<string, unknown>).grpcToolStarter === "function") {
     assert.equal(grpc.status, 0, grpc.stderr);
-    assert.match(read(root, "workspaces/main/tools/billing/tool.md"), /^target: /m);
-    assert.match(read(root, "workspaces/main/tools/billing/tool.md"), /^proto: \[billing\.proto\]/m);
-    assert.match(read(root, "workspaces/main/tools/billing/billing.proto"), /^service Example/m);
+    assert.match(read(root, "projects/main/tools/billing/tool.md"), /^target: /m);
+    assert.match(read(root, "projects/main/tools/billing/tool.md"), /^proto: \[billing\.proto\]/m);
+    assert.match(read(root, "projects/main/tools/billing/billing.proto"), /^service Example/m);
   } else {
     assert.equal(grpc.status, 1);
     assert.match(grpc.stderr, /--transport grpc needs a newer @foldrun\/core/);
-    assert.ok(!exists(root, "workspaces/main/tools/billing/tool.md"), "nothing was written");
+    assert.ok(!exists(root, "projects/main/tools/billing/tool.md"), "nothing was written");
   }
 
   const bad = run(root, "tool", "new", "nope", "--transport", "carrier-pigeon");
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /--transport takes script, http, mcp, graphql, websocket or grpc/);
-  assert.ok(!exists(root, "workspaces/main/tools/nope/tool.md"), "nothing was written");
+  assert.ok(!exists(root, "projects/main/tools/nope/tool.md"), "nothing was written");
 });
 
 test("in an account with two workspaces it asks which, and --to answers", () => {
   const root = account("blog-desk", "ads-desk");
   const asked = run(root, "agent", "new", "checker");
   assert.equal(asked.status, 1);
-  assert.match(asked.stderr, /which project\? --to <name> — this account has ads-desk, blog-desk/);
+  assert.match(asked.stderr, /which project\? --to <name> — this organization has ads-desk, blog-desk/);
 
   const r = run(root, "agent", "new", "checker", "--to", "ads-desk");
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.ok(exists(root, "workspaces/ads-desk/agents/checker/agent.md"));
-  assert.ok(!exists(root, "workspaces/blog-desk/agents/checker/agent.md"));
+  assert.ok(exists(root, "projects/ads-desk/agents/checker/agent.md"));
+  assert.ok(!exists(root, "projects/blog-desk/agents/checker/agent.md"));
 
   const wrong = run(root, "agent", "new", "other", "--to", "nowhere-desk");
   assert.equal(wrong.status, 1);
@@ -137,7 +137,7 @@ test("in an account with two workspaces it asks which, and --to answers", () => 
 
 test("standing inside a workspace of an account needs no --to", () => {
   const root = account("blog-desk", "ads-desk");
-  const inside = path.join(root, "workspaces", "ads-desk");
+  const inside = path.join(root, "projects", "ads-desk");
   const r = run(inside, "flow", "new", "nightly");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(exists(inside, "flows/nightly.md"));

@@ -44,7 +44,7 @@ const AGENTS = ["researcher", "writer", "watchdog", "editor"];
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-parity-c-")), "acme");
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
-  const ws = path.join(root, "workspaces/main");
+  const ws = path.join(root, "projects/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
   fs.writeFileSync(path.join(ws, "flows/morning.md"), FLOW);
@@ -336,11 +336,11 @@ test("source share on a platform from before the route says so", async () => {
 });
 
 test("account model use --if-version sends ifVersion; a bad value is refused before anything is sent", async () => {
-  const s = await serve({ "PUT /v1/team/model": () => ({ set: false, runsOn: "account", source: "own" }) });
-  await at(s.url, "account", "model", "use", "own", "--if-version", "3");
-  await at(s.url, "account", "model", "use", "foldrun", "--provider", "openai", "--if-version", "0");
-  const bad = await at(s.url, "account", "model", "use", "own", "--if-version", "x");
-  const bare = await at(s.url, "account", "model", "use", "own", "--if-version");
+  const s = await serve({ "PUT /v1/organization/model": () => ({ set: false, runsOn: "account", source: "own" }) });
+  await at(s.url, "organization", "model", "use", "own", "--if-version", "3");
+  await at(s.url, "organization", "model", "use", "foldrun", "--provider", "openai", "--if-version", "0");
+  const bad = await at(s.url, "organization", "model", "use", "own", "--if-version", "x");
+  const bare = await at(s.url, "organization", "model", "use", "own", "--if-version");
   s.close();
   assert.notEqual(bare.code, 0);
   assert.match(bare.out, /--if-version takes/);
@@ -350,13 +350,13 @@ test("account model use --if-version sends ifVersion; a bad value is refused bef
   assert.match(bad.out, /--if-version takes the choiceVersion/);
 });
 
-test("secrets workspaces --if-workspaces sends the list read (all: null, none: [])", async () => {
+test("secrets projects --if-projects sends the list read (all: null, none: [])", async () => {
   const s = await serve({ "PATCH /v1/secrets": () => ({ ok: true, name: "CRM", scope: "account", workspaces: ["sales"] }) });
-  await at(s.url, "secrets", "workspaces", "CRM", "sales", "--if-workspaces", "sales,ops");
-  await at(s.url, "secrets", "workspaces", "CRM", "sales", "--if-workspaces", "all");
-  await at(s.url, "secrets", "workspaces", "CRM", "--all", "--if-workspaces", "none");
+  await at(s.url, "secrets", "projects", "CRM", "sales", "--if-projects", "sales,ops");
+  await at(s.url, "secrets", "projects", "CRM", "sales", "--if-projects", "all");
+  await at(s.url, "secrets", "projects", "CRM", "--all", "--if-projects", "none");
   const conflict = await serve({ "PATCH /v1/secrets": () => failing(409, { error: "the list was changed since you read it" }) });
-  const r = await at(conflict.url, "secrets", "workspaces", "CRM", "sales", "--if-workspaces", "ops");
+  const r = await at(conflict.url, "secrets", "projects", "CRM", "sales", "--if-projects", "ops");
   s.close();
   conflict.close();
   const bodies = s.seen.filter((x) => x.method === "PATCH").map((x) => JSON.parse(x.body));

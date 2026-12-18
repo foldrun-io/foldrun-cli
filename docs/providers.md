@@ -1,15 +1,17 @@
 # Providers, by name
 
-## Your account's own model key
+<span id="your-accounts-own-model-key"></span>
+
+## Your organization's own model key
 
 **Off unless a platform admin turns it on** (22 Nov 2026). Bringing your own
 key — this section and every `provider:` block — is one switch for the whole
 platform, the setting `models.byok` (`FOLDRUN_BYOK=1`). On foldrun's hosted
 platform it is off: every model call goes through
 [foldrun's models](#foldruns-models), metered and billed in credits. Where
-it is off, Settings → Models shows no key form, `foldrun account model set`
+it is off, Settings → Models shows no key form, `foldrun organization model set`
 and `use own` are refused (`403`), a key stored earlier is never read (remove
-it with `foldrun account model remove`), and a deploy, a save or an account
+it with `foldrun organization model remove`), and a deploy, a save or an organization
 AGENTS.md that names a `provider:` is refused with
 [`config/own-model-key`](checks.md#config-own-model-key). A self-hosted
 install with it off runs on the install's own credential
@@ -17,25 +19,25 @@ install with it off runs on the install's own credential
 platform admin turned them on.
 
 The simplest way to bring a key: **Settings → Models**, or
-`foldrun account model set <provider> --key <api key>`, or
-`PUT /v1/team/model`. Pick a name from the table below (or `custom`
+`foldrun organization model set <provider> --key <api key>`, or
+`PUT /v1/organization/model`. Pick a name from the table below (or `custom`
 with a base URL and a format), paste an **API key**, and every agent in
 every project runs on it. No `provider:` block is needed; one written in
-an agent, a project or the account's AGENTS.md still wins over it.
+an agent, a project or the organization's AGENTS.md still wins over it.
 
-The key is stored in the account's vault, encrypted under the account's own
+The key is stored in the organization's vault, encrypted under the organization's own
 key, as `FOLDRUN_MODEL_PROVIDER`, `FOLDRUN_MODEL_API_KEY` and, for a custom
 endpoint, `FOLDRUN_MODEL_BASE_URL` and `FOLDRUN_MODEL_FORMAT`. The dashboard
 and the API show only its last four characters.
 
-**On a hosted platform every account brings its own key — or chooses
+**On a hosted platform every organization brings its own key — or chooses
 [foldrun's models](#foldruns-models).** The platform's own model credential
-is for the operator's accounts (`FOLDRUN_PLATFORM_KEY_ACCOUNTS`); an agent in
-any other account with neither is refused before it starts — "no model key: …" on the run — and
+is for the operator's organizations (`FOLDRUN_PLATFORM_KEY_ACCOUNTS`); an agent in
+any other organization with neither is refused before it starts — "no model key: …" on the run — and
 an eval's judge or "draft with AI" says the same. Until it has one, every
 dashboard page says so in a banner, and **Add your model key** comes first
 in [getting started](getting-started.md#the-checklist-on-the-dashboard).
-A `provider:` block in the account's AGENTS.md counts as its key. A **Claude login token**
+A `provider:` block in the organization's AGENTS.md counts as its key. A **Claude login token**
 (`sk-ant-oat…`, from `claude setup-token`) is refused as a customer's key:
 Anthropic's terms do not let a third-party product run its customers on
 claude.ai logins. Use an API key from the provider.
@@ -45,28 +47,28 @@ Tokens on your own key are billed by your provider, not by the platform
 
 ## foldrun's models
 
-On foldrun's own hosted platform an account can run on **foldrun's keys**
+On foldrun's own hosted platform an organization can run on **foldrun's keys**
 instead of its own: Anthropic, OpenAI, Google Gemini, DeepSeek, Moonshot Kimi, Z.ai GLM,
 Alibaba Qwen, MiniMax or Xiaomi MiMo, one at a
-time for the whole account. No provider account is needed; the tokens are
+time for the whole organization. No provider account is needed; the tokens are
 billed in credits at **foldrun's price list**
 ([budgets and billing](budgets-and-billing.md#foldruns-models)).
 
 - **Choose it:** Settings → Models → *foldrun's models*, pick the
-  provider, *Use*. Or `foldrun account model use foldrun --provider openai`,
-  or `PUT /v1/team/model` with `{ "source": "foldrun", "supply": "openai" }`.
-  An admin chooses, as for the key. `foldrun account model use own` (or the
+  provider, *Use*. Or `foldrun organization model use foldrun --provider openai`,
+  or `PUT /v1/organization/model` with `{ "source": "foldrun", "supply": "openai" }`.
+  An admin chooses, as for the key. `foldrun organization model use own` (or the
   same page) goes back: a key you stored is kept while you are on
   foldrun's models, so switching back is one command.
-  `--if-version <n>` (the `choiceVersion` that `foldrun account model --json`
+  `--if-version <n>` (the `choiceVersion` that `foldrun organization model --json`
   shows; `ifVersion` on the PUT) makes either refused (409) when someone
   chose since you read it, as the Settings page does.
 - **The order** an agent's model is found in is unchanged but for one rung: a
-  `provider:` block in the agent, the project or the account's AGENTS.md
-  first; then foldrun's models, when chosen; then the account's own key.
+  `provider:` block in the agent, the project or the organization's AGENTS.md
+  first; then foldrun's models, when chosen; then the organization's own key.
 - **Which model a family runs** there is the platform's map for that
   provider (`haiku` its smallest, `sonnet` its middle, `opus` and `fable` its
-  largest), shown on the page and by `foldrun account model prices`. On
+  largest), shown on the page and by `foldrun organization model prices`. On
   Anthropic each family is the usual Claude model. A model id written out in full runs only if the price list names
   it; anything not listed is refused before the call is made.
 - **Your `effort:` on each provider.** The agent runtime speaks Claude's
@@ -91,11 +93,11 @@ billed in credits at **foldrun's price list**
   the provider), priority service tiers, audio, more than one completion per
   call; a document fetched by URL. An image by URL is held at a fixed
   token count. What is allowed is listed per provider; nothing else passes.
-- **A daily cap** (UTC) per account, in what you pay, shown on the page with
+- **A daily cap** (UTC) per organization, in what you pay, shown on the page with
   today's spend. A call past it is refused until the next day; ask support
   to raise it. Calls also stop when the credit balance reaches zero.
 - **Never a silent fallback.** If foldrun's models are switched off,
-  withdrawn for your account, or the chosen provider is not available, every
+  withdrawn for your organization, or the chosen provider is not available, every
   agent is refused with the reason — it never runs on your stored key, or on
   anything else, instead.
 - **Where it is metered:** every call on foldrun's keys goes through the
@@ -104,7 +106,7 @@ billed in credits at **foldrun's price list**
   assistant. The key never enters the sandbox. The run page shows
   *foldrun models · OpenAI* as the agent's credential.
 
-Not on self-hosted installs: there the account brings its own key.
+Not on self-hosted installs: there the organization brings its own key.
 
 What `provider: { name: … }` resolves to. Mirrors `foldrun-core/src/providers.ts`,
 checked against each provider's own documentation on 2026-09-02 and again on
@@ -146,16 +148,16 @@ preset, say); the file warns if you try.
 | `moonshot` | Moonshot Kimi | anthropic | `https://api.moonshot.ai/anthropic` | bearer |  | Same endpoint as `kimi`. |
 | `zai` | z.ai (GLM) | anthropic | `https://api.z.ai/api/anthropic` | bearer |  |  |
 | `minimax` | MiniMax | anthropic | `https://api.minimax.io/anthropic` | bearer |  |  |
-| `qwen` | Alibaba Qwen (Model Studio) | anthropic | `(per plan — set base_url)` | x-api-key |  | base_url depends on the plan: pay-as-you-go `https://<workspace>.<region>.maas.aliyuncs.com/apps/anthropic`; Coding Plan `https://coding-intl.dashscope.aliyuncs.com/apps/anthropic`. Own model ids, no remap; no `reasoning_effort`, use thinking. |
+| `qwen` | Alibaba Qwen (Model Studio) | anthropic | `(per plan — set base_url)` | x-api-key |  | base_url depends on the plan: pay-as-you-go `https://<alibaba-workspace-id>.<region>.maas.aliyuncs.com/apps/anthropic`; Coding Plan `https://coding-intl.dashscope.aliyuncs.com/apps/anthropic`. Own model ids, no remap; no `reasoning_effort`, use thinking. |
 | `fireworks` | Fireworks AI | anthropic | `https://api.fireworks.ai/inference` | bearer |  | No server-side tools; no adaptive thinking. |
 | `deepinfra` | DeepInfra | anthropic | `https://api.deepinfra.com/anthropic` | bearer |  |  |
 | `sambanova` | SambaNova | anthropic | `https://api.sambanova.ai` | x-api-key |  | No server-side tools, base64 images only. |
 | `vercel` | Vercel AI Gateway | anthropic | `https://ai-gateway.vercel.sh` | bearer |  | Model ids are namespaced, e.g. openai/gpt-5. |
-| `litellm` | LiteLLM (yours) | anthropic | `(per account — set base_url)` | x-api-key |  | base_url is your proxy, e.g. http://litellm.internal:4000. It presents an Anthropic endpoint and speaks anything behind it. |
-| `cloudflare-gateway` | Cloudflare AI Gateway | anthropic | `(per account — set base_url)` | x-api-key |  | base_url is https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/anthropic — a pass-through to Anthropic with logging; for Cloudflare's own models use name: cloudflare. |
+| `litellm` | LiteLLM (yours) | anthropic | `(set base_url for your organization)` | x-api-key |  | base_url is your proxy, e.g. http://litellm.internal:4000. It presents an Anthropic endpoint and speaks anything behind it. |
+| `cloudflare-gateway` | Cloudflare AI Gateway | anthropic | `(set base_url for your organization)` | x-api-key |  | base_url is https://gateway.ai.cloudflare.com/v1/<account-id>/<gateway>/anthropic — a pass-through to Anthropic with logging; for Cloudflare's own models use name: cloudflare. |
 | `ollama` | Ollama (local) | anthropic | `http://localhost:11434` | x-api-key |  | v0.14+ (2026-01). Ignores `tool_choice` and `cache_control`; accepts but does not enforce thinking budgets; base64 images only. Any key value is accepted. |
 | `lmstudio` | LM Studio (local) | anthropic | `http://localhost:1234` | x-api-key |  |  |
-| `vllm` | vLLM (yours) | anthropic | `(per account — set base_url)` | bearer |  | base_url is your server (default :8000). Start it with `--enable-auto-tool-choice` and a `--tool-call-parser` or no tool loop closes. |
+| `vllm` | vLLM (yours) | anthropic | `(set base_url for your organization)` | bearer |  | base_url is your server (default :8000). Start it with `--enable-auto-tool-choice` and a `--tool-call-parser` or no tool loop closes. |
 | `openai` | OpenAI | responses | `https://api.openai.com/v1` | bearer | yes | The Responses API by default since 3 Nov 2026: GPT-6 Astra and GPT-6.1 Sol call tools there alone, and GPT-6 Luna on Chat Completions only with reasoning off. PDFs cross as input files and `reasoning.effort` is native; every turn still carries the whole conversation (`store: false`). `format: openai` says Chat Completions, for an older model or a proxy that speaks only that. |
 | `gemini` | Google Gemini | openai | `https://generativelanguage.googleapis.com/v1beta/openai` | bearer |  | Google's OpenAI-compatible route. Unknown parameters are ignored silently; reasoning cannot be switched off on the newest models. |
 | `xai` | xAI Grok | openai | `https://api.x.ai/v1` | bearer |  | Sends `max_completion_tokens` and `reasoning_effort`. |
@@ -164,7 +166,7 @@ preset, say); the file warns if you try.
 | `together` | Together AI | openai | `https://api.together.ai/v1` | bearer |  |  |
 | `cerebras` | Cerebras | openai | `https://api.cerebras.ai/v1` | bearer |  | Sends `max_completion_tokens` and `reasoning_effort`. |
 | `huggingface` | Hugging Face | openai | `https://router.huggingface.co/v1` | bearer |  | The Inference Providers router; model ids are Hub ids, e.g. meta-llama/Llama-3.3-70B-Instruct. |
-| `cloudflare` | Cloudflare Workers AI | openai | `(per account — set base_url)` | bearer |  | base_url is https://api.cloudflare.com/client/v4/accounts/<account>/ai/v1 |
+| `cloudflare` | Cloudflare Workers AI | openai | `(set base_url for your organization)` | bearer |  | base_url is https://api.cloudflare.com/client/v4/accounts/<account-id>/ai/v1 |
 | `nebius` | Nebius Token Factory | openai | `https://api.tokenfactory.nebius.com/v1` | bearer |  |  |
 | `novita` | Novita | openai | `https://api.novita.ai/openai` | bearer |  | Also has an Anthropic-shaped route at `https://api.novita.ai/anthropic` — spell it out with `format: anthropic` to skip the translator (header shape unverified). |
 | `hyperbolic` | Hyperbolic | openai | `https://api.hyperbolic.xyz/v1` | bearer |  |  |
@@ -202,7 +204,7 @@ read back, three requests, $0.0057. Then against OpenAI's own endpoint
 (`name: openai`, `format: responses`, no `base_url`) the same day:
 `gpt-4o-mini` closed the loop for $0.0059 and `gpt-5-mini` for $0.0311. The
 origin found two things the gateway had hidden: `safety_identifier` is
-capped at 64 characters, so a long tenant id is now sent hashed; and a
+capped at 64 characters, so a long organization id is now sent hashed; and a
 model that does not reason (`gpt-4*`, `gpt-3*`, `chatgpt-*`, `gpt-5-chat-*`)
 refuses `reasoning.effort` outright — the translator leaves the knob off for
 those families on both wires and says so in the drop line. Every other id
@@ -338,8 +340,8 @@ A key can be revoked, expire, run out of credit or have its endpoint moved,
 and the platform used to find that out the way you would: a desk failing at
 five in the morning.
 
-Once a day, every provider block this account's files actually use — the
-account's, each project's, each agent's — is asked one minimal question:
+Once a day, every provider block this organization's files actually use — the
+organization's, each project's, each agent's — is asked one minimal question:
 a single request, one token of output, at the endpoint a run would use, with
 the key a run would send. It costs a fraction of a cent, and a year of it
 costs less than one ordinary run. Blocks sharing an endpoint and a key are
@@ -361,9 +363,9 @@ has to be asked over and over — so it has to be cheap.
 
 Only a newly broken provider is reported. A key that was dead yesterday and
 is dead today is not news, and an alert that arrives every morning is an
-alert people filter. `GET /v1/team/providers` shows the last check and
+alert people filter. `GET /v1/organization/providers` shows the last check and
 what would be checked; `POST` forces one, for the minute after rotating a
-key. From the terminal, `foldrun account providers` prints the same table
+key. From the terminal, `foldrun organization providers` prints the same table
 (✓, ✗ with the verdict, or · for never checked) and `--check` forces one;
 a dead key is a non-zero exit, so a deploy script can refuse to continue.
 In the dashboard, Settings → Models shows the same check per
@@ -397,7 +399,7 @@ supply is configured
 ```
 
 Reset times are told in the agent's own timezone, resolved by the usual
-cascade (agent → flow → project → account → `FOLDRUN_TIMEZONE` → UTC), so
+cascade (agent → flow → project → organization → `FOLDRUN_TIMEZONE` → UTC), so
 a run scheduled in Sydney is not told when its quota returns in UTC.
 
 Three things the line is careful about:

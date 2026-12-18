@@ -313,7 +313,7 @@ export function saveCredential(url, entry, { makeDefault = true, name, alsoAt } 
     const here = (p) => at.has(normaliseUrl(p.url)) || (typeof p.app === "string" && at.has(normaliseUrl(p.app)));
     const existing = name ?? Object.keys(profiles).find((n) => here(profiles[n]) && profiles[n].account === entry.account);
     const profileName = existing ?? nameFor(profiles, entry.account, key);
-    // The default project (`foldrun workspaces use`) is what is stored NOW for
+    // The default project (`foldrun projects use`) is what is stored NOW for
     // this account on this platform, never what the entry carries: a renewal
     // writes back a profile read before a `use` or `--clear` changed it, and a
     // re-login to the same account keeps it (Codex review, 19 Nov 2026).
@@ -387,7 +387,7 @@ export function useProfile(name) {
 }
 
 /** Save (or, with null, forget) the project a profile's commands use when
- *  they name none — `foldrun workspaces use`. Kept on the profile, so it is
+ *  they name none — `foldrun projects use`. Kept on the profile, so it is
  *  one account on one platform's, and never follows a --token. */
 export function setProfileWorkspace(name, workspace, expect = {}) {
   return locked(() => {
@@ -469,7 +469,7 @@ export function chosenProfile(flags, env = process.env) {
   const here = listProfiles(env).filter(at);
   if (here.length <= 1) return here[0] ?? null;
   throw new Error(
-    `${here.length} accounts are signed in to ${key} (${here.map((p) => p.name).join(", ")}) and none of them is the current one — say which: --profile <name> for this command, or \`foldrun use <name>\``,
+    `${here.length} organizations are signed in to ${key} (${here.map((p) => p.name).join(", ")}) and none of them is the current one — say which: --profile <name> for this command, or \`foldrun use <name>\``,
   );
 }
 

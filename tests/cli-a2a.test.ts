@@ -192,7 +192,7 @@ test("keys create --a2a refuses, before any request, without --to or --flows, a 
   assert.match(noWs.out, /which project/);
   assert.match(noFlows.out, /which flows may it call/);
   assert.match(bad.out, /--max-tasks takes a whole number from 1 to 100/);
-  assert.match(role.out, /not --role or --workspaces/);
+  assert.match(role.out, /not --role or --projects/);
   assert.equal(s.seen.length, 0);
 });
 

@@ -13,14 +13,14 @@ test("a row from a turn on this computer counts the cache as part of what was re
   const l = localRow({ kind: "local", turn: 2, model: "m-1", calls: 3, usage: { input_tokens: 100, cache_read_input_tokens: 900, cache_creation_input_tokens: 50, output_tokens: 20 }, paidBy: "p" });
   assert.deepEqual([l.read, l.cacheRead, l.cacheWrite, l.output, l.calls, l.costUsd], [1050, 900, 50, 20, 3, undefined]);
   const c = cloudRow({ kind: "cloud", turn: 1, run: { id: "run-1", steps: [{ costUsd: 0.25, turns: 4, model: "m-1", tokens: { input: 1000, output: 10, cacheRead: 800 } }, { costUsd: 0.5, calls: [{}, {}], subagentOf: "x", tokens: { input: 200, output: 5 } }, { costUsd: null }] } });
-  assert.deepEqual([c.read, c.cacheRead, c.cacheWrite, c.output, c.calls, c.costUsd, c.run, c.model, c.paidBy], [1200, 800, 0, 15, 6, 0.75, "run-1", "m-1", "the account's credits"]);
+  assert.deepEqual([c.read, c.cacheRead, c.cacheWrite, c.output, c.calls, c.costUsd, c.run, c.model, c.paidBy], [1200, 800, 0, 15, 6, 0.75, "run-1", "m-1", "the organization's credits"]);
   // A step on the account's own model key is its provider's to bill; one metered at the gateway is said so; both are named.
   assert.equal(cloudRow({ kind: "cloud", turn: 1, run: { steps: [{ costUsd: 1, supply: "own" }] } }).paidBy, "your own model key");
   assert.equal(cloudRow({ kind: "cloud", turn: 1, run: { steps: [{ costUsd: 1, credential: "provider:anthropic" }] } }).paidBy, "your own model key");
-  assert.equal(cloudRow({ kind: "cloud", turn: 1, run: { steps: [{ costUsd: 1, supply: "foldrun" }, { costUsd: 1, supply: "operator" }] } }).paidBy, "foldrun's models, metered at the gateway + the account's credits");
+  assert.equal(cloudRow({ kind: "cloud", turn: 1, run: { steps: [{ costUsd: 1, supply: "foldrun" }, { costUsd: 1, supply: "operator" }] } }).paidBy, "foldrun's models, metered at the gateway + the organization's credits");
   // A retried step: each attempt by its own supply. The models: the ones its calls record.
   const retried = cloudRow({ kind: "cloud", turn: 1, run: { steps: [{ costUsd: 2, supply: "operator", model: "default", tries: [{ supply: "own" }, { supply: "operator" }], calls: [{ model: "served-a" }, { model: "served-b" }, { model: "served-a" }] }] } });
-  assert.deepEqual([retried.paidBy, retried.model, retried.calls], ["your own model key + the account's credits", "served-a, served-b", 3]);
+  assert.deepEqual([retried.paidBy, retried.model, retried.calls], ["your own model key + the organization's credits", "served-a, served-b", 3]);
 });
 
 test("the meter counts every answered call and a compaction's summary request, keeps the model that served, and what a stopped turn had used", () => {
@@ -87,7 +87,7 @@ test("the figures add up, cloud apart from this computer; a cache miss is measur
   const lines = explainLines(x);
   assert.equal(lines.length, 4);
   assert.match(lines[0], /^turn 3 · on this computer\s+m-1\s+2 calls\s+61k read\s+0% cached\s+61k written\s+100 out\s+≈\$0\.\d+\s+p$/);
-  assert.match(lines.at(-1)!, /cloud agent #1 · in turn 3.*\$0\.010\s+the account's credits$/);
+  assert.match(lines.at(-1)!, /cloud agent #1 · in turn 3.*\$0\.010\s+the organization's credits$/);
 });
 
 test("with no price list the rows are ranked by tokens and say so; nothing is invented, and no row is said to have cost the most", () => {

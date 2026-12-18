@@ -165,7 +165,7 @@ A CLI installed with `npm i -g foldrun` updates itself:
   (never during one), at most once a day. When a newer version is ready it
   says once, after a turn: `foldrun 31.3.0 is ready — /update restart to use it
   (this conversation continues)`. `/update restart` starts the installed foldrun
-  again on the same folder, place, account, agent and conversation; `/update now`
+  again on the same folder, place, organization, agent and conversation; `/update now`
   installs the latest first, a new major too. Typed while a turn runs, they are
   queued for after it, behind any message already queued. The sandbox setting
   and strict approvals go on as they are. `/status` shows the version

@@ -14,18 +14,18 @@ const items = [
 
 test("inbox prints yours by default, asks for a bucket when told, and exits 1 on unread", async () => {
   const fake = await serve({
-    "GET /v1/me/inbox": (_b, q) => ({ person: "ana@acme.test", items: q.get("bucket") === "team" ? [] : items, counts: { mine: 1, started: 1, team: 3, unread: 1 } }),
+    "GET /v1/me/inbox": (_b, q) => ({ person: "ana@acme.test", items: q.get("bucket") === "organization" ? [] : items, counts: { mine: 1, started: 1, organization: 3, unread: 1 } }),
   });
   try {
     const r = await at(fake.url, "inbox");
     assert.equal(r.code, 1, "something assigned to you is unread");
-    assert.match(r.out, /inbox of ana@acme.test · for you 1 · started by you 1 · team 3 · 1 unread/);
+    assert.match(r.out, /inbox of ana@acme.test · for you 1 · started by you 1 · organization 3 · 1 unread/);
     assert.match(r.out, /• publish — publisher waits for approval · approval · for you · desk/);
     assert.match(r.out, /gate:desk\/run-1\/2 — you are an approver/);
     assert.equal(fake.seen[0].query.get("bucket"), null, "the default: yours");
-    const team = await at(fake.url, "inbox", "--team");
+    const team = await at(fake.url, "inbox", "--organization");
     assert.match(team.out, /nothing waiting/);
-    assert.equal(fake.seen.at(-1)?.query.get("bucket"), "team");
+    assert.equal(fake.seen.at(-1)?.query.get("bucket"), "organization");
     const unread = await at(fake.url, "inbox", "--unread", "--kind", "approval");
     assert.doesNotMatch(unread.out, /digest — failed/);
     assert.equal(fake.seen.at(-1)?.query.get("kind"), "approval");

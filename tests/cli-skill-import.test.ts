@@ -114,6 +114,17 @@ test("a source: claude:<name>, codex:<name>, no name, a folder, a .skill — and
   assert.equal(await kindOf([["notes/SKILL.md", "x"], ["notes/a.md", "y"]]), "archive");
   assert.equal(await kindOf([["foldrun-package.json", "{}"], ["SKILL.md", "x"]]), "package");
   assert.equal(await kindOf([["project/foldrun-package.json", "{}"], ["project/SKILL.md", "x"]]), "package");
+  for (const marker of ["projects", "workspaces"]) {
+    await assert.rejects(kindOf([["SKILL.md", "x"], [`${marker}/desk/AGENTS.md`, "project"]]), /cannot be told/);
+    const bytes = makeZip([{ path: "SKILL.md", data: Buffer.from("skill") }, { path: `${marker}/desk/AGENTS.md`, data: Buffer.from("project") }]);
+    await assert.rejects(skillBytes({ kind: "archive", bytes }), /cannot be told/);
+    const ambiguous = path.join(tmp, `marker-${marker}`);
+    fs.mkdirSync(path.join(ambiguous, marker, "desk"), { recursive: true });
+    fs.writeFileSync(path.join(ambiguous, "SKILL.md"), "skill");
+    fs.writeFileSync(path.join(ambiguous, marker, "desk/AGENTS.md"), "project");
+    await assert.rejects(skillSource(ambiguous, o), /cannot be told/);
+    await assert.rejects(skillBytes({ kind: "folder", dir: ambiguous }), /cannot be told/);
+  }
   // Its kind is told by its names alone: a file past the skill limits keeps it a skill, refused by the skill review.
   assert.equal(await kindOf([["SKILL.md", "x"], ["scripts/big.bin", Buffer.alloc(6 * 1024 * 1024)]]), "archive");
   // Not a zip this can read the list of: never sent unseen, a package or not (Codex).
@@ -319,7 +330,7 @@ test("--library and --to together are refused before anything is sent; a relativ
 
 test("--library sends it to the library route; --dry-run sends only the review", async () => {
   const { h } = home();
-  const s = await serve({ "POST /v1/team/skills/import": () => review({ source: "codex", name: "review" }) });
+  const s = await serve({ "POST /v1/organization/skills/import": () => review({ source: "codex", name: "review" }) });
   const r = await run(s.url, h, "import", "codex:review", "--library", "--dry-run");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -787,7 +798,7 @@ test("only text-only skill imports can step back, for both review and apply", as
   fs.writeFileSync(archive, await skillBytes({ kind: "folder", dir: folder }));
   for (const library of [true, false]) {
     const platform = await serve({
-      [library ? "POST /v1/team/skills/import" : route]: (_b, q) => q.has("dryRun") ? review() : refuse("2026-12-18"),
+      [library ? "POST /v1/organization/skills/import" : route]: (_b, q) => q.has("dryRun") ? review() : refuse("2026-12-18"),
     });
     try {
       const r = await run(platform.url, h, "import", library ? archive : "claude:pdf-tidy", ...(library ? ["--library"] : ["--to", "desk"]), "--yes");
@@ -826,14 +837,14 @@ test("library skills sends nested multipart filenames, project header and versio
   assert.match(posted.body, /filename="pdf-tidy\/scripts\/run.sh"/);
   assert.match(posted.body, /name="display_title"\r\n\r\nTidy PDFs/);
   for (const args of [
-    ["ls", "--team", "--limit", "1", "--source", "custom"], ["versions", skill.id, "--page", "cursor"],
+    ["ls", "--organization", "--limit", "1", "--source", "custom"], ["versions", skill.id, "--page", "cursor"],
     ["publish", skill.id, path.join(claude, "pdf-tidy")], ["info", skill.id], ["info", skill.id, "1234"],
     ["rm", skill.id, "1234", "--yes"], ["rm", skill.id, "--yes"],
   ]) {
     const r = await run(...args);
     assert.equal(r.code, 0, r.out);
   }
-  assert.ok(s.seen.some(r => r.query.get("scope") === "team"));
+  assert.ok(s.seen.some(r => r.query.get("scope") === "organization"));
   assert.ok(s.seen.some(r => r.query.get("page") === "cursor"));
   fs.writeFileSync(path.join(claude, "pdf-tidy", "example%22.md"), "example");
   const before = s.seen.length;
@@ -856,7 +867,7 @@ test("library skills rejects unsafe deletion segments and ambiguous or linked up
     ...["", ".", "..", "a/b"].map(v => ["rm", "skill_one", v, "--yes"]),
     ["rm", "skill_one", "--version", "1234", "--yes"], ["rm", "skill_one", "--version", "--yes"],
     ["rm", "..", "--yes"], ["ls", "--to"], ["ls", "--to", " "],
-    ["put", folder, "--team"], ["publish", "skill_one", folder],
+    ["put", folder, "--organization"], ["publish", "skill_one", folder],
     ["put", path.join(h, "alias/notes")],
   ];
   for (const args of invalid) {

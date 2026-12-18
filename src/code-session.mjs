@@ -49,7 +49,7 @@ export const CODE_GROUPS = [
     ["/queue [rm <n>|clear]", "messages waiting for the turn to end — while a turn runs, type one and press Tab; they are sent in order, each after the turn before it finished"],
   ] },
   { group: "Status", commands: [
-    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|attribution on|off|recap on|off]", "this session: turns, model, where it works, the account — reports: whether a crash is sent to the foldrun team at the next start (on by default; the error and koder's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); recap on|off: where a conversation stood, when you come back to it; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
+    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|attribution on|off|recap on|off]", "this session: turns, model, where it works, the organization — reports: whether a crash is sent to the foldrun organization at the next start (on by default; the error and koder's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); recap on|off: where a conversation stood, when you come back to it; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
     ["/sessions [list|jobs [stop <n>]|send <id> <text>|read|trust <id>|untrust <id>]", "jobs: what runs now, numbered — each sub-agent (here or in the cloud), cloud job and background command, where it runs and for how long; jobs stop <n> stops one agent or cloud job while the turn goes on; then this session's cloud jobs, each with its run id, state, age and last event, and where a patch that did not apply was kept; this session's id and the other sessions of this project on this computer — send messages one (the agent can too, when you ask it); read shows what they sent this one; trust lets one's messages in without asking (into a running turn, or a turn of their own), its answer sent back"],
   ] },
   { group: "App", commands: [
@@ -58,8 +58,8 @@ export const CODE_GROUPS = [
     // (the owner's yes to the /theme design): everything about how koder looks and sounds — the status line, the
     // session box, the job rows and the bell came over from /status.
     ["/theme [auto|dark|light|band <colour>|off|accent <colour>|mono|line on|off|box on|off|jobs on|off|bell on|off]", "how koder looks and sounds: auto|dark|light — the band behind your messages (auto follows the terminal, COLORFGBG); band <colour>: that colour behind your messages instead (#rrggbb or a name; band off is the theme's grey again); accent <colour>: koder's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb; line on|off: the status line under the prompt; box on|off: the session box under the prompt, about 90% of the width — project, model, plan used, tokens, cost and your last message (on by default; on a terminal under 60 columns, or off, the status line instead); jobs on|off: a row with a spinner for each background command under the working line (on by default; off hides command rows, never agent rows); bell on|off: the terminal's bell when koder needs you (on by default). Typed alone: a list that shows each change on a sample message and reply as you move; Enter keeps it, Esc keeps nothing"],
-    ["/help [feedback <text>|bug <text>]", "these commands — feedback: your words to the foldrun team; bug: your words with koder's own record of this session's last turns (times, steps, errors — never your messages, files or commands)"],
-    ["/update [now|check|auto on|off|restart]", "foldrun itself: now takes the latest release (a new major too) and starts again on this conversation; check only asks; auto on|off is whether it updates itself once a day; restart starts again on this folder, place, account, agent and conversation (typed during a turn, now and restart wait for it to end)"],
+    ["/help [feedback <text>|bug <text>]", "these commands — feedback: your words to the foldrun organization; bug: your words with koder's own record of this session's last turns (times, steps, errors — never your messages, files or commands)"],
+    ["/update [now|check|auto on|off|restart]", "foldrun itself: now takes the latest release (a new major too) and starts again on this conversation; check only asks; auto on|off is whether it updates itself once a day; restart starts again on this folder, place, organization, agent and conversation (typed during a turn, now and restart wait for it to end)"],
     ["/quit", "leave — exit or quit typed alone too (Ctrl-D too)"],
   ] },
 ];
@@ -444,7 +444,7 @@ export function commandMenu(name, st) {
         title: "This session",
         subtitle: "/status cost · explain · usage · context · tips on|off · compact on|off · attribution on|off · recap on|off types it straight away (how koder looks and sounds is /theme)",
         choices: [
-          { v: "/status", name: "The session", note: "turns, model, where it works, the account" },
+          { v: "/status", name: "The session", note: "turns, model, where it works, the organization" },
           { v: "/status cost", name: "What it spent", note: "turns here and in the cloud" },
           { v: "/status explain", name: "Where it went", note: "row by row: model calls, tokens, the cache, the hints given" },
           { v: "/status usage", name: "Plan and credit", note: "your foldrun plan and what is left" },
@@ -469,7 +469,7 @@ export function commandMenu(name, st) {
           { v: "/sessions trust ", name: "Trust a session…", note: "its messages come in without asking, and get the answer back", ask: "<id>" },
           { v: "/sessions trust", name: "Trusted sessions", note: "the ones trusted in this conversation (/sessions untrust <id> ends one)" },
           { v: "/sessions share ", name: "Share this project's session…", note: "invites them as an editor if needed, and prints the line they paste to join", ask: "<email>" },
-          { v: "/sessions join ", name: "Join a shared session…", note: "paste the line someone shared with you", ask: "<account>/<project>" },
+          { v: "/sessions join ", name: "Join a shared session…", note: "paste the line someone shared with you", ask: "<organization>/<project>" },
           { v: "/sessions shared", name: "Open the shared session", note: "everyone in the project sees every turn; what you type there is a turn" },
         ],
         tick: null,

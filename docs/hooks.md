@@ -12,7 +12,7 @@ person approving a gate, a secret filled into a request, a site reached, a
 message sent, a project deployed ([Platform hooks](#platform-hooks)).
 
 ```
-workspaces/<name>/hooks/no-force-push/
+projects/<name>/hooks/no-force-push/
   hook.md     when it runs
   run.mjs     what it does
 library/hooks/<name>/        the same, shared by every workspace
@@ -23,8 +23,8 @@ library/hooks/<name>/        the same, shared by every workspace
 The shared header has four fields. `name` defaults to the file or folder
 name, and `foldrun check` warns if a declared name differs. `description`
 says what it does and when to use it. When `owner` is unset, a project file
-inherits the project’s owner, falling back to the team’s owner. A shared
-library file inherits the team’s owner. `metadata` is a YAML map of your own
+inherits the project’s owner, falling back to the organization’s owner. A shared
+library file inherits the organization’s owner. `metadata` is a YAML map of your own
 keys. File views and API responses can show it, and the runner ignores it.
 
 ```yaml
@@ -34,18 +34,18 @@ hooks: [no-force-push]
 
 `hooks:` in an agent's frontmatter turns hooks on for that agent. The same
 key in a project's `AGENTS.md` turns them on for every agent in it, and in
-the account's `AGENTS.md` for every agent in every project. They run in
-that order (account, project, agent), each name once. A name is looked up
+the organization's `AGENTS.md` for every agent in every project. They run in
+that order (organization, project, agent), each name once. A name is looked up
 in the project's `hooks/` first, then the library's. A name that resolves
 to nothing is a `foldrun check` error, and an agent that names one is refused
 rather than run without its hooks.
 
-A hook the team's `AGENTS.md` turns on cannot be replaced by a project's:
+A hook the organization's `AGENTS.md` turns on cannot be replaced by a project's:
 when the library has a hook of that name and the project's `hooks/` has one
 too, runs and deploys of that project are refused with "rename the project's
 hooks/<name>", and `foldrun check` reports it. A deploy that removes the
-project's copy goes through, and the team's hook is still asked. A name the
-team turns on that only the project has still runs the project's hook.
+project's copy goes through, and the organization's hook is still asked. A name the
+organization turns on that only the project has still runs the project's hook.
 
 ## hook.md
 
@@ -103,7 +103,7 @@ the answer is the last line of JSON the hook prints:
 let raw = "";
 for await (const chunk of process.stdin) raw += chunk;
 const event = JSON.parse(raw);
-// { event: "tool.before", hook, run_id, step, agent, workspace,
+// { event: "tool.before", hook, run_id, step, agent, project,
 //   tool: { name: "Bash", input: { command: "git push --force" } }, subagent? }
 
 const cmd = String(event.tool?.input?.command ?? "");
@@ -192,7 +192,7 @@ Where a hook may ask is visible before any run: the flow canvas marks every
 agent that runs such a hook ("hook may ask for approval", the hook names on
 hover), and `foldrun flow show <flow>` prints `[hook may ask: …]` on those
 lines. A hook reaches an agent from its own `hooks:`, the project's
-AGENTS.md or the account's, so a hook named once in AGENTS.md marks every
+AGENTS.md or the organization's, so a hook named once in AGENTS.md marks every
 agent.
 
 The difference is where it waits. A `!` gate parks the run before the agent
@@ -377,8 +377,8 @@ not a delivery hook: it is asked where the run is made
 hooks has no delivery hooks (a GET to it is still `405`).
 
 A flow with delivery hooks takes a body of at most 5 MB (`413` past it) and
-300 deliveries a minute (`429`). An account runs at most two delivery hooks
-at once on a server, so one account's slow hook never takes another's turn;
+300 deliveries a minute (`429`). An organization runs at most two delivery hooks
+at once on a server, so one organization's slow hook never takes another's turn;
 past that the sender is told `503` with `Retry-After`, which senders retry.
 A GET skips the flow's `signature:` (there is no body to sign) and goes
 straight to its hooks. Text a hook throws is kept in the delivery log with
@@ -408,7 +408,7 @@ Turn one on by naming it in `hooks:`, the same list agent hooks use:
 
 | named in | asked before |
 |---|---|
-| the account's `AGENTS.md` | every new run in every project |
+| the organization's `AGENTS.md` | every new run in every project |
 | a project's `AGENTS.md` | every new run in that project |
 | a flow's frontmatter | each new run of that flow, whatever its `trigger:` |
 | an agent's `agent.md` | each direct run of that agent (`POST …/agents/<agent>/run`, `foldrun agent run`) |
@@ -506,7 +506,7 @@ any From line.
 | eval case | the case is not run: `not run — refused by …` | the case is not run: `not run — too many … hooks` |
 
 A hook that throws, runs out of time or answers anything else refuses with
-`it failed (…)` in place of a reason. Every refusal is in the account's audit
+`it failed (…)` in place of a reason. Every refusal is in the organization's audit
 log as `run.start_refused` (door, target, hook, reason).
 
 ### Where it runs
@@ -515,7 +515,7 @@ Where delivery hooks run: on foldrun's servers, in the sandboxed JavaScript
 engine, with no filesystem, no network, no `process`, no `import` and **no
 secrets** (`secrets:` on a start hook is refused). One second each unless
 `timeout:` says up to three, and three seconds for all of a start's hooks
-together. It shares an account's share of the engine with its delivery
+together. It shares an organization's share of the engine with its delivery
 hooks; past it the caller is told busy, never refused.
 
 `foldrun hook add <name> --on start` makes one; `foldrun hook test <name>`
@@ -548,8 +548,10 @@ starts (the agent reads the reason). `subagent.after` reads the same
 
 A `memory.before` hook is asked when the agent saves into its `memory/`
 folder or the project's (`workspace/memory/`) with Write, Edit, MultiEdit or
-NotebookEdit: once per file, with `memory: { path, tool, content }` (an edit's
-`old_string` and `new_string`). It may refuse the save, or answer
+NotebookEdit. For each file it receives `memory: { path, tool, content }`
+(with `old_string` and `new_string` on an edit). The event uses
+`workspace/memory/…` for writes to shared memory with either path spelling.
+The hook may refuse the save or answer
 `{"content":"…"}` to have other text saved instead (an edit's new text). It
 runs before your `tool.before` hooks, which then see the call as it left it,
 and a rewrite is held to the same folders as any other write. A shell
@@ -583,7 +585,7 @@ export default function (failure) {
 }
 ```
 
-They are named in `hooks:` in the account's or the project's `AGENTS.md`, or
+They are named in `hooks:` in the organization's or the project's `AGENTS.md`, or
 in a flow's frontmatter (an agent's own, for a direct run of it); a
 `failure.before` hook named in the failing agent's own `hooks:` is asked
 too. In an agent's list they never run inside its sandbox.
@@ -635,13 +637,13 @@ what it answers changes nothing.
 
 | hook | asked | named in | handed | it may |
 |---|---|---|---|---|
-| `approval.before` | a person approves or rejects a `!` gate, answers an `ask:` or an agent's question, decides a call a hook held ([Ask a person](#ask-a-person)), or raises a budget | `AGENTS.md` (account, project), the flow, the waiting agent | `account`, `project`, `run_id`, `target`, `gate` (`kind`: approve, ask, question, hook, budget; `agent`, `at`, `id`, `question`, `tool`), `decision` (approve, reject, answer), `by` (`email`, `role`, `via`), `startedBy`, `note`, `answer`, `raise`, `test` | refuse an approval or an answer: the person is told why and nothing changes. A rejection always stands: a hook that fails, or one that cannot be read, never keeps a run waiting that a person has rejected |
+| `approval.before` | a person approves or rejects a `!` gate, answers an `ask:` or an agent's question, decides a call a hook held ([Ask a person](#ask-a-person)), or raises a budget | `AGENTS.md` (organization, project), the flow, the waiting agent | `account`, `project`, `run_id`, `target`, `gate` (`kind`: approve, ask, question, hook, budget; `agent`, `at`, `id`, `question`, `tool`), `decision` (approve, reject, answer), `by` (`email`, `role`, `via`), `startedBy`, `note`, `answer`, `raise`, `test` | refuse an approval or an answer: the person is told why and nothing changes. A rejection always stands: a hook that fails, or one that cannot be read, never keeps a run waiting that a person has rejected |
 | `approval.after` | after the decision stands | the same | the same | note |
 | `secret.before` | the egress proxy is about to fill one of your secrets into a request (a secret bound to sites, `${NAME}`) | the same as `network.before` | `secret` (the **name** only), `host`, `method`, `path` (no query), and the run's `account`, `project`, `run_id`, `agent`, `target`, `test` | refuse: the request is refused (403) with your words |
 | `network.before` | an agent's sandbox reaches a site through the egress proxy, after `network:` allowed it | `AGENTS.md`, the flow, the agent | `host`, `port`, and the run's fields as above | refuse the site |
 | `notify.before` | a `notify:` webhook or email, or an alert (a failed or stuck run, a trigger that stopped), is about to leave | `AGENTS.md`, the flow; an agent's, for its own runs only | `kind` (run, alert), `status`, `channel` (webhook, email), `to` (the webhook's site, or the address), `run_id`, `flow`, `body`, `test`, `account`, `project` | refuse it (it is not sent), or answer `{"body":{…}}` to send that body instead. An approval request's signed links are never handed to it, and it cannot place them: it reads the message without them, and foldrun adds them after it, in their own places (the end of an email, the link fields of a webhook body), whatever the hook wrote |
-| `deploy.before` | a deploy, an import of a whole project `.zip`, a restore, or a project replaced through the API; a skill import and single-file edits are not asked (each has its own checks) | `AGENTS.md` (account, project) only | `door` (deploy, import, restore), `by` (`name`, `role`, `person`), `commit`, `isNew`, `files` (`added`, `updated`, `removed`, at most 500 paths each, `truncated`) | refuse: nothing is deployed; the deployer reads the hook's words |
-| `deploy.after` | the deploy is live | `AGENTS.md` (account, project) only | the same | note: it comes back in the deploy's answer and in the audit log |
+| `deploy.before` | a deploy, an import of a whole project `.zip`, a restore, or a project replaced through the API; a skill import and single-file edits are not asked (each has its own checks) | `AGENTS.md` (organization, project) only | `door` (deploy, import, restore), `by` (`name`, `role`, `person`), `commit`, `isNew`, `files` (`added`, `updated`, `removed`, at most 500 paths each, `truncated`) | refuse: nothing is deployed; the deployer reads the hook's words |
+| `deploy.after` | the deploy is live | `AGENTS.md` (organization, project) only | the same | note: it comes back in the deploy's answer and in the audit log |
 
 **How often.** `network.before` is asked once per site for each attempt of
 an agent, and `secret.before` once per secret, site and method; the answer
@@ -654,7 +656,7 @@ agent that waits; for a call a hook held or an agent's question, the
 `approval.after` notes come back in the answer to the person who decided
 (the agent may already be on its way). `secret.before` and `network.before` lines are on the
 agent's trail. A `notify.before` line for a run's message is on the run;
-for an alert it is in the account's logs. `deploy.*` lines come back in the
+for an alert it is in the organization's logs. `deploy.*` lines come back in the
 deploy's answer.
 
 **What a deploy cannot do to its own guard.** `deploy.before` reads the
@@ -664,7 +666,7 @@ that fails holds every deploy, except one that changes that hook's own
 folder (`hooks/<name>/`): that deploy goes ahead, and its answer says so,
 which is how a broken one is mended. A `hooks:` list that cannot be read,
 or names a hook that is not there, holds every deploy too, except one that
-changes `AGENTS.md` or that hook's folder; the account's `AGENTS.md` is
+changes `AGENTS.md` or that hook's folder; the organization's `AGENTS.md` is
 never mended by a project's deploy. `foldrun deploy` to a folder on your
 own computer asks the same hooks. Saving one file in the dashboard's
 editor is an edit, not a deploy, and asks no `deploy.*` hook.
@@ -679,7 +681,7 @@ with `secret.before` none of its secrets is put in the sandbox, even for
 `bash` or a script tool. Bind each secret to its sites (`foldrun secrets
 sites NAME host`) and send `${NAME}`: the proxy fills it, after asking.
 `notify.before` guards `notify:` and the platform's alerts, not the
-account's webhook subscriptions (the team's Outgoing webhooks page). A gate that ends
+organization's webhook subscriptions (the organization's Outgoing webhooks page). A gate that ends
 without a person (its wait ran out, an event arrived) asks no `approval.*`
 hook.
 

@@ -143,7 +143,7 @@ test("agent network says how a held step's web search goes (FOL-128): the proxy'
   const { searchLine } = await import("../src/commands.mjs");
   const base = { level: "trusted", defaults: true, enforceWanted: false };
   const s = (search: unknown, more: Record<string, unknown> = {}) => searchLine({ ...base, ...more, search });
-  assert.match(s({ web: true, actions: null, provided: [] })!, /web search goes through the egress proxy — the account's engine asks a fixed set of engines, a query's words reach them/);
+  assert.match(s({ web: true, actions: null, provided: [] })!, /web search goes through the egress proxy — the organization's engine asks a fixed set of engines, a query's words reach them/);
   assert.match(s({ web: true, actions: null, provided: [] }, { level: "none", defaults: false })!, /offered no web search — the list is narrow on purpose and web: names no actions; write web: \{actions: \[search, …\]\}/);
   assert.match(s({ web: true, actions: null, provided: [] }, { defaults: false })!, /offered no web search/, "a trusted list without the trusted list is narrow on purpose too");
   assert.match(s({ web: true, actions: ["search"], provided: [] }, { level: "none", defaults: false })!, /goes through the egress proxy/, "search written out is the declaration");

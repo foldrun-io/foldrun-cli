@@ -31,8 +31,8 @@ function deployed(files: Record<string, string>) {
       if (!path) return { files: Object.keys(files) };
       return { path, content: files[path] ?? "" };
     },
-    "/v1/tools": () => ({ entries: [] }),
-    "/v1/team/skills": () => ({ entries: [] }),
+    "/v1/organization/tools": () => ({ entries: [] }),
+    "/v1/organization/skills": () => ({ entries: [] }),
   };
 }
 
@@ -94,8 +94,8 @@ test("every source file is fetched by path, and nothing is written into this fol
 test("a workspace with nothing in it says so rather than checking an empty folder", async () => {
   const s = await serve({
     "/v1/projects/rank-desk/source": () => ({ files: [] }),
-    "/v1/tools": () => ({ entries: [] }),
-    "/v1/team/skills": () => ({ entries: [] }),
+    "/v1/organization/tools": () => ({ entries: [] }),
+    "/v1/organization/skills": () => ({ entries: [] }),
   });
   const r = await at(s.url, "check", "--to", "rank-desk");
   s.close();
@@ -144,7 +144,7 @@ test("--online (FOL-58) asks the platform for the network checks, prints them an
   assert.match(r.out, /the daily rescan last ran 2026-10-18/);
   assert.equal(sec.code, 1, "--security fails on a warning, online ones included");
   assert.equal(local.code, 1);
-  assert.match(local.out, /foldrun check --to <workspace> --online/);
+  assert.match(local.out, /foldrun check --to <project> --online/);
   assert.doesNotMatch(narrowed.out, /requests==2\.19\.0/, "--rule narrows the online findings too");
 });
 

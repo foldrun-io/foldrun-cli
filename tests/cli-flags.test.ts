@@ -13,19 +13,19 @@ const flags = [
 ];
 
 test("lists each flag on or off, and why — the rollout with its percentage", async () => {
-  const s = await serve({ "/v1/team/flags": () => ({ flags }) });
+  const s = await serve({ "/v1/organization/flags": () => ({ flags }) });
   const r = await at(s.url, "flags");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0].method, "GET");
   assert.match(r.out, /example-flag\s+off\s+default\s+The registered example\./);
   assert.match(r.out, /new-editor\s+on\s+staged rollout 25%\s+The new editor\./);
-  assert.match(r.out, /fast-lane\s+on\s+set for this account/);
+  assert.match(r.out, /fast-lane\s+on\s+set for this organization/);
   assert.match(r.out, /read-only/);
 });
 
 test("--json is the API's answer as it came", async () => {
-  const s = await serve({ "/v1/team/flags": () => ({ flags }) });
+  const s = await serve({ "/v1/organization/flags": () => ({ flags }) });
   const r = await at(s.url, "flags", "--json");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -33,7 +33,7 @@ test("--json is the API's answer as it came", async () => {
 });
 
 test("there is no write verb: an argument is refused before any request", async () => {
-  const s = await serve({ "/v1/team/flags": () => ({ flags }) });
+  const s = await serve({ "/v1/organization/flags": () => ({ flags }) });
   const r = await at(s.url, "flags", "set", "example-flag", "on");
   s.close();
   assert.notEqual(r.code, 0);
@@ -43,7 +43,7 @@ test("there is no write verb: an argument is refused before any request", async 
 });
 
 test("a refusal from the platform is said, with a failing exit", async () => {
-  const s = await serve({ "/v1/team/flags": () => failing(401, { error: "sign in first" }) });
+  const s = await serve({ "/v1/organization/flags": () => failing(401, { error: "sign in first" }) });
   const r = await at(s.url, "flags");
   s.close();
   assert.notEqual(r.code, 0);
@@ -55,7 +55,7 @@ test("--help names the verb and never calls the platform", async () => {
   const r = await at(s.url, "flags", "--help");
   s.close();
   assert.equal(r.code, 0);
-  assert.match(r.out, /foldrun flags\s+the feature flags for this account/);
+  assert.match(r.out, /foldrun flags\s+the feature flags for this organization/);
   assert.match(r.out, /--json/);
   assert.equal(s.seen.length, 0);
 });

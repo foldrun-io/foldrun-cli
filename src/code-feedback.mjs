@@ -1,4 +1,4 @@
-// Feedback and bug reports to the foldrun team (owner, 4 Dec 2026: "add feeback collecting auto send us feedback and
+// Feedback and bug reports to the foldrun organization (owner, 4 Dec 2026: "add feeback collecting auto send us feedback and
 // bug reports"). Three kinds, one route (POST /v1/feedback):
 //   feedback — the person's words, from `/help feedback <text>`;
 //   bug      — their words and koder's own record of this session's last turns (which steps, how long, how they

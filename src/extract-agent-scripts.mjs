@@ -51,8 +51,12 @@ function flowSources(workspace) {
   });
 }
 
+function scopedPath(raw) {
+  return raw.replace(/^project\//, "workspace/").replace(/^organization\//, "account/");
+}
+
 function referencedFile(token, cwd, workspace, library) {
-  const rel = path.normalize(token).replace(/^\/(?=(?:workspace|library)\/)/, "");
+  const rel = scopedPath(path.normalize(token).replace(/^\/(?=(?:project|workspace|library)\/)/, ""));
   if (token.startsWith("/library/")) return path.resolve(library, rel.slice(8));
   if (rel.startsWith("workspace/")) return path.resolve(workspace, rel.slice(10));
   if (rel.startsWith("account/")) return path.resolve(library, rel.slice(8));
@@ -88,7 +92,7 @@ function programFor(run, agent, workspace, library, objectEntry) {
     }
     return programFor(rel, agent, workspace, library, objectEntry);
   }
-  run = run.replace(/^(?:\.\/)+/, "");
+  run = scopedPath(run.replace(/^(?:\.\/)+/, ""));
   if (/^(workspace|account)\/tools\//.test(run)) {
     const base = run.startsWith("account/") ? library : workspace;
     const file = path.resolve(base, run.slice(run.indexOf("/") + 1));
@@ -451,7 +455,7 @@ export function extractAgentScripts(workspace, library, dry, galleryNames = new 
       }
       const localTool = path.join(workspace, "tools", name);
       if (source.sharedLibrary && !localOverride && (fs.existsSync(localTool) || fs.existsSync(localTool + ".md"))) {
-        throw new Error(`workspace tool would shadow library tool: ${name}`);
+        throw new Error(`project tool would shadow library tool: ${name}`);
       }
       if (fs.existsSync(path.dirname(folder)) && fs.realpathSync(path.dirname(folder)) !== path.dirname(folder)) throw new Error("tools/ is a link");
       const sidecarName = sidecar && (path.basename(sidecar.file).toLowerCase() === "tool.md" ? program + ".md" : path.basename(sidecar.file));
@@ -462,8 +466,9 @@ export function extractAgentScripts(workspace, library, dry, galleryNames = new 
         const parsed = readAuthoredFrontmatter(fs.readFileSync(regular(path.join(folder, "tool.md"), folder), "utf8"));
         const { name: declared = name, run, description: _description, ...config } = parsed.data;
         const { name: _name, run: _run, description: _doc, ...wanted } = manifest;
-        const existingTarget = typeof run !== "string" ? undefined : run.startsWith("workspace/tools/") ? path.resolve(workspace, run.slice(10)) :
-          run.startsWith("account/tools/") ? path.resolve(library, run.slice(8)) : path.resolve(folder, run);
+        const target = typeof run === "string" ? scopedPath(run) : undefined;
+        const existingTarget = target === undefined ? undefined : target.startsWith("workspace/tools/") ? path.resolve(workspace, target.slice(10)) :
+          target.startsWith("account/tools/") ? path.resolve(library, target.slice(8)) : path.resolve(folder, target);
         reuse = declared === name && existingTarget === source.file && isDeepStrictEqual(config, wanted) &&
           (!spec.description || spec.description === _description) && (!guide || guide.trim() === parsed.content.trim());
       }

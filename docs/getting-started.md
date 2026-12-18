@@ -10,13 +10,13 @@ npm install -g foldrun
 export ANTHROPIC_API_KEY=sk-ant-...     # an API key from console.anthropic.com
 # or: export CLAUDE_CODE_OAUTH_TOKEN=...  from `claude setup-token` (see the CLI reference)
 
-foldrun init my-account
-cd my-account
+foldrun init my-organization
+cd my-organization
 foldrun check                            # free: no model is called
 foldrun run publish --task "write about rain"
 ```
 
-`init` scaffolds an **account folder** with one project in it, and that
+`init` scaffolds an **organization folder** with one project in it, and that
 project already works: two agents, a flow that names them, an eval, and
 knowledge they share. `check` validates all of it offline —
 run it after edits the way you would run a typecheck. It is the cheapest
@@ -26,12 +26,12 @@ at 3am rather than after.
 ## What you just made
 
 ```
-my-account/
-  AGENTS.md                    context every workspace here inherits
+my-organization/
+  AGENTS.md                    context every project here inherits
   library/                     tools and skills shared by all of them
-  workspaces/
+  projects/
     main/
-      AGENTS.md                context every agent in THIS workspace sees
+      AGENTS.md                context every agent in THIS project sees
       agents/researcher/agent.md  one role: persona, model, tools
       agents/writer/agent.md
       flows/publish.md         the agents to call, in order
@@ -118,27 +118,27 @@ written into the project, so a project is always safe to commit.
 
 ## The checklist on the dashboard
 
-The first time you open an account that has no project, the dashboard
+The first time you open an organization that has no project, the dashboard
 starts you in the **welcome flow** (`/dashboard/welcome`): add your model key
-(on a hosted platform, where the account brings its own — every run is
+(on a hosted platform, where the organization brings its own — every run is
 refused until it has one), choose what to start with — the demo pipeline, a
 blank project, an imported .zip, the CLI, or connecting your AI app over
 MCP — then run it once and watch each agent live, ending on the run's page or,
 if it stops, the reason and the Doctor. Every screen can be skipped, and the
-flow picks up wherever the account really is, however you did the work.
+flow picks up wherever the organization really is, however you did the work.
 
 After that the home page shows a **Getting started** card: add your model
 key, create a project, write or deploy an agent, run a flow, get a run to
 finish, add a secret, schedule a flow or give it a webhook, invite a
-teammate, set up billing (where the plan asks for it) and install the CLI —
+organization member, set up billing (where the plan asks for it) and install the CLI —
 "4 of 8", with the next item opened up and a link to where to do it, and
 **Resume setup** back into the welcome flow. Each item is worked out from the
-account as it is (a run on record, a secret in the vault, a key minted for
+organization as it is (a run on record, a secret in the vault, a key minted for
 the CLI), so it ticks itself whichever way you did the thing; there is
-nothing to mark. While an account has no model key every dashboard page also
+nothing to mark. While an organization has no model key every dashboard page also
 carries a banner saying so, with a link to Settings → Models
-(`foldrun account model set anthropic --key …`, or on foldrun's own platform
-`foldrun account model use foldrun --provider anthropic` to run on foldrun's
+(`foldrun organization model set anthropic --key …`, or on foldrun's own platform
+`foldrun organization model use foldrun --provider anthropic` to run on foldrun's
 models, billed in credits). An item's **…** menu hides that item for you; the
 card's hides the whole card, and the line at the foot of the page brings it
 back. It goes away by itself once every item is done.
@@ -147,7 +147,7 @@ Each project's overview has a **Project checklist** of what a desk needs
 before it can be left to run on its own: a flow that ran to the end, a
 schedule or webhook, an owner, an eval, and `notify:` so someone is told
 when a run fails — each ticked from the project itself (the owner and
-`notify:` count when the account's AGENTS.md sets them), each a link to
+`notify:` count when the organization's AGENTS.md sets them), each a link to
 where it is done. Hide an item, or the card, for yourself.
 
 ```sh

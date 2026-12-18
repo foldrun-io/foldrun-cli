@@ -33,6 +33,7 @@ test("--with github: the code is shown, the poll waits through pending and slow_
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /Enter this code at GitHub:\s+WDJB-MJHT/);
     assert.match(r.out, /signed in to .* as a@acme\.test/);
+    assert.match(r.out, /`foldrun profiles` lists every organization signed in here/);
     const posted = s.seen.filter((x) => x.url === "/v1/auth/providers/github/device/token").map((x) => JSON.parse(x.body));
     assert.deepEqual(posted[0], { device: "sealed-1" });
     assert.equal(polls, 3);

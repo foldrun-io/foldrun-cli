@@ -24,16 +24,16 @@ and never runs an agent.
 ## In and Out in the dashboard
 
 Direction is who starts the call. **In** is something outside calling
-foldrun; **Out** is foldrun calling something outside. The team and each
+foldrun; **Out** is foldrun calling something outside. The organization and each
 project have the same two sections:
 
-- **Team → In**: *API keys* (personal keys), *Connected apps* (apps you
+- **Organization → In**: *API keys* (personal keys), *Connected apps* (apps you
   approved by signing in) and *API endpoints* (the shared addresses: REST,
   MCP, the run socket and the model API).
 - **Project → In**: *Flow endpoints*, every flow's own webhook, email or A2A
   address, with the token that opens it, the checks at its door and the
   deliveries that reached it.
-- **Out**: *Event subscriptions* (the team's own events) or *Flow
+- **Out**: *Event subscriptions* (the organization's own events) or *Flow
   notifications* (a project's `notify:`), then *MCP servers*, *Remote
   agents* and *APIs & services*, what the agents call.
 
@@ -68,7 +68,7 @@ caller: it is in the project's **Flows → Triggers** tab.
 
 | | Flows | Agents | How, or why not |
 |---|---|---|---|
-| Start | Yes | Yes | Each flow and agent the key may run is a tool of its own, `flow__<ws>__<flow>` and `agent__<ws>__<agent>`, with its input schema (a flow's `a2a: input:` when it has one), 100 to a page. Left out: a name past 64 characters or not made of letters, digits, `-` and `_`, and anything past the first 2,000 in the account; `run_flow` and `run_agent` take any by name. |
+| Start | Yes | Yes | Each flow and agent the key may run is a tool of its own, `flow__<ws>__<flow>` and `agent__<ws>__<agent>`, with its input schema (a flow's `a2a: input:` when it has one), 100 to a page. Left out: a name past 64 characters or not made of letters, digits, `-` and `_`, and anything past the first 2,000 in the organization; `run_flow` and `run_agent` take any by name. |
 | Follow live | No | No | foldrun's MCP endpoint is stateless (one JSON answer per request, no session), so a tool call cannot stream progress. Follow the run with `get_run`, or with the REST stream. |
 | Result | Yes | Yes | `get_run`: the run, its result and why it failed, cut at 100,000 characters; `GET …/runs/<id>` over REST has it whole. |
 | Cancel | Yes | Yes | `stop_run`. |

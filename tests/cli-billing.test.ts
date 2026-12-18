@@ -329,7 +329,7 @@ test("billing shows subscription credit separately from spendable credits on an 
 });
 
 test("billing shows included and welcome credits as spendable, with the gift expiry and top-up action", async (t) => {
-  const { run } = await import("../src/commands.mjs");
+  const { run, API_VERSION } = await import("../src/commands.mjs");
   const welcomeCredits = [{ leftUsd: 2, expiresAt: "2027-01-16T12:00:00Z" }];
   const planCredit = { plan: "pro", usd: 500, usedUsd: 10, leftUsd: 490, endsAt: "2027-01-01T00:00:00Z" };
   const lines: string[] = [];
@@ -337,7 +337,7 @@ test("billing shows included and welcome credits as spendable, with the gift exp
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const pathname = new URL(input instanceof Request ? input.url : input).pathname;
     if (pathname === "/v1/billing") {
-      assert.equal(new Headers(init?.headers).get("foldrun-version"), "2026-12-21");
+      assert.equal(new Headers(init?.headers).get("foldrun-version"), API_VERSION);
       return Response.json({
         enabled: true, balanceUsd: 57, entries: [], paysFrom: { plan: ["claude"], creditsUsd: 3, minTopUpUsd: 5 },
         welcomeCredits, planCredit, totalUsd: 493,
@@ -449,7 +449,7 @@ test("a team whose brand sells no plan (15 Dec 2026): `billing plans` shows the 
   assert.doesNotMatch(l.out, /Starter|\$25\/30 days|Max/);
   const b = await at(s.url, "billing", "plan", "pro", "--yes");
   assert.notEqual(b.code, 0);
-  assert.match(b.out, /subscriptions are not sold for this team/);
+  assert.match(b.out, /subscriptions are not sold for this organization/);
   assert.match(b.out, /billing top-up <usd>/);
   assert.equal(s.seen.filter((x) => x.method === "POST").length, 0, "nothing asked of the platform");
   s.close();
@@ -481,7 +481,7 @@ test("a team whose brand sells no plan (15 Dec 2026): `billing plans` shows the 
   h.close();
   assert.equal(c.code, 0, c.out);
   assert.equal(del, 1, "the cancel reached the platform");
-  assert.doesNotMatch(c.out, /not sold for this team|plan resume/);
+  assert.doesNotMatch(c.out, /not sold for this organization|plan resume/);
   // The platform's own refusal (an older CLI's view of plansSold) reads the same.
   const r = await serve({
     "GET /v1/billing/coding-plan": () => ({ ...base, plansSold: undefined, available: { starter: true, pro: true, max: true }, plan: null, entitlement: { kind: "none" }, extraUsage: null }),
@@ -490,7 +490,7 @@ test("a team whose brand sells no plan (15 Dec 2026): `billing plans` shows the 
   const rb = await at(r.url, "billing", "plan", "pro", "--yes");
   r.close();
   assert.notEqual(rb.code, 0);
-  assert.match(rb.out, /subscriptions are not sold for this team — it pays as it goes/);
+  assert.match(rb.out, /subscriptions are not sold for this organization — it pays as it goes/);
 });
 
 test("`billing` with nothing in the wallet on a brand that sells no plan says top up, not choose a plan", async () => {

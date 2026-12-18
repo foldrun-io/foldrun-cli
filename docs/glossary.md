@@ -5,23 +5,23 @@ another run by somebody else. A flow with `a2a: { publish: true }` is served
 to outside agents holding an **A2A key**; an agent's `remotes:` are the
 outside agents it may call. See [A2A](a2a).
 
-**account** — the top level: people, keys, the library, the wallet, and the
+**organization** — the top level: people, keys, the library, the wallet, and the
 projects under it. Has one owner.
 
 **agent** — one role: a folder with an `agent.md` whose frontmatter grants and
 whose prose is the prompt.
 
-**AGENTS.md** — context and defaults, at the account and at each project.
+**AGENTS.md** — context and defaults, at the organization and at each project.
 Prose accumulates downward; a frontmatter key replaces whole.
 
 **building blocks** — knowledge, memory, skills, tools, hooks and
 evals: what agents, flows and koder are made from. Each keeps its own small
 header (a skill's `name:`, a hook's `on:`); the API and CLI call each one a
-`kind` (for example, `/v1/tools`). koder uses building blocks; an agent's or a
+`kind` (for example, `/v1/organization/tools`). koder uses building blocks; an agent's or a
 flow's frontmatter is for agents and flows only.
 
 **budget** — a cap: per run (in a flow, or on an agent for its own work in a run),
-per project over a day, week or month, per account the same. Unset is no
+per project over a day, week or month, per organization the same. Unset is no
 limit.
 
 **conclusion** — an agent's final reply, as opposed to every turn joined. What
@@ -51,7 +51,7 @@ headline is the last agent's.
 
 **knowledge** — what people give an agent. Read by all, written by none.
 
-**library** — the account's shared tools, skills, knowledge and memory.
+**library** — the organization's shared tools, skills, knowledge and memory.
 Nearest wins: a project shadows it by defining the same name.
 
 **memory** — what an agent learned, one fact per file. The one place it

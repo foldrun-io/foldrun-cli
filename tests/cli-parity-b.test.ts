@@ -18,13 +18,13 @@ const SECRETS = {
 
 test("secrets ls shows each secret's health as Connections does, and --json prints the document", async () => {
   const s = await serve({ "GET /v1/secrets": () => SECRETS });
-  const r = await at(s.url, "secrets", "ls", "--account");
+  const r = await at(s.url, "secrets", "ls", "--organization");
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /refused by api\.crm\.test on 2026-11-03 \(401\) · 4 times running · last worked 2026-10-28/);
   assert.match(r.out, /accepted by maps\.test on 2026-11-04/);
   assert.match(r.out, /slow\.test failed on 2026-11-02 \(503\) — its end, not the key/);
   assert.match(r.out, /NEW_ONE[^\n]*\n\s+not used yet/);
-  const j = await at(s.url, "secrets", "ls", "--account", "--json");
+  const j = await at(s.url, "secrets", "ls", "--organization", "--json");
   s.close();
   assert.equal(j.code, 0, j.out);
   assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("{"))), SECRETS);
@@ -38,7 +38,7 @@ test("secrets rm names the saved OAuth client it leaves unused, and deletes noth
     "GET /v1/oauth/clients": () => CLIENTS,
     "GET /v1/oauth/connections": () => ({ connections: [] }),
   });
-  const r = await at(s.url, "secrets", "rm", "CRM_TOKEN", "--account", "--yes");
+  const r = await at(s.url, "secrets", "rm", "CRM_TOKEN", "--organization", "--yes");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /CRM_TOKEN removed/);
@@ -53,7 +53,7 @@ test("secrets rm --with-client also deletes the unused saved client; one still i
     "GET /v1/oauth/connections": () => ({ connections: [] }),
     "DELETE /v1/oauth/clients": () => ({ ok: true }),
   });
-  const r = await at(s.url, "secrets", "rm", "CRM_TOKEN", "--account", "--yes", "--with-client");
+  const r = await at(s.url, "secrets", "rm", "CRM_TOKEN", "--organization", "--yes", "--with-client");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /saved OAuth client crm-token removed/);
@@ -66,7 +66,7 @@ test("secrets rm --with-client also deletes the unused saved client; one still i
     "GET /v1/oauth/connections": () => ({ connections: [{ name: "CRM_TOKEN", workspace: "sales", client: "crm-token", status: "ok" }] }),
     "DELETE /v1/oauth/clients": () => ({ ok: true }),
   });
-  const kept = await at(used.url, "secrets", "rm", "CRM_TOKEN", "--account", "--yes", "--with-client");
+  const kept = await at(used.url, "secrets", "rm", "CRM_TOKEN", "--organization", "--yes", "--with-client");
   used.close();
   assert.equal(kept.code, 0, kept.out);
   assert.doesNotMatch(kept.out, /crm-token/);
@@ -149,12 +149,12 @@ test("storage ls --all lists every workspace's files, busiest first, and names t
 });
 
 test("account model set --use sends source own with the key, in the one request", async () => {
-  const s = await serve({ "PUT /v1/team/model": (body) => ({ ...JSON.parse(body), runsOn: "account", set: true, keyHint: "…9876" }) });
-  const r = await at(s.url, "account", "model", "set", "openrouter", "--key", "fake-9876", "--use");
+  const s = await serve({ "PUT /v1/organization/model": (body) => ({ ...JSON.parse(body), runsOn: "account", set: true, keyHint: "…9876" }) });
+  const r = await at(s.url, "organization", "model", "set", "openrouter", "--key", "fake-9876", "--use");
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen.length, 1);
   assert.deepEqual(JSON.parse(s.seen[0].body), { provider: "openrouter", apiKey: "fake-9876", source: "own" });
-  await at(s.url, "account", "model", "set", "openrouter", "--key", "fake-9876");
+  await at(s.url, "organization", "model", "set", "openrouter", "--key", "fake-9876");
   s.close();
   assert.equal(JSON.parse(s.seen[1].body).source, undefined, "without --use the choice is left as it is");
 });

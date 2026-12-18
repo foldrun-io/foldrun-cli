@@ -31,9 +31,9 @@ The design bets on three things:
 
 | | you need | what runs where |
 |---|---|---|
-| **Locally** | `npm install -g foldrun` and a model key | everything on your machine; no account, no server |
+| **Locally** | `npm install -g foldrun` and a model key | everything on your machine; no organization, no server |
 | **Your own server** | Docker and the public repositories | the whole platform on one machine of yours, for you or your organisation |
-| **Hosted** | an account | ours: schedules, sandboxes, a vault, a team — nothing to run |
+| **Hosted** | an organization | ours: schedules, sandboxes, a vault, an organization — nothing to run |
 
 The same project moves between them with `foldrun deploy`.
 Start locally; that is where every project should be born. foldrun is
@@ -45,5 +45,5 @@ see [Running it yourself](self-hosting).
 
 - [Getting started](getting-started) — install, make a project, run it.
 - [How it works](how-it-works) — the five parts, the eight building blocks and the flow grammar, in one read.
-- [Projects](workspaces), [Agents](agents), [Flows](flows), [Tools](tools) — the format, field by field.
+- [Projects](projects), [Agents](agents), [Flows](flows), [Tools](tools) — the format, field by field.
 - [Runs](runs), [Budgets and billing](budgets-and-billing), [Security](security) — what happens when it runs.
