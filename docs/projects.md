@@ -143,6 +143,24 @@ and `foldrun import <file.zip> --to <project> [--dry-run] [--overwrite]`.
 The routes are `GET /v1/projects/<ws>/export` and
 `POST /v1/projects/<ws>/import` (`?dryRun=1`, `?overwrite=1`).
 
+### Move a project
+
+In **Project Settings → General**, the **Move project** card: choose a destination organization
+and select **Preview move**. Both organizations require an admin or owner
+with access to every project. The preview leaves the project and both
+organizations unchanged. Sending and accepting offers comes later.
+
+The preview shows what would move, what would stay with the source, and
+which grants, keys, links or connections would need replacing. It lists
+blockers such as active or parked runs, shared turns, pending deliveries,
+unsettled charges and records that have no move rule. It also checks the
+destination's project slots, name availability and estimated storage.
+Storage that exceeds the included allowance is billed.
+
+From your own `foldrun login`, run
+`foldrun project move --project <name> --to-organization <id> --preview`.
+Add `--json` for the API report.
+
 ## `AGENTS.md` — context and defaults
 
 The shared header has four fields. `name` defaults to the project or organization

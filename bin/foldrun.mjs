@@ -490,6 +490,7 @@ const HELP = `foldrun — agents are just folders
   foldrun organization connections  the same for every project you may see, each row naming its project (--json); --in: the organization's ways in
   foldrun organization model     what agents run on — your own key: set <provider> --key <api key> (--key - reads stdin, or asks for it hidden in a terminal; custom --base-url --format; --use runs on it at once, as use own), remove; or foldrun's models (billed in credits): use foldrun --provider <p>, use own, prices (every model behind foldrun's proxy, in your plan or not; run one with model: <provider>/<model> or /model in foldrun code)
   foldrun project         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
+  foldrun project move --project <name> --to-organization <id> --preview [--json]  preview what a move would affect and check destination capacity (sending offers comes later)
   foldrun project clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
   foldrun project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
   foldrun project vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, types, documents and models (local folder by default, --local, --to <project>, --json)
@@ -697,7 +698,8 @@ Options
   --case <name>             promote: the case's name
   --tag <t>                 invoke, flow run: a label on the run — repeatable, sent as tags
   --inputs <set>            invoke, flow run: the task is a saved input set (evals/<flow>-inputs.md, or an eval case for the flow)
-  --preview                 storage cat: the platform reads the file and prints what is in it
+  --to-organization <id>    project move: an organization where you are an admin or owner
+  --preview                 storage cat: the platform reads the file and prints what is in it; project move: show impact and destination capacity
   --lang <fa|en|auto>       text, storage text: the language to read it in (OCR and speech; default auto)
   --ocr <auto|always|never>  text, storage text: read the page images too — auto does it where a page has no text layer
   --wait <s>                text, storage text: seconds the platform may hold the request before answering with a job, which the CLI then polls (30, 30s, 2m)
@@ -946,7 +948,7 @@ if (flags.help === true || rest.includes("-h") || command === "help") {
   const [parent, group, action] = (command === "help" ? positional : [command, ...positional]).filter((word) => word !== "-h");
   const which = parent === "gateway" && group === "batches"
     ? ["gateway batches", action && HELP.includes(`foldrun gateway batches ${action} `) ? action : ""].filter(Boolean).join(" ")
-    : parent;
+    : parent === "project" && group === "move" ? "project move" : parent;
   await printAndExit(helpText(helpFor(which), !which));
 }
 
@@ -983,101 +985,107 @@ function helpFor(which) {
 // which has accounts and many workspaces.
 const ACCOUNT_WIDE = new Set(["deploy", "pull", "status", "projects", "new"]);
 
-// `init` and `check` take a directory; `run` and `eval` take the name of a
-// thing to run, so a directory there would be ambiguous — use --project.
-const takesDir = command === "init" || command === "check" || command === "extract";
-// For `init` the flag names the first WORKSPACE, not a directory — the
-// directory it makes is the account. A value that looks like a path is still
-// read as one, so `foldrun init --project ./desk` keeps working.
-const flagIsName =
-  command === "init" &&
-  typeof flags.project === "string" &&
-  !flags.project.includes(path.sep) &&
-  !flags.project.includes("/") &&
-  !fs.existsSync(flags.project);
-const here = path.resolve(
-  (flagIsName ? undefined : flags.project) ?? (takesDir ? positional.shift() ?? "." : "."),
-);
+async function localProjectContext() {
+  // `init` and `check` take a directory; `run` and `eval` take the name of a
+  // thing to run, so a directory there would be ambiguous — use --project.
+  const takesDir = command === "init" || command === "check" || command === "extract";
+  // For `init` the flag names the first WORKSPACE, not a directory — the
+  // directory it makes is the account. A value that looks like a path is still
+  // read as one, so `foldrun init --project ./desk` keeps working.
+  const flagIsName = (
+    command === "init" &&
+    typeof flags.project === "string" &&
+    !flags.project.includes(path.sep) &&
+    !flags.project.includes("/") &&
+    !fs.existsSync(flags.project));
+  const here = path.resolve(
+    (flagIsName ? undefined : flags.project) ?? (takesDir ? positional.shift() ?? "." : "."),
+  );
 
-// Which shape is this? One helper in the core answers, so `check`, `deploy`,
-// `status` and the runtime's own account scope cannot drift apart.
-const { detectLayout, installationDataRoot } = await import("@foldrun/core/layout");
-let layout;
-try {
-  layout = detectLayout(here);
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  await exitDrained(1);
-  throw error;
-}
-const byName =
-  typeof flags.project === "string" && layout.workspacesDir && layout.workspaces.includes(flags.project)
-    ? path.join(layout.workspacesDir, flags.project)
-    : null;
-
-/**
- * The workspace directory this command should act on.
- *
- * At an account root with exactly one workspace there is nothing to ask about
- * — that is the one. With several, a command that needs one says so itself,
- * by name, rather than picking.
- */
-function pinned() {
-  // `--project blog-desk` inside an account names one of its workspaces, not
-  // a directory relative to here. Only when it IS one of them, so a path that
-  // happens to look like a name still resolves as a path.
-  if (byName) return byName;
-  if (layout.workspaceDir && layout.kind !== "empty") return layout.workspaceDir;
-  if (layout.kind === "account" && layout.workspacesDir && layout.workspaces.length === 1) {
-    return path.join(layout.workspacesDir, layout.workspaces[0]);
+  // Which shape is this? One helper in the core answers, so `check`, `deploy`,
+  // `status` and the runtime's own account scope cannot drift apart.
+  const { detectLayout, installationDataRoot } = await import("@foldrun/core/layout");
+  let layout;
+  try {
+    layout = detectLayout(here);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    await exitDrained(1);
+    throw error;
   }
-  if (layout.kind === "empty") return here;
-  return null;
-}
+  const byName =
+    typeof flags.project === "string" && layout.workspacesDir && layout.workspaces.includes(flags.project)
+      ? path.join(layout.workspacesDir, flags.project)
+      : null;
 
-// `init` makes a new account in the directory it is given. It never resolves
-// to a workspace above it: a home directory holding some unrelated `agents/`
-// (a git repo of that name) passes the workspace test, and `init` anywhere
-// under it used to scaffold into the home directory itself (2026-10-21).
-const workspace = (command === "init" ? null : pinned()) ?? here;
-if (!ACCOUNT_WIDE.has(command)) process.env.FOLDRUN_WORKSPACE = workspace;
-// The account scope, decided once here and honoured by the core's
-// singleAccountRoot — so `library/` beside `workspaces/` is what an agent's
-// skills: and tools: resolve against, exactly as it is on the
-// platform.
-process.env.FOLDRUN_ACCOUNT ??= layout.accountRoot;
+  /**
+   * The workspace directory this command should act on.
+   *
+   * At an account root with exactly one workspace there is nothing to ask about
+   * — that is the one. With several, a command that needs one says so itself,
+   * by name, rather than picking.
+   */
+  function pinned() {
+    // `--project blog-desk` inside an account names one of its workspaces, not
+    // a directory relative to here. Only when it IS one of them, so a path that
+    // happens to look like a name still resolves as a path.
+    if (byName) return byName;
+    if (layout.workspaceDir && layout.kind !== "empty") return layout.workspaceDir;
+    if (layout.kind === "account" && layout.workspacesDir && layout.workspaces.length === 1) {
+      return path.join(layout.workspacesDir, layout.workspaces[0]);
+    }
+    if (layout.kind === "empty") return here;
+    return null;
+  }
 
-// Where the secrets, keys and run store live.
-//
-// An account on a laptop keeps them at its own root, in `.foldrun/`, so every
-// workspace under it shares one vault — the way workspaces in an account share
-// one vault on the platform. A flat workspace keeps them inside itself, which
-// is where they have always been.
-//
-// A workspace that belongs to an INSTALLATION is a third case: it sits at
-// `<data>/<tenant>/projects/<name>`, and its secrets belong to the tenant,
-// two levels up — so pointing --project at one and defaulting to `.foldrun/`
-// opened an empty store beside it. Every declared secret came back missing,
-// and the error told you to add secrets that were already there. The shape
-// alone cannot tell an installation from an account folder (they are the same
-// shape); the installation's key file at the data root can.
-const installationRoot = installationDataRoot(layout.accountRoot);
+  // `init` makes a new account in the directory it is given. It never resolves
+  // to a workspace above it: a home directory holding some unrelated `agents/`
+  // (a git repo of that name) passes the workspace test, and `init` anywhere
+  // under it used to scaffold into the home directory itself (2026-10-21).
+  const workspace = (command === "init" ? null : pinned()) ?? here;
+  if (!ACCOUNT_WIDE.has(command)) process.env.FOLDRUN_WORKSPACE = workspace;
+  // The account scope, decided once here and honoured by the core's
+  // singleAccountRoot — so `library/` beside `workspaces/` is what an agent's
+  // skills: and tools: resolve against, exactly as it is on the
+  // platform.
+  process.env.FOLDRUN_ACCOUNT ??= layout.accountRoot;
 
-if (command === "deploy") {
-  // The destination is an installation, so --data names it outright. Without
-  // one, dataRoot()'s own default applies: data/ at the project root.
-  if (flags.data) process.env.FOLDRUN_DATA = path.resolve(flags.data);
-} else {
-  process.env.FOLDRUN_DATA ??=
-    installationRoot ??
-    (layout.kind === "flat" || layout.kind === "empty"
-      ? path.join(workspace, ".foldrun")
-      : path.join(layout.accountRoot, ".foldrun"));
+  // Where the secrets, keys and run store live.
+  //
+  // An account on a laptop keeps them at its own root, in `.foldrun/`, so every
+  // workspace under it shares one vault — the way workspaces in an account share
+  // one vault on the platform. A flat workspace keeps them inside itself, which
+  // is where they have always been.
+  //
+  // A workspace that belongs to an INSTALLATION is a third case: it sits at
+  // `<data>/<tenant>/projects/<name>`, and its secrets belong to the tenant,
+  // two levels up — so pointing --project at one and defaulting to `.foldrun/`
+  // opened an empty store beside it. Every declared secret came back missing,
+  // and the error told you to add secrets that were already there. The shape
+  // alone cannot tell an installation from an account folder (they are the same
+  // shape); the installation's key file at the data root can.
+  const installationRoot = installationDataRoot(layout.accountRoot);
+
+  if (command === "deploy") {
+    // The destination is an installation, so --data names it outright. Without
+    // one, dataRoot()'s own default applies: data/ at the project root.
+    if (flags.data) process.env.FOLDRUN_DATA = path.resolve(flags.data);
+  } else {
+    process.env.FOLDRUN_DATA ??=
+      installationRoot ??
+      (layout.kind === "flat" || layout.kind === "empty"
+        ? path.join(workspace, ".foldrun")
+        : path.join(layout.accountRoot, ".foldrun"));
+  }
+
+  return { workspace, layout };
 }
 
 const { run, explain } = await import("../src/commands.mjs");
 
 try {
+  const remoteProjectMove = command === "project" && positional[0] === "move";
+  const { workspace, layout } = remoteProjectMove ? {} : await localProjectContext();
   const code = await run(command, positional, flags, workspace, layout);
   // Only once what was printed has left: a JSON document past a pipe's 64 KiB was cut (FOL-497).
   await exitDrained(code ?? 0);
