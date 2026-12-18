@@ -329,3 +329,24 @@ test("--rule config/missing-field still reports a skill with no description", ()
     fs.rmSync(ws, { recursive: true, force: true });
   }
 });
+
+test("check shows an unknown model as a warning and exits successfully", t => {
+  const ws = desk();
+  t.after(() => clean(ws));
+  fs.writeFileSync(path.join(ws, "agents/scout/agent.md"), "---\nname: scout\ndescription: Reads.\nmodel: banana\n---\nRead.\n");
+  const r = foldrun("check", ws, "--local", "--rule", "config/unknown-model");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /warn\s+agents\/scout\/agent\.md:4\s+model: unrecognized model name.*config\/unknown-model/);
+});
+
+test("check reports a retry error only on its option line", t => {
+  const ws = desk();
+  t.after(() => clean(ws));
+  fs.mkdirSync(path.join(ws, "flows"));
+  fs.writeFileSync(path.join(ws, "flows/draft.md"), "1. [[scout]] — Read.\n   retry: 9\n");
+  const r = foldrun("check", ws, "--local", "--format", "json");
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const errors = JSON.parse(r.stdout).findings.filter((f: { file: string; level: string }) =>
+    f.file === "flows/draft.md" && f.level === "error");
+  assert.deepEqual(errors.map((f: { rule: string; line: number }) => [f.rule, f.line]), [["config/invalid-value", 2]]);
+});

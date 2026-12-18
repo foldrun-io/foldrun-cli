@@ -227,7 +227,8 @@ workspace, flows }` ([api](api#flows)).
 ## Calling a published flow
 
 Each published flow has three addresses. `<organization>` is your organization's name;
-the flow's page and `foldrun a2a card` show them whole.
+the flow's page and `foldrun a2a card` show them whole. The API and dashboard
+hosts both serve the discovery index and agent cards.
 
 | | |
 |---|---|
