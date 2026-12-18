@@ -16,13 +16,20 @@ const report = {
   },
 };
 
-test("project move help and the preview-only refusal work offline", async () => {
+function mockMoveFetch(script: string) {
+  return { NODE_OPTIONS: `--import=data:text/javascript;base64,${Buffer.from(script).toString("base64")}` };
+}
+const mockMovePlatform = ["--url", "https://mock.example.test", "--token", "k"];
+const nodePreload = { skip: /^bun/.test(path.basename(process.env.KODER_RUNTIME || process.execPath)) && "Bun does not load NODE_OPTIONS" };
+
+test("project move help and malformed input work offline", async () => {
   const help = await cli(["project", "move", "--help"]);
   assert.equal(help.code, 0, help.out);
   assert.match(help.out, /project move --project <name> --to-organization <id> --preview/);
-  const send = await cli(command);
+  assert.match(help.out, /project move status <id>/);
+  const send = await cli([...command, "--owner-email", "owner@example.test"]);
   assert.equal(send.code, 1, send.out);
-  assert.match(send.out, /Sending project move offers is not available yet/);
+  assert.match(send.out, /Usage: foldrun project move/);
   const missing = await cli(["project", "move", "--project", "--to-organization", "acme", "--preview"]);
   assert.equal(missing.code, 1, missing.out);
   assert.match(missing.out, /Usage: foldrun project move/);
@@ -48,6 +55,15 @@ test("project move resolves a current target and previews from a checkout with c
   ]);
   assert.equal(fake.seen[0].query.get("q"), "acme");
   assert.deepEqual(JSON.parse(fake.seen[1].body), { to: { organizationId: "acme" }, preview: true });
+});
+
+test("malformed preview flags never send a project move offer", nodePreload, async () => {
+  const env = mockMoveFetch(`globalThis.fetch = async () => { throw new Error("Unexpected platform request"); };`);
+  for (const flags of [["--preview=true"], ["--preview=false"], ["--preveiw"], ["--preview", "true"]]) {
+    const result = await cli([...command, ...flags, ...mockMovePlatform], { env });
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /Usage: foldrun project move/);
+  }
 });
 
 test("project move fails cleanly on invalid successful HTTP responses", async (t) => {
@@ -97,4 +113,45 @@ test("project move keeps the source profile when the current profile changes aft
   assert.equal(result.code, 0, result.out);
   assert.deepEqual(fake.seen.filter((req) => req.url.includes("/move")).map((req) => req.headers.authorization),
     ["Bearer original-key", "Bearer original-key"]);
+});
+
+
+test("project move sends a destination without lookup and reads its receipt", async (t) => {
+  const receipt = { id: "pm_abcdef0123456789abcdef0123456789", status: "requested", expiresAt: "2027-01-04T12:00:00Z" };
+  const detail = { ...receipt, project: "desk", status: "accepted" };
+  const fake = await serve({
+    "POST /v1/projects/desk/move": () => receipt,
+    [`GET /v1/organization/project-moves/${receipt.id}`]: () => detail,
+  });
+  t.after(fake.close);
+  const send = await at(fake.url, ...command, "--json");
+  assert.equal(send.code, 0, send.out);
+  assert.deepEqual(JSON.parse(send.stdout), receipt);
+  const email = await at(fake.url, "project", "move", "--project", "desk", "--owner-email", "owner@example.test", "--json");
+  assert.equal(email.code, 0, email.out);
+  const status = await at(fake.url, "project", "move", "status", receipt.id, "--json");
+  assert.equal(status.code, 0, status.out);
+  assert.deepEqual(JSON.parse(status.stdout), detail);
+  const calls = fake.seen.filter((req) => req.url.includes("/move") || req.url.includes("/project-moves"));
+  assert.equal(calls.length, 3);
+  assert.deepEqual(JSON.parse(calls[0].body), { to: { organizationId: "acme" } });
+  assert.deepEqual(JSON.parse(calls[1].body), { to: { ownerEmail: "owner@example.test" } });
+  for (const call of calls.slice(0, 2)) assert.ok(call.headers["idempotency-key"]);
+});
+
+test("project move only shows expiry in text while a decision is pending", nodePreload, async () => {
+  const id = "pm_abcdef0123456789abcdef0123456789";
+  const expiresAt = "2027-01-04T12:00:00Z";
+  const readReceipt = (status: string, ...flags: string[]) => cli(
+    ["project", "move", "status", id, ...flags, ...mockMovePlatform],
+    { env: mockMoveFetch(`globalThis.fetch = async () => Response.json(${JSON.stringify({ id, project: "desk", status, expiresAt })});`) },
+  );
+  for (const status of ["requested", "awaiting_name_confirmation", "accepted", "declined", "cancelled", "expired"]) {
+    const result = await readReceipt(status);
+    assert.equal(result.code, 0, result.out);
+    assert.equal(result.stdout.includes(`Offer expires: ${expiresAt}`), ["requested", "awaiting_name_confirmation"].includes(status), status);
+  }
+  const json = await readReceipt("accepted", "--json");
+  assert.equal(json.code, 0, json.out);
+  assert.equal(JSON.parse(json.stdout).expiresAt, expiresAt);
 });

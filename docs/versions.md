@@ -118,12 +118,17 @@ whatever `FOLDRUN_VERSION` it was started with.
 
 ## The API version
 
-The current API version is `2026-12-22`. The `api` field in `/v1/version` and the
+The current API version is `2026-12-28`. The `api` field in `/v1/version` and the
 `X-Foldrun-Api` header report this date. It changes only when a route changes
 in a way that breaks an existing caller (see the [version history](api-usage#versions)).
 A new route or a new field in an answer does not move
 it. Breaking changes are announced in the release notes of the version that
 makes them.
+
+`2026-12-28` adds sending, reading and deciding project move offers when the
+rollout setting is enabled. Offer operations require this version or newer.
+The read-only move preview and destination suggestions still work on older
+versions.
 
 ## CLI compatibility
 
