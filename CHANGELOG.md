@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [76.0.2] — 2026-12-18
+
+### test
+
+- the per-file test timeout reads FOLDRUN_TEST_TIMEOUT_MS (default 180 s), so a loaded CI gate can give more (#855) ([cde79a4](https://github.com/foldrun-io/foldrun-cli/commit/cde79a4))
+
 ## [76.0.1] — 2026-12-18
 
 ### deps
