@@ -400,6 +400,7 @@ test("secrets clients ls / add / rm, and connect --client runs the consent from 
   const s = await serve({
     "/v1/oauth/clients": () => ({ clients: [{ name: "gmail", authorize_url: "https://accounts.google.com/o/oauth2/v2/auth", client_id: "id-1", scopes: "mail" }] }),
     "POST /v1/oauth/clients": () => ({ ok: true, name: "gmail" }),
+    "POST /v1/oauth/discover": () => ({ config: { authorize_url: "https://accounts.google.com/o/oauth2/v2/auth", token_url: "https://oauth2.googleapis.com/token", metadata_url: "https://accounts.google.com/.well-known/openid-configuration" } }),
     "DELETE /v1/oauth/clients": () => ({ ok: true }),
     "POST /v1/oauth/start": () => {
       connected = "2026-10-02T00:00:00Z";
@@ -416,7 +417,8 @@ test("secrets clients ls / add / rm, and connect --client runs the consent from 
   assert.doesNotMatch(ls.out, /shh/);
   for (const r of [add, rm, c]) assert.equal(r.code, 0, r.out);
   assert.match(c.out, /https:\/\/accounts\.google\.com\/consent\?x=1[\s\S]*GMAIL connected/);
-  const w = writes(s);
+  // The preset has an issuer, so add reads its metadata first (core 82); that read writes nothing.
+  const w = writes(s).filter((x) => x.url !== "/v1/oauth/discover");
   assert.equal(w[0].body.name, "gmail");
   assert.equal(w[0].body.config.client_secret, "shh");
   assert.equal(w[0].body.config.token_url, "https://oauth2.googleapis.com/token");
@@ -427,7 +429,10 @@ test("secrets clients ls / add / rm, and connect --client runs the consent from 
 });
 
 test("secrets clients add: the provider's own URLs and --authorize-param, no preset needed; --provider still works", async () => {
-  const s = await serve({ "POST /v1/oauth/clients": () => ({ ok: true, name: "crm" }) });
+  const s = await serve({
+    "POST /v1/oauth/clients": () => ({ ok: true, name: "crm" }),
+    "POST /v1/oauth/discover": () => ({ config: { authorize_url: "https://accounts.google.com/o/oauth2/v2/auth", token_url: "https://oauth2.googleapis.com/token", metadata_url: "https://accounts.google.com/.well-known/openid-configuration" } }),
+  });
   const add = await at(s.url, "secrets", "clients", "add", "crm", "--authorize-url", "https://auth.example.com/authorize", "--token-url", "https://auth.example.com/token",
     "--client-id", "id-2", "--client-secret", "shh", "--scopes", "read", "--authorize-param", "access_type=offline", "--authorize-param", "prompt=consent");
   const bad = await at(s.url, "secrets", "clients", "add", "crm2", "--authorize-url", "https://auth.example.com/authorize", "--token-url", "https://auth.example.com/token",
@@ -435,7 +440,7 @@ test("secrets clients add: the provider's own URLs and --authorize-param, no pre
   const old = await at(s.url, "secrets", "clients", "add", "crm3", "--provider", "google", "--client-id", "id-3", "--client-secret", "shh");
   s.close();
   assert.equal(add.code, 0, add.out);
-  const w = writes(s);
+  const w = writes(s).filter((x) => x.url !== "/v1/oauth/discover");
   assert.deepEqual(w[0].body.config.authorize_extra, { access_type: "offline", prompt: "consent" });
   assert.equal(w[0].body.config.authorize_url, "https://auth.example.com/authorize");
   assert.notEqual(bad.code, 0);
