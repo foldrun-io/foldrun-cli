@@ -12,6 +12,27 @@ edited by a person.
 
 <!-- releases -->
 
+## [76.0.0] — 2026-12-18
+
+### Breaking changes
+
+- the CLI half of 18 Dec — one key kind, catalogue models in /model, path checks, OAuth presets, organization settings tabs (core 82) (#853) (a3abe0b)
+- the CLI now runs on @foldrun/core 82.0.0, a new major. (de102a3)
+- the CLI now runs on @foldrun/core 81.0.0, a new major. (c056131)
+- the `--gateway` flag is gone (it was never deprecated)
+- the `--login` flag is gone (it was never deprecated)
+- the `--plan` flag is gone (it was never deprecated)
+
+### deps
+
+- @foldrun/core 82.0.0 ([de102a3](https://github.com/foldrun-io/foldrun-cli/commit/de102a3))
+- @foldrun/core 81.0.0 ([c056131](https://github.com/foldrun-io/foldrun-cli/commit/c056131))
+- @foldrun/core 80.1.0 ([e632a65](https://github.com/foldrun-io/foldrun-cli/commit/e632a65))
+
+### feat
+
+- the CLI half of 18 Dec — one key kind, catalogue models in /model, path checks, OAuth presets, organization settings tabs (core 82) (#853) ([a3abe0b](https://github.com/foldrun-io/foldrun-cli/commit/a3abe0b))
+
 ## [75.0.0] — 2026-12-18
 
 ### Breaking changes
