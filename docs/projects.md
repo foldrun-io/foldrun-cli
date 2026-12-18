@@ -221,6 +221,11 @@ only). See [Runs](runs#what-a-run-records).
    for that project until the name conflict is resolved. See
    [Turning one on](hooks#turning-one-on).
 
+| Cap | How it applies |
+|---|---|
+| Sandbox compute | The tightest `vcpu`, `memory` and `disk` from the agent, flow, project, organization and plan apply to each sandbox. |
+| Pooled compute | The flow, project and organization limits also cap what their sandboxes can hold together. |
+
 In koder, `/<skill>` explicitly starts a skill for the current turn. Agents
 delegate work through `subagents:`. Foldrun ignores an imported skill's
 `context: fork` field.

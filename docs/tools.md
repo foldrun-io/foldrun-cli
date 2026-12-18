@@ -676,7 +676,7 @@ organization has it (on for every organization unless the operator turned it off
 
 ```yaml
 tools: [video]
-size: large
+compute: {vcpu: 2}
 ```
 
 ```
@@ -695,8 +695,8 @@ or ProRes, with `props=` as the composition's input, `frames=` for a range,
 `scale=` and `concurrency=`. Output goes to `out/` in the project unless
 `out=` names a file. The first call in a project installs its packages and
 Remotion's browser; the tool's definition declares the Debian libraries the
-browser needs and the sites it downloads from. Rendering is CPU-bound:
-give the agent `size: large`.
+browser needs and the sites it downloads from. Rendering is CPU-bound.
+Use `compute.vcpu` to give the agent more cores when rendering needs them.
 
 **Remotion's licence.** Remotion is source-available, not open source: free
 for individuals and companies of up to three people; a company of four or

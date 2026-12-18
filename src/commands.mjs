@@ -13720,13 +13720,12 @@ async function computerBudget(flags, asking) {
   return { R, computer };
 }
 
-/** Ask for a missing computer preference once the project is known. */
+/** Ask how much of this computer all local sessions may use. */
 async function chooseComputerBudget(s, current) {
   if (!current || current.budget) return current;
   const { R, computer } = current;
-  const { limit } = await koderResourceCaps(s, R);
   const figure = (/** @type {string} */ ch) => {
-    const b = withinProjectBudget(R.budgetFor(ch, computer), limit);
+    const b = R.budgetFor(ch, computer);
     return b.cpu === null ? sessionWords("as today: foldrun may use all of it", s.flags) : `${R.formatCpu(b.cpu)}, ${R.formatMi(b.memoryMi)}`;
   };
   const answer = await pickOne({
@@ -13736,7 +13735,7 @@ async function chooseComputerBudget(s, current) {
       { v: "light", name: "Light", note: figure("light") },
       { v: "balanced", name: "Balanced", note: figure("balanced") },
       { v: "most", name: "Most", note: figure("most") },
-      { v: "none", name: limit ? "No computer limit" : "No limit", note: figure("none") },
+      { v: "none", name: "No limit", note: figure("none") },
     ],
     tick: "balanced",
   });
@@ -13756,7 +13755,9 @@ async function koderResourceCaps(s, R) {
   if (size !== null && size !== "small" && size !== "large" && size !== "heavy") {
     throw new Error("this platform did not report the project's resource ceiling");
   }
-  const limit = size === null ? null : (await R.agentAsks({ size })).ask;
+  // Core 77 needs an explicit requested class to return the heavy preset.
+  const limit = size === null ? null
+    : (await R.agentAsks({ size }, [{ size }])).ask ?? (await R.agentAsks({}, [{ size }])).ask;
   const caps = { key, at, size, limit };
   s.resourceCaps = caps;
   return caps;
@@ -13767,6 +13768,29 @@ function withinProjectBudget(budget, limit) {
   if (!limit) return budget;
   const lower = (value, cap) => cap == null ? value : Math.min(value ?? cap, cap);
   return { cpu: lower(budget.cpu, limit.cpu), memoryMi: lower(budget.memoryMi, limit.memoryMi) };
+}
+
+/** Read agent compute with the pinned core's half-core parser. */
+async function koderAgentAsk(front, limit) {
+  const retired = ["size", "resources"].filter((key) => Object.hasOwn(front, key)
+    || key === "resources" && Object.hasOwn(front.guardrail ?? {}, key));
+  if (retired.length) return { ask: null, problems: [`${retired.map((key) => key + ":").join(" and ")} removed from agents — replace with compute: {vcpu, memory, disk}`] };
+  const raw = Object.hasOwn(front, "compute") ? front.compute : front.guardrail?.compute ?? front.governance?.compute;
+  if (raw instanceof Date) return { ask: null, problems: ["compute: is a YAML date, not a map"] };
+  // Disk is a Kubernetes sandbox limit. Only parse the local dimensions.
+  let local = raw;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const { disk: _disk, ...rest } = raw;
+    local = rest;
+  }
+  const { readCompute } = await import("@foldrun/core/resources");
+  const { value, problems } = readCompute(local);
+  const { vcpu, memGiB } = value;
+  const ask = vcpu === undefined && memGiB === undefined ? limit : withinProjectBudget({
+    cpu: vcpu ?? null,
+    memoryMi: memGiB === undefined ? null : memGiB * 1024,
+  }, limit);
+  return { ask, problems };
 }
 
 /** The resources report: this computer, the budget, what the agent asks, what is in force and how it is held. @param {any} s */
@@ -13786,7 +13810,7 @@ async function resourcesReport(s) {
   } catch (err) {
     return [`resource limits could not be read: ${plainText(explain(err)).split("\n")[0]}`];
   }
-  const asked = await R.agentAsks(front, caps.size ? [{ size: caps.size }] : []);
+  const asked = await koderAgentAsk(front, caps.limit);
   // On a Mac, memory is watched (sampled) and CPU held by priority while the session works here (FOL-240); Linux
   // holds neither yet (its cgroup is a later step).
   const allowed = withinProjectBudget(budget, caps.limit);
@@ -13798,14 +13822,14 @@ async function resourcesReport(s) {
     `this computer  ${R.formatCpu(computer.cores)}, ${R.formatMi(computer.memoryMi)}`,
     `allowed        ${fig("cpu", budget.cpu)}, ${fig("memory", budget.memoryMi)} (${r.source})${s.resCeiling ? ` · this session: ${fig("cpu", s.resCeiling.cpu)}, ${fig("memory", s.resCeiling.memoryMi)}` : ""}`,
     ...(caps.limit ? [`project ceiling ${fig("cpu", caps.limit.cpu)}, ${fig("memory", caps.limit.memoryMi)}`] : []),
-    `${s.agent} asks${" ".repeat(Math.max(1, 11 - String(s.agent).length))}${asked.ask ? `${fig("cpu", asked.ask.cpu)}, ${fig("memory", asked.ask.memoryMi)} (its size:/resources:)` : "nothing (no size: or resources:)"}${asked.problems.length ? ` — ${asked.problems.join("; ")}` : ""}`,
+    `${s.agent} asks${" ".repeat(Math.max(1, 11 - String(s.agent).length))}${asked.ask ? `${fig("cpu", asked.ask.cpu)}, ${fig("memory", asked.ask.memoryMi)} (its compute:)` : "nothing (no compute:)"}${asked.problems.length ? ` — ${asked.problems.join("; ")}` : ""}`,
     ...rows.map((/** @type {any} */ x) => `${x.resource === "cpu" ? "cpu in force  " : "memory in force"} ${fig(x.resource, x.inForce)}${x.over ? ` — it asks ${fig(x.resource, x.asked)}, more than allowed here` : ""} · ${x.held}`),
     `other sessions ${others.length ? `${others.length} open on this computer, drawing on the same budget` : "none open"}`,
   ];
   if (rows.some((/** @type {any} */ x) => x.held === "sampled")) out.push("sampled: about once a second foldrun adds up the memory of everything it started for this session, and stops the largest command when the total is over — a burst between two samples is not caught");
   if (rows.some((/** @type {any} */ x) => x.held === "by priority")) out.push("by priority: when foldrun's processes use more CPU than allowed for a few seconds, the busiest command is moved to low priority (macOS's background band) — it is never stopped for CPU, it gives way to the rest of the computer");
   if (rows.some((/** @type {any} */ x) => x.held === "not yet held")) out.push(process.platform === "linux" && !memorySampled() ? "not yet held: recorded and shown; this computer has no /bin/ps for foldrun to sample with (install procps)" : "not yet held: recorded and shown; on Linux CPU is held in a later step");
-  if (unlimited && asked.ask) out.push("no limit is chosen on this computer, so foldrun holds nothing here — the agent's own size:/resources: included");
+  if (unlimited && asked.ask) out.push("no limit is chosen on this computer, so foldrun holds nothing here — the agent's own compute: included");
   out.push("what you run yourself (!cmd) is never limited");
   return out;
 }
@@ -32072,7 +32096,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const resumed = last && (last.url === undefined || last.url === url) && (last.agent === undefined || last.agent === agent) && (last.mode ?? "cloud") === mode && (mode !== "local" || last.engine === engine) ? last : null;
   if (flags.continue === true && !resumed && typeof flags.context !== "string") console.log(`  ${c.dim("no earlier conversation of this folder to continue — starting a fresh one")}`);
   const s = { url, flags, ws, agent, dir, mode, context: typeof flags.context === "string" ? flags.context : resumed?.context ?? newContext(), notes: /** @type {string[]} */ ([]), engine: mode === "local" ? engine : undefined };
-  // The computer's preference is asked once (FOL-240), with the selected project's figures in the menu.
+  // The computer's preference is asked once (FOL-240). Project ceilings apply when the session runs.
   const resources = await chooseComputerBudget(s, computerChoice);
   void registerSessionOwner(s);
   // Crash reports (owner, 4 Dec 2026): this session's crashes belong to the platform and the account it is signed in
@@ -32158,7 +32182,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     watchdog.stop();
     /** @type {any} */ (s).releaseHold?.();
   });
-  // What the agent's own size:/resources: ask, read once a session (FOL-240): an ask over what this computer allows
+  // What the agent's own compute: ask, read once a session (FOL-240): an ask over what this computer allows
   // runs at the lower figure only after a yes. A script is refused. With no project or computer limit, the
   // agent's fields are skipped. Every local turn passes here, including -p and stream-json.
   const resourceGate = async () => {
@@ -32173,20 +32197,26 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       return false;
     }
     const allowed = localAllowance();
-    if (!allowed || allowed.cpu === null && allowed.memoryMi === null) return true;
     const askKey = `${caps.key}\n${caps.size}`;
     if (state.resAskRead === askKey) return true;
     holdNow();
+    if (!allowed || allowed.cpu === null && allowed.memoryMi === null) return true;
     const atTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY) && typeof flags.task !== "string" && !s.headless;
     let front = {};
     try {
       front = await projectFront(s, `agents/${s.agent}/agent.md`);
     } catch (err) {
       // Not known is not "asks nothing": this turn waits, and the next one reads it again (Codex).
-      console.log(`  ${c.amber("■")} ${c.grey(`not run — this agent's size: and resources: could not be read (${plainText(explain(err)).split("\n")[0]}); try again`)}`);
+      console.log(`  ${c.amber("■")} ${c.grey(`not run — this agent's compute: could not be read (${plainText(explain(err)).split("\n")[0]}); try again`)}`);
       return false;
     }
-    const ask = (await r.R.agentAsks(front, caps.size ? [{ size: caps.size }] : [])).ask;
+    const { ask, problems } = await koderAgentAsk(front, caps.limit);
+    if (problems.length) {
+      const why = plainText(problems.join("; "));
+      s.lastTurnWhy = why;
+      console.log(`  ${c.amber("■")} ${c.grey(`not run — ${why}`)}`);
+      return false;
+    }
     const rows = r.R.resolveLocal({ budget: allowed, ask });
     const over = rows.filter((/** @type {any} */ x) => x.over);
     let byYes = false;
@@ -32195,7 +32225,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const line = over.map((/** @type {any} */ x) => `${fig(x, x.asked)} of ${x.resource === "cpu" ? "CPU" : "memory"}, this computer allows ${fig(x, x.allowed)}`).join("; ");
       byYes = atTerminal && bypassYes(s, "run it at what this computer allows?");
       const yes = atTerminal
-        ? byYes ? "yes" : await pickOne({ title: `${s.agent} asks ${line}`, subtitle: "its size: / resources: — run it at what this computer allows?", choices: [{ v: "yes", name: "Yes, at what this computer allows", note: "for this session" }, { v: "no", name: "No — not this turn", note: "/permissions resources raises the limit" }], tick: "yes" })
+        ? byYes ? "yes" : await pickOne({ title: `${s.agent} asks ${line}`, subtitle: "its compute: — run it at what this computer allows?", choices: [{ v: "yes", name: "Yes, at what this computer allows", note: "for this session" }, { v: "no", name: "No — not this turn", note: "/permissions resources raises the limit" }], tick: "yes" })
         : null;
       if (yes !== "yes") {
         console.log(`  ${c.amber("■")} ${c.grey(`not run — ${plainText(s.agent)} asks ${line}${atTerminal ? "" : "; a script is not asked: raise the limit with FOLDRUN_CODE_RESOURCES"}`)}`);
@@ -32203,7 +32233,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       }
     }
     /** @type {any} */ (s).resAsk = ask;
-    // A bypass yes is not kept (Codex): after bypass ends the agent's size is asked about again.
+    // A bypass yes is not kept (Codex): after bypass ends the agent's compute is asked about again.
     if (!byYes) state.resAskRead = askKey;
     return true;
   };
@@ -35562,7 +35592,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         continue;
       }
       if (!r) {
-        say(s.mode === "local" ? "limits on this computer need a newer foldrun — `foldrun update`" : "limits are for work on this computer — in the cloud the agent's size: and resources: are held by its sandbox");
+        say(s.mode === "local" ? "limits on this computer need a newer foldrun — `foldrun update`" : "limits are for work on this computer — in the cloud the agent's compute: is held by its sandbox");
         continue;
       }
       const m = /^(memory|cpu)\s+(\S+)$|^(off|save)$/i.exec(sub);

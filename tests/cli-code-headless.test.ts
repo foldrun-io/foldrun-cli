@@ -339,6 +339,49 @@ test("-p on this computer: a file change only with --yes; without it the agent i
   }
 });
 
+test("an unlimited local turn can start when agent compute cannot be read", { timeout: 60_000 }, async (t) => {
+  const d = repo();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+  t.after(() => {
+    for (const dir of [d, home]) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  let agentReads = 0;
+  let agentContent = "";
+  const s = await serve({
+    [`GET ${WS}`]: () => ({ name: "desk", resourceSizeCeiling: null }),
+    [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${WS}/source`]: (_b, q) => q.get("path") === "agents/coder/agent.md" && ++agentReads === 2
+      && !agentContent
+      ? raw('{"error":"temporarily unavailable"}', "application/json", {}, 403)
+      : { content: q.get("path") === "agents/coder/agent.md" ? agentContent : "" },
+    "GET /v1/me": () => signIn(s.url),
+    "GET /v1/team/agents-md": () => ({ content: "" }),
+    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "POST /v1/messages": () => modelStream([{ type: "text", text: "Turn reached the model." }]),
+  });
+  t.after(() => s.close());
+  const args = ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "Say hello.", "--output-format", "json"];
+  const unlimited = await runIn(home, s.url, [...args, "--no-resources"]);
+  assert.doesNotMatch(unlimited.out + unlimited.err, /not run.*agent's compute: could not be read/);
+  assert.equal(lines(unlimited.out)[0].result, "Turn reached the model.", unlimited.err);
+
+  agentReads = 0;
+  const limited = await runIn(home, s.url, [...args, "--resources", "memory=256Mi"]);
+  assert.match(limited.out + limited.err, /not run.*agent's compute: could not be read/);
+
+  for (const [setting, problem] of [
+    ["compute: {vcpu: 0.25}", /vcpu: 0.25.*0.5 or more in halves/],
+    ["guardrail: {compute: {memory: 64Mi}}", /memory: 64Mi.*256Mi or more/],
+    ["size: large", /size: removed from agents.*replace with compute/],
+    ["guardrail: {resources: {cpu: 1}}", /resources: removed from agents.*replace with compute/],
+  ] as const) {
+    agentContent = `---\n${setting}\n---\nWork.\n`;
+    const refused = await runIn(home, s.url, [...args, "--resources", "memory=256Mi"]);
+    assert.equal(lines(refused.out)[0].status, "failed", refused.err);
+    assert.match(lines(refused.out)[0].error, problem);
+  }
+});
+
 test("-p on this computer: the models are called with the sign-in itself, at the models URL /v1/me names, and nothing is kept beside it (owner, 29 Nov 2026)", { timeout: 60_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));

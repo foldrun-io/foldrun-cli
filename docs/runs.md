@@ -150,15 +150,14 @@ read, so runs recorded earlier have them too.
 
 What each says:
 
-- **A limit is said in figures.** *This step asks for 8 GiB of memory; one
-  step on this organization may hold 4 GiB* — ask for less with `size:` or
-  `resources:`, or a plan that allows more. *The step ran out of memory.
-  Memory limit: 4 GiB; last recorded peak: 3.9 GiB* — a larger `size:` or
-  `resources: { memory: … }`. The same for cores, disk and `timeout:`. An
-  agent bigger than its flow's or project's `compute:` is told that
-  `compute:`'s name; only a limit a plan sets mentions a plan. A machine running
-  short and the cluster evicting the agent's pod is said as that — not as the
-  agent over its own limit.
+- **A limit is said in figures.** A sandbox that requests 8 GiB of memory
+  under a 4 GiB ceiling starts with at most 4 GiB. If it needs more memory
+  while running, the run may report *The step ran out of memory. Memory limit:
+  4 GiB; last recorded peak: 3.9 GiB*. Compare the recorded limit with
+  the agent, flow, project, organization, and plan caps. If the step needs more
+  memory, raise the ceiling that set its limit before retrying. CPU and
+  disk requests are also capped before admission. If the cluster evicts
+  the pod because its machine is short on resources, the run says so.
 - **A refused site is named** — your `network:` list is your own: *The step
   was refused api.example.com: it is not on this agent's network: list*,
   and the fix is the one site to add if the agent should reach it. When the

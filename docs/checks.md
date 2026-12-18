@@ -456,7 +456,6 @@ does not read it. The message says what the field takes.
 
 *warn.* A value that does nothing, or quietly does something else:
 - `effort: extreme` runs at the model's default;
-- `size: giant` becomes `large`;
 - `permissionMode:` other than `plan` is ignored;
 - `trigger: sometimes` never fires;
 - a `schedule:` the scheduler cannot read (`every day`) never fires. This is
@@ -486,6 +485,9 @@ tools, skills, evals and hooks, library copies included), so what the editor
 suggests and what `check` and the flow parser accept cannot drift apart.
 
 ### config/removed-field
+
+An agent's old `size:` or `resources:` is an error. Replace the old
+fields with the `compute:` line reported by the check.
 
 *warn.* Delete the `max_output_tokens:` line wherever it appears in agent
 or flow frontmatter or on a flow line. foldrun ignores this field.

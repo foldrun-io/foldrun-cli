@@ -1395,10 +1395,10 @@ test("CPU and memory on this computer (FOL-240): asked once at the start, shown 
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const s = await serve({
-    [`GET ${WS}`]: () => ({ name: "desk", resourceSizeCeiling: null }),
+    [`GET ${WS}`]: () => ({ name: "desk", resourceSizeCeiling: "heavy" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-r240/messages`]: () => ({ messages: [] }),
-    [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\nsize: heavy\n---\nYou code.\n" } : { content: "" }),
+    [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: "---\nname: coder\ncompute: {vcpu: 4, memory: 8Gi, disk: 20Gi}\n---\nYou code.\n" } : { content: "" }),
     "GET /v1/organization/agents-md": () => ({ content: "" }),
   });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-r240", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200", FOLDRUN_CODE_RESOURCES: "" });
@@ -1407,7 +1407,7 @@ test("CPU and memory on this computer (FOL-240): asked once at the start, shown 
     t.send("\r");
     at = await t.until(/\w ❯ /, at, 30_000);
     t.send("/permissions resources\r");
-    at = await t.until(/allowed .*\(kept for this computer\)[\s\S]*coder asks +4 cores, 8 GiB \(its size:\/resources:\)[\s\S]*memory in force [^\n]*(sampled|not yet held)/, at); // macOS samples it; Linux holds it in a later step (CI runs Linux)
+    at = await t.until(/allowed .*\(kept for this computer\)[\s\S]*project ceiling 4 cores, 8 GiB[\s\S]*coder asks +4 cores, 8 GiB \(its compute:\)[\s\S]*memory in force [^\n]*(sampled|not yet held)/, at); // macOS samples it; Linux holds it in a later step (CI runs Linux)
     t.send("/permissions resources memory 1Gi\r");
     at = await t.until(/this session: memory 1Gi/, at);
     t.send("/permissions resources\r");
