@@ -1,57 +1,47 @@
 # Signing in apps
 
-There are two ways to sign an app in to foldrun, the same in the CLI and in
-Claude Desktop. Both end in an ordinary API key, listed on the **API keys**
-page and revocable there like any other.
+The CLI and Claude Desktop can sign in with browser approval or use an
+API key you've already created. Browser approval also issues an API key,
+listed on the **API keys** page where you can revoke it.
 
-| | API key | Sign-in |
+| App | Browser approval | Existing API key |
 |---|---|---|
-| How | make a key on the API keys page, or with the CLI: `foldrun keys create <label>` for the CLI, `foldrun keys create <label> --gateway` for Claude Desktop (a key that calls the models); paste it in | approve the app in your browser, once |
-| CLI | `foldrun login --token <key>` | `foldrun login` |
-| Claude Desktop | Credential kind **Static API key** | Credential kind **Interactive sign-in** |
-| The key | the one you made; lives as long as you set | made by the sign-in, labelled with the app: `cli · <machine>` or `Claude Desktop` |
-| Ends | when you revoke it | when you revoke it, sign out in the app, or it expires (90 days for the CLI, which renews itself while in use; 30 days for Claude Desktop, which then asks for one click again) |
+| CLI | Run `foldrun login`. Its key is labelled `cli · <machine>` and lasts 90 days. The CLI renews it while in use. | Run `foldrun login --token <key>`. Create a key on the **API keys** page or with `foldrun keys create <label>`. |
+| Claude Desktop | Choose **Interactive sign-in**. Its key is labelled `Claude Desktop` and lasts 30 days. | Choose **Static API key** and paste a key from `foldrun keys create <label> --gateway`. |
 
-A sign-in's key is at your role (an owner's is an admin's) and your
-projects, and it may call foldrun's models on the gateway when you are an
-admin of every project.
+A key issued by sign-in carries your role and Project access. An
+Organization owner's key has the admin role. The approval page shows
+whether the key can also call models through the gateway.
 
 ## The CLI
 
-`foldrun login` opens your browser on the dashboard. You approve, and the
-browser hands the sign-in back to the terminal on your own computer: there is
-no code to type. It is OAuth's authorization code with PKCE, the way Claude
-Code signs in to Claude: the code only ever reaches your own computer, and
-only the process that asked can turn it into a key.
-
-On a computer with no browser of its own (a server over SSH), `foldrun login`
-prints the address to open anywhere. After you approve, the page shows a code;
-paste it into the terminal where it asks.
-
-To use a key you already have instead: `foldrun login --token <key>`.
+The CLI uses the OAuth authorization code flow with PKCE. After you approve,
+the browser normally returns the code to the CLI on the same computer.
+Only the CLI process that started the request has the verifier needed to
+exchange the code for an API key. For browser approval, time limits and
+SSH, see [CLI sign-in](cli#signing-in).
 
 ## Claude Desktop
 
-In Claude Desktop, open **Developer → Configure Third-Party Inference…** and
-choose **Gateway**:
+Open **Developer → Configure Third-Party Inference…**, choose
+**Gateway**, and set **Gateway base URL** to `https://api.foldrun.io`.
+Choose **Interactive sign-in** under **Credential kind**.
 
-- **Gateway base URL**: `https://api.foldrun.io`
-- **Credential kind**: **Interactive sign-in** (or **Static API key**, with a
-  key in the field below)
+Claude Desktop uses the OAuth device grant. It shows a code and opens
+the dashboard with that code already filled in. [Sign in to the dashboard](dashboard-sign-in)
+if asked, check that the code matches, and approve. Claude Desktop
+collects its API key automatically. Signing out in Claude Desktop revokes
+the key. When the key expires, approve a new sign-in.
 
-With interactive sign-in, Claude Desktop asks you to sign in and opens the
-dashboard with its code already filled in. Check that the code matches the one
-Claude Desktop shows, then approve. Signing out in Claude Desktop revokes its
-key.
-
-Approve only a sign-in you started yourself just now. A sign-in started by
-someone else and sent to you as a link would give them a key at your role: if
-someone sent you the link, deny it.
+Approve only a request you started. If an approved request expires before
+the app collects its key, the platform attempts to revoke the key and
+retries if revocation fails.
 
 ## How an app finds it
 
-The API's address answers `/.well-known/oauth-authorization-server`
-(RFC 8414) with every endpoint on that same address: `/v1/signin/authorize`,
-`/v1/signin/token`, `/v1/signin/device` (the device grant Claude Desktop
-uses, RFC 8628) and `/v1/signin/revoke` (RFC 7009). The routes are in the
-[API reference](api).
+The API serves OAuth discovery at `/.well-known/oauth-authorization-server`
+(RFC 8414). The sign-in endpoints are on the API address. The CLI uses
+`/v1/signin/authorize` and `/v1/signin/token`. Claude Desktop starts at
+`/v1/signin/device`, opens the link through `/v1/signin/verify` and polls
+`/v1/signin/token`. Apps can revoke an issued key with `/v1/signin/revoke`.
+See the [API reference](api).
