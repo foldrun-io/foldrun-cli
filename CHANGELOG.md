@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [76.0.3] — 2026-12-18
+
+### fix
+
+- whoami aligns; the unknown-command hint names the command you typed; core 82.1.1 (unknown models warn) (#857) ([2fe01bc](https://github.com/foldrun-io/foldrun-cli/commit/2fe01bc))
+
 ## [76.0.2] — 2026-12-18
 
 ### test
