@@ -3,7 +3,6 @@
 
 import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, sharedNotices, stripQuotes, readJoined, rememberJoined, parseJoinCode } from "./shared-session.mjs";
 import { writeExact, writeControl, writeFrame, writeBand, writePreview, bandRows, writeTitle, restoreTitle, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent, ACCENT_NAMES } from "./terminal.mjs";
-import teamShelfPaths from "./team-shelf-paths.json" with { type: "json" };
 import dns from "node:dns";
 import fs from "node:fs";
 import http from "node:http";
@@ -39055,12 +39054,13 @@ async function historyCmd(positional, flags, layout) {
 
 /** `<kind>/<path>` for `history --library`: the shelf and the file on it. */
 function libraryHistoryTarget(spec, verb) {
-  const usage = `\`foldrun ${verb} <kind>/<path> --library\` — kind is ${LIBRARY_KINDS_CLI.join(" | ")} (e.g. tools/my-tool/tool.md)`;
+  const shelves = teamShelfPaths();
+  const usage = `\`foldrun ${verb} <kind>/<path> --library\` — kind is ${Object.keys(shelves).join(" | ")} (e.g. tools/my-tool/tool.md)`;
   if (typeof spec !== "string" || !spec) throw new Error(usage);
   const slash = spec.indexOf("/");
   const kind = slash < 0 ? spec : spec.slice(0, slash);
   const rest = slash < 0 ? "" : spec.slice(slash + 1);
-  if (!LIBRARY_KINDS_CLI.includes(kind)) throw new Error(usage);
+  if (!Object.hasOwn(shelves, kind)) throw new Error(usage);
   return { kind, path: rest || null };
 }
 
@@ -40090,7 +40090,9 @@ async function scheduleTickCmd(flags) {
 }
 
 const NO_TEAM_SHELVES = "This platform does not serve the organization shelf API. Update the platform or use a matching CLI.";
-const LIBRARY_KINDS_CLI = Object.keys(teamShelfPaths);
+// Library and deploy commands need this map. An idle code session never reads it.
+/** @returns {Record<string, string>} */
+const teamShelfPaths = () => createRequire(import.meta.url)("./team-shelf-paths.json");
 
 /** The SDK's Skills API on the project or team shelf. Lists return one page
  * so the same cursor works in a script and in the SDK.
@@ -40173,24 +40175,26 @@ async function librarySkillsCmd(url, args, flags) {
  * page lists, edits and deletes it. `deploy` still pushes the whole of it.
  */
 function teamShelfPath(kind) {
-  if (!LIBRARY_KINDS_CLI.includes(kind)) throw new Error(`unknown organization shelf: ${kind}`);
-  return teamShelfPaths[kind];
+  const shelves = teamShelfPaths();
+  if (!Object.hasOwn(shelves, kind)) throw new Error(`unknown organization shelf: ${kind}`);
+  return shelves[kind];
 }
 
 async function libraryCmd(positional, flags) {
   const url = platformFor(flags, "library");
   if (positional[0] === "skills") return librarySkillsCmd(url, positional.slice(1), flags);
   const [verb = "ls", spec] = positional;
+  const libraryKinds = Object.keys(teamShelfPaths());
   const split = (s) => {
     const slash = String(s ?? "").indexOf("/");
     const kind = slash > 0 ? s.slice(0, slash) : "";
     const rel = slash > 0 ? s.slice(slash + 1) : "";
-    if (!LIBRARY_KINDS_CLI.includes(kind) || !rel) throw new Error(`\`foldrun library ${verb} <kind>/<path>\` — kind is ${LIBRARY_KINDS_CLI.join(", ")}, e.g. skills/house-style/SKILL.md`);
+    if (!libraryKinds.includes(kind) || !rel) throw new Error(`\`foldrun library ${verb} <kind>/<path>\` — kind is ${libraryKinds.join(", ")}, e.g. skills/house-style/SKILL.md`);
     return { kind, rel };
   };
   if (verb === "ls" || verb === "list") {
-    const kinds = spec ? [spec] : LIBRARY_KINDS_CLI;
-    for (const k of kinds) if (!LIBRARY_KINDS_CLI.includes(k)) throw new Error(`no library kind "${k}" — ${LIBRARY_KINDS_CLI.join(", ")}`);
+    const kinds = spec ? [spec] : libraryKinds;
+    for (const k of kinds) if (!libraryKinds.includes(k)) throw new Error(`no library kind "${k}" — ${libraryKinds.join(", ")}`);
     // Listing everything, a kind an older platform does not have yet (hooks
     // before 11 Oct 2026) is left out rather than failing the whole list;
     // asked for by name, it fails with the platform's own answer.

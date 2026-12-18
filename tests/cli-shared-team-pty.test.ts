@@ -83,7 +83,7 @@ test("koder started on a project it chose by itself that this sign-in may not op
   fs.writeFileSync(path.join(home, "code-sessions.json"), JSON.stringify({ [fs.realpathSync(d)]: { ws: "secret", mode: "local", localOnly: true, engine: "foldrun", context: "code-old", at: new Date().toISOString() }, [path.resolve(d)]: { ws: "secret", mode: "local", localOnly: true, engine: "foldrun", context: "code-old", at: new Date().toISOString() } }), { mode: 0o600 });
   const t = onTerminal(["code", d, "--local", "--no-sandbox"], home);
   try {
-    let at = await t.until(/secret is not one of the projects you were given in this team[\s\S]*Which project\?/);
+    let at = await t.until(/secret is not one of the projects you were given in this organization[\s\S]*Which project\?/);
     await t.send("1");
     at = await t.until(/desk ❯ /, at);
     await t.leave();

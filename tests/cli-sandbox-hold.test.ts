@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { holdGroups } from "../src/code-sandbox.mjs";
 
 type Row = { pid: number; ppid: number; pgid: number; stat: string };
@@ -89,27 +89,55 @@ test("no groups: nothing held, the command runs", () => {
 test("a real job inside is held still from the moment the hold returns: it writes nothing, and goes on (not ended) after", { skip: process.platform === "win32" }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-hold-"));
   const file = path.join(dir, "script.sh");
+  const other = `${file}.2`;
+  const otherPid = path.join(dir, "child.pid");
   fs.writeFileSync(file, "echo approved\n");
-  // A writer that keeps rewriting the script, and a child of it in a group of its own doing the same.
-  const child = spawn("/bin/sh", ["-c", `( exec perl -e 'use POSIX; setsid(); my $n = 0; while (1) { $n++; open(F, ">", "${file}.2"); print F $n; close F; select(undef,undef,undef,0.02) }' ) & i=0; while :; do i=$((i+1)); echo "echo changed $i" > "${file}"; sleep 0.02; done`], { detached: true, stdio: "ignore" });
-  try {
-    // Both writers running before the hold: the setsid child writes ${file}.2 only once it is in its own
-    // group (a fixed 300 ms was too short on a busy CI runner, and only one group was held).
-    for (const until = Date.now() + 10_000; Date.now() < until; await new Promise((r) => setTimeout(r, 25))) {
-      if (fs.existsSync(`${file}.2`) && fs.readFileSync(file, "utf8") !== "echo approved\n") break;
+  // Fork once and write from two stable groups. A shell loop running external sleep
+  // would keep creating transient processes while holdGroups is checking their state.
+  const child = spawn("perl", ["-e", `
+    use POSIX qw(setsid);
+    my $pid = fork();
+    die "fork: $!" unless defined $pid;
+    if (!$pid) {
+      open(my $id, ">", $ARGV[2]) or die "open pid: $!";
+      print $id "$$\\n";
+      close($id) or die "close pid: $!";
+      setsid() == $$ or die "setsid: $!";
     }
+    my $file = $ARGV[$pid ? 0 : 1];
+    my $n = 0;
+    while (1) {
+      open(my $out, ">", $file) or die "open: $!";
+      print $out "echo changed ", ++$n, "\\n";
+      close($out) or die "close: $!";
+      select(undef, undef, undef, 0.02);
+    }
+  `, file, other, otherPid], { detached: true, stdio: "ignore" });
+  const read = (name: string) => fs.existsSync(name) ? fs.readFileSync(name, "utf8") : "";
+  const waitForBoth = async (check: () => boolean, why: string) => {
+    for (const until = Date.now() + 10_000; Date.now() < until; await new Promise((r) => setTimeout(r, 25))) {
+      if (check()) return;
+    }
+    assert.fail(why);
+  };
+  try {
+    // The second writer only writes after it is in its own group.
+    const writesAfter = (name: string, before: string) => {
+      const content = read(name);
+      return content !== before && /^echo changed \d+\n$/.test(content);
+    };
+    await waitForBoth(() => writesAfter(file, "") && writesAfter(other, ""), "both writers started");
     const held = holdGroups(new Set([child.pid!]), new Set());
     assert.equal(held.ok, true, held.why);
-    assert.ok(held.count >= 2, "the setsid child is held too");
+    assert.equal(held.count, 2, "the setsid child is held too");
     // No wait: the command outside would start now.
     const atHold = fs.readFileSync(file, "utf8");
-    const atHold2 = fs.readFileSync(`${file}.2`, "utf8");
+    const atHold2 = fs.readFileSync(other, "utf8");
     await new Promise((r) => setTimeout(r, 400));
     assert.equal(fs.readFileSync(file, "utf8"), atHold, "nothing changes the script while the command outside runs");
-    assert.equal(fs.readFileSync(`${file}.2`, "utf8"), atHold2, "nor does the child in its own group");
+    assert.equal(fs.readFileSync(other, "utf8"), atHold2, "nor does the child in its own group");
     held.resume();
-    await new Promise((r) => setTimeout(r, 400));
-    assert.notEqual(fs.readFileSync(file, "utf8"), atHold, "the job inside goes on once the command outside is done");
+    await waitForBoth(() => writesAfter(file, atHold) && writesAfter(other, atHold2), "both writers go on once the command outside is done");
     assert.equal(child.exitCode, null, "held, never ended");
   } finally {
     try {
@@ -117,8 +145,15 @@ test("a real job inside is held still from the moment the hold returns: it write
     } catch {
       /* gone */
     }
-    // The child in its own group may be held: SIGKILL ends a stopped process, SIGTERM would wait (Codex).
-    spawnSync("/usr/bin/pkill", ["-KILL", "-f", `${file}.2`]);
+    // The child records its PID before leaving the group. SIGKILL also ends a stopped writer.
+    const pid = /^(\d+)\n$/.exec(read(otherPid));
+    if (pid && Number(pid[1]) > 1) {
+      try {
+        process.kill(Number(pid[1]), "SIGKILL");
+      } catch {
+        /* gone */
+      }
+    }
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
