@@ -12,6 +12,115 @@ edited by a person.
 
 <!-- releases -->
 
+## [75.0.0] — 2026-12-18
+
+### Breaking changes
+
+- one compute field on agents replaces size: and resources: (settings plan row 12) (#850) (564153f)
+- Organization and Project everywhere customers look (owner, 18 Dec 2026) (#849) (aa82362)
+- feat(S8): drop the plan pot: plan credit no longer pays the platform (#840) (cd29f57)
+- /v1/library routes are removed with no alias. Callers must use the replacement shelf routes. (c6acc73)
+- `foldrun account` is gone (it was never deprecated)
+- `foldrun account clear compute` is gone (it was never deprecated)
+- `foldrun account export` is gone (it was never deprecated)
+- `foldrun account limits` is gone (it was never deprecated)
+- `foldrun account connections` is gone (it was never deprecated)
+- `foldrun account model` is gone (it was never deprecated)
+- `foldrun workspace` is gone (it was never deprecated)
+- `foldrun workspace clear compute` is gone (it was never deprecated)
+- `foldrun workspace repo` is gone (it was never deprecated)
+- `foldrun workspace vocabulary` is gone (it was never deprecated)
+- `foldrun workspace connections` is gone (it was never deprecated)
+- `foldrun secrets workspaces` is gone (it was never deprecated)
+- `foldrun workspaces` is gone (it was never deprecated)
+- `foldrun workspaces show` is gone (it was never deprecated)
+- `foldrun workspaces new` is gone (it was never deprecated)
+- `foldrun workspaces demo` is gone (it was never deprecated)
+- `foldrun workspaces use` is gone (it was never deprecated)
+- `foldrun team` is gone (it was never deprecated)
+- `foldrun team invite` is gone (it was never deprecated)
+- `foldrun team role` is gone (it was never deprecated)
+- `foldrun team access` is gone (it was never deprecated)
+- `foldrun team remove` is gone (it was never deprecated)
+- `foldrun team invites` is gone (it was never deprecated)
+- `foldrun team invites revoke` is gone (it was never deprecated)
+- `foldrun team invites resend` is gone (it was never deprecated)
+- `foldrun team invites link` is gone (it was never deprecated)
+- `foldrun team invites mine` is gone (it was never deprecated)
+- `foldrun team git` is gone (it was never deprecated)
+- `foldrun accounts` is gone (it was never deprecated)
+- `foldrun accounts prune` is gone (it was never deprecated)
+- the `--team` flag is gone (it was never deprecated)
+- the `--workspaces` flag is gone (it was never deprecated)
+- the `--account` flag is gone (it was never deprecated)
+- the `--if-workspaces` flag is gone (it was never deprecated)
+- the `--tenant` flag is gone (it was never deprecated)
+
+### New in the public API
+
+- `foldrun organization`
+- `foldrun organization clear compute`
+- `foldrun organization beta on`
+- `foldrun organization export`
+- `foldrun organization limits`
+- `foldrun organization connections`
+- `foldrun organization model`
+- `foldrun project`
+- `foldrun project clear compute`
+- `foldrun project repo`
+- `foldrun project vocabulary`
+- `foldrun project connections`
+- `foldrun secrets projects`
+- `foldrun projects`
+- `foldrun projects show`
+- `foldrun projects new`
+- `foldrun projects demo`
+- `foldrun projects use`
+- `foldrun organization members`
+- `foldrun organization invite`
+- `foldrun organization role`
+- `foldrun organization access`
+- `foldrun organization remove`
+- `foldrun organization invites`
+- `foldrun organization invites revoke`
+- `foldrun organization invites resend`
+- `foldrun organization invites link`
+- `foldrun organization invites mine`
+- `foldrun organization git`
+- `foldrun profiles`
+- `foldrun profiles prune`
+- the `--organization` flag
+- the `--projects` flag
+- the `--if-projects` flag
+- the `--budget` flag
+- the `--caps` flag
+
+- ci(release): a manual dist-tag job, under the trusted publisher npm already knows (#848) ([87175c9](https://github.com/foldrun-io/foldrun-cli/commit/87175c9))
+- ci(release): NPM_DIST_TAG holds npm's latest and GitHub's latest release together (#845) ([384b041](https://github.com/foldrun-io/foldrun-cli/commit/384b041))
+- fix(update): never update past the CLI the platform runs (#844) ([6cab1d7](https://github.com/foldrun-io/foldrun-cli/commit/6cab1d7))
+- feat(S9): welcome credit, 500 credits once per verified email (#843) ([928511f](https://github.com/foldrun-io/foldrun-cli/commit/928511f))
+- feat(S8)!: drop the plan pot: plan credit no longer pays the platform (#840) ([cd29f57](https://github.com/foldrun-io/foldrun-cli/commit/cd29f57))
+
+### api
+
+- team shelves at /v1/<kind> (R1c) (#837) ([c6acc73](https://github.com/foldrun-io/foldrun-cli/commit/c6acc73))
+
+### docs
+
+- sync — signing in pages (docs #268) (#847) ([f502b87](https://github.com/foldrun-io/foldrun-cli/commit/f502b87))
+- sync the bundled api and api-usage pages with foldrun-docs (#841) ([ed1d49e](https://github.com/foldrun-io/foldrun-cli/commit/ed1d49e))
+- API history dates match the API's own versions (#839) ([cdf89c5](https://github.com/foldrun-io/foldrun-cli/commit/cdf89c5))
+
+### feat
+
+- one compute field on agents replaces size: and resources: (settings plan row 12) (#850) ([564153f](https://github.com/foldrun-io/foldrun-cli/commit/564153f))
+- model and effort defaults in organization and project AGENTS.md; additions and kept skill rules written down (settings plan rows 10, 11, 18) (#846) ([2cc2e6f](https://github.com/foldrun-io/foldrun-cli/commit/2cc2e6f))
+- caps only tighten; core 77.0.0 (settings plan row 9) (#842) ([896fa2b](https://github.com/foldrun-io/foldrun-cli/commit/896fa2b))
+
+### rename
+
+- Organization and Project everywhere customers look (owner, 18 Dec 2026) (#849) ([aa82362](https://github.com/foldrun-io/foldrun-cli/commit/aa82362))
+
 ## [74.1.0] — 2026-12-17
 
 ### feat
