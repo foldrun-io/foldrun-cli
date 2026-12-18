@@ -238,7 +238,7 @@ if (ownWordsCommand(command, rest)) brandStreams(WORDS);
 // not for `update --help`, which the help below answers without running it
 // (the customer bench, 20 Nov 2026: `--help` installed the update).
 if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
-  const { checkAndUpdate, announcement, isGlobalInstall, autoUpdateSetting, setAutoUpdate, notOnBun, failedFix, sourceName } = await import("../src/self-update.mjs");
+  const { checkAndUpdate, announcement, isGlobalInstall, autoUpdateSetting, setAutoUpdate, notOnBun, failedFix, sourceName, bundleHeldBack } = await import("../src/self-update.mjs");
   const current = ownVersion();
   // `--auto on|off`: whether foldrun keeps itself current (owner, 26 Nov 2026, FOL-335). Only the setting.
   const autoAt = rest.findIndex((a) => a === "--auto" || a.startsWith("--auto="));
@@ -274,6 +274,7 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
   const r = checkAndUpdate({ current, install: !check, major: true });
   const say = {
     busy: "an update is already running — try again in a minute",
+    blocked: bundleHeldBack(r.latest, r.platform),
     unreachable: `${sourceName()} could not be asked for the latest foldrun: ${r.error ?? ""}`,
     current: r.staged ? notOnBun(/** @type {any} */ (r)) : r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; ${sourceName()}'s latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
     available: `foldrun ${r.latest} is out (this is ${current})${r.major ? " — a major version" : ""}: foldrun update takes it`,

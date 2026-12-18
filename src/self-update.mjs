@@ -55,6 +55,9 @@ import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { foldrunDirs } from "./dirs.mjs";
+import { apiOfAlias, defaultPlatform } from "./credentials.mjs";
+import { apiOf, originOf, routeFor } from "./routes.mjs";
+import { envSiteUrl, platformOf, readSavedSite } from "./site.mjs";
 
 export const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 const LOCK_STALE_MS = 30 * 60 * 1000;
@@ -127,7 +130,7 @@ export const sourceName = (env = process.env) => {
 
 /** A small script node runs to fetch one URL: no redirect followed (the site answers itself), a size
  *  limit counted as the bytes arrive (Codex), bytes to a file (printing their sha256) or text to stdout. */
-const FETCH_ONE = `const [url, out, max] = process.argv.slice(1);
+const FETCH_ONE = `const [url, out, max, mode] = process.argv.slice(1);
 const res = await fetch(url, { redirect: "error", headers: { accept: out ? "application/octet-stream" : "application/json" } });
 if (res.status !== 200) { console.error("HTTP " + res.status + " from " + new URL(url).host); process.exit(1); }
 const fs = await import("node:fs"), hash = (await import("node:crypto")).createHash("sha256");
@@ -140,16 +143,39 @@ for await (const chunk of res.body ?? []) {
   if (fd !== null) { fs.writeSync(fd, chunk); hash.update(chunk); } else parts.push(chunk);
 }
 if (fd !== null) { fs.closeSync(fd); console.log(hash.digest("hex")); }
-else process.stdout.write(Buffer.concat(parts).toString("utf8"));`;
+else {
+  const body = Buffer.concat(parts).toString("utf8");
+  process.stdout.write(mode === "version" ? JSON.stringify({ body, cli: res.headers.get("x-foldrun-cli") }) : body);
+}`;
 
 /** GET `url` in a child (this module is synchronous), bounded; to `out` when given. */
-function fetchOne(/** @type {string} */ url, /** @type {string} */ out, /** @type {number} */ max, /** @type {number} */ timeoutMs) {
+function fetchOne(/** @type {string} */ url, /** @type {string} */ out, /** @type {number} */ max, /** @type {number} */ timeoutMs, mode = "") {
   /** @type {NodeJS.ProcessEnv} */
   const clean = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^FOLDRUN_/i.test(k)) clean[k] = v;
-  const r = spawnSync(process.execPath, ["--input-type=module", "-e", FETCH_ONE, url, out, String(max)], { encoding: "utf8", cwd: os.homedir(), timeout: timeoutMs, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: clean });
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", FETCH_ONE, url, out, String(max), mode], { encoding: "utf8", cwd: os.homedir(), timeout: timeoutMs, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: clean });
   if (r.status !== 0 || r.error) return { ok: false, out: "", err: (String(r.stderr || r.error?.message || `exit ${r.status}`).trim().split("\n").pop() ?? "").slice(0, 300) };
   return { ok: true, out: String(r.stdout ?? "").trim(), err: "" };
+}
+
+/** The default platform's CLI release, from a credential-free probe. */
+function platformCliVersion(env = process.env) {
+  try {
+    const address = apiOfAlias(env.FOLDRUN_URL, {}, env) || env.FOLDRUN_URL || (env.FOLDRUN_TOKEN && envSiteUrl(env)) || defaultPlatform(env) ||
+      envSiteUrl(env) || platformOf(readSavedSite(env)?.brand ?? "foldrun");
+    const url = new URL(address);
+    const origin = originOf(url.origin);
+    if (!origin || url.username || url.password) return null;
+    const route = routeFor(foldrunDirs(env).state, apiOf(origin));
+    const got = fetchOne(`${route}/v1/version`, "", 64 * 1024, 3_000, "version");
+    if (!got.ok) return null;
+    const { body, cli } = JSON.parse(got.out);
+    let version;
+    try { version = JSON.parse(body)?.packages?.cli; } catch {}
+    return [version, cli].find((v) => typeof v === "string" && VERSION.test(v)) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** The source's koder.json, checked: { version, file, sha256 }, or { error }. */
@@ -314,6 +340,9 @@ export const notOnBun = (r) =>
     : r.needsNode
     ? `foldrun ${r.running} runs here; ${r.staged} is staged but ${NEEDS_NODE} ${r.needsNode} (this computer runs ${process.version}) — switch to a Node that meets it`
     : `foldrun ${r.running} runs here; ${r.staged} is staged but does not run on Bun (npm's latest: ${r.latest}) — ${bunInstall(String(r.running))}`;
+
+/** @param {string | undefined} offered @param {string | undefined} platform */
+export const bundleHeldBack = (offered, platform) => `the site's bundle (${offered}) is held back by the platform's CLI version (${platform})`;
 
 /** stage()'s reason when a release does not say it runs on Bun: the messages then name one that does (bunInstall). */
 export const NOT_ON_BUN = "does not run on Bun";
@@ -528,6 +557,41 @@ function writeJson(/** @type {string} */ file, /** @type {Record<string, any>} *
   } catch {}
 }
 const writeState = (/** @type {Record<string, any>} */ s, env = process.env, pkgRoot = PKG_ROOT) => writeJson(stateFile(env, pkgRoot), s);
+
+/**
+ * a > b as semver (major.minor.patch; a pre-release sorts before its
+ * release). Anything unparseable is never "newer" — a notice that fires on
+ * garbage is worse than no notice.
+ * @param {string} a @param {string} b
+ */
+export function semverNewer(a, b) {
+  const parse = (v) => {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?/.exec(String(v ?? "").trim());
+    return m ? { n: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ?? null } : null;
+  };
+  const x = parse(a);
+  const y = parse(b);
+  if (!x || !y) return false;
+  for (let i = 0; i < 3; i++) if (x.n[i] !== y.n[i]) return x.n[i] > y.n[i];
+  if (x.pre && !y.pre) return false;
+  if (!x.pre && y.pre) return true;
+  if (!x.pre) return false;
+  // SemVer 2.0.0 §11: dot-separated identifiers compared one by one — numbers
+  // as numbers (rc.10 > rc.9), a number before a word, and a shorter list
+  // before a longer one it begins.
+  const xs = x.pre.slice(1).split(".");
+  const ys = y.pre.slice(1).split(".");
+  for (let i = 0; i < Math.max(xs.length, ys.length); i++) {
+    if (xs[i] == null || ys[i] == null) return ys[i] == null;
+    const xn = /^\d+$/.test(xs[i]);
+    const yn = /^\d+$/.test(ys[i]);
+    if (xn && yn) {
+      if (Number(xs[i]) !== Number(ys[i])) return Number(xs[i]) > Number(ys[i]);
+    } else if (xn !== yn) return yn;
+    else if (xs[i] !== ys[i]) return xs[i] > ys[i];
+  }
+  return false;
+}
 
 const parse = (/** @type {unknown} */ v) => {
   const m = /^(\d+)\.(\d+)\.(\d+)(-.+)?$/.exec(String(v ?? "").trim());
@@ -992,8 +1056,15 @@ function checkAndUpdateLocked({ current, install, major, background, env, pkgRoo
       if (install) save({ ...prev, checkedAt: now });
       return { did: "unreachable", error: view.err };
     }
-    const latest = (view.out.split("\n").pop() ?? "").trim();
-    if (!VERSION.test(latest)) return { did: "unreachable", error: "no version in the answer" };
+    const offered = (view.out.split("\n").pop() ?? "").trim();
+    if (!VERSION.test(offered)) return { did: "unreachable", error: "no version in the answer" };
+    const platform = platformCliVersion(env);
+    const latest = platform && semverNewer(offered, platform) ? platform : offered;
+    // A site install can only take the release in its current manifest.
+    if (m && latest !== offered) {
+      if (install) save({ ...prev, checkedAt: now, latest: offered });
+      return { did: "blocked", latest: offered, platform };
+    }
     // Measured against what runs here: the newer of the caller and the
     // active version, read under the lock — an npm answer that moved back,
     // or a caller on an older copy, never rolls the active one back (Codex).
