@@ -28,7 +28,7 @@ import * as feedback from "./code-feedback.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD, boxLayout, boxWidth, planField, BOX_MIN_COLS } from "./code-statusline.mjs";
-import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix, sourceName, ownerRoot } from "./self-update.mjs";
+import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix, sourceName, ownerRoot, semverNewer, bundleHeldBack } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
 import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hookOutput, installClaudeHook, hookSessionId } from "./code-peers.mjs";
 import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords, sessionStats, applyCallCosts } from "./code-cost.mjs";
@@ -70,7 +70,7 @@ import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, A
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
 import { wordsBrand, envSite, envSiteUrl, liveChecked, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, liveKnown, BRANDS } from "./site.mjs";
 import { brandWords, KODER_ENV, keepLiteral, keepData, GIVEN_KODER, rebrandStreams, keepStreamLiteral, streamWords } from "./brand-words.mjs";
-import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, currentProfile, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
+import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, chosenProfile, apiOfAlias, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt, welcomeCreditLines } from "./money.mjs";
 
 // NO_COLOR (no-color.org) turns the escapes off — for a log file, a CI
@@ -2905,46 +2905,6 @@ const env = (name) => process.env[name] || undefined;
 export const runsAsKoder = () => /** @type {any} */ (globalThis)[Symbol.for("foldrun.entry")] === "koder";
 
 /**
- * The profile a command acts as. In order: --profile by name; else, when a
- * URL is named (--url, FOLDRUN_URL), the current profile if it is on that
- * URL, else the one profile there, else a refusal that lists them; else the
- * current profile.
- *
- * It was "the newest login on that URL", which meant `foldrun whoami --url
- * https://dash.foldrun.dev` acted as a different account from the bare
- * `foldrun whoami` on a machine with two customers on one platform — the
- * same command, two accounts, and nothing on screen to say so.
- */
-function chosenProfile(flags) {
-  if (typeof flags.profile === "string") {
-    const p = profileByName(flags.profile);
-    if (!p) {
-      const names = listProfiles().map((x) => x.name);
-      throw new Error(`no profile called "${flags.profile}"${names.length ? ` — try ${names.join(", ")}` : " — sign in with `foldrun login`"}`);
-    }
-    return p;
-  }
-  const current = currentProfile();
-  const url = typeof flags.url === "string" ? flags.url : env("FOLDRUN_URL");
-  if (!url) return current;
-  let key;
-  try {
-    key = normaliseUrl(url);
-  } catch {
-    return null;
-  }
-  // A profile kept at the API answers for its dashboard's address too
-  // (`app`, 21 Nov 2026): --url https://dash.foldrun.dev still finds it.
-  const at = (p) => normaliseUrl(p.url) === key || (typeof p.app === "string" && normaliseUrl(p.app) === key);
-  if (current && at(current)) return current;
-  const here = listProfiles().filter(at);
-  if (here.length <= 1) return here[0] ?? null;
-  throw new Error(
-    `${here.length} accounts are signed in to ${key} (${here.map((p) => p.name).join(", ")}) and none of them is the current one — say which: --profile <name> for this command, or \`foldrun use <name>\``,
-  );
-}
-
-/**
  * Which account this command is acting as, said once, dim, on stderr —
  * stderr so `foldrun source cat … > file` stays a file. The same shape as
  * a row of `foldrun accounts`, so the two read as one thing.
@@ -3086,22 +3046,6 @@ function siteForOutsideKey(/** @type {any} */ flags) {
  *  the profile `koder use` chose: which account a command acts as stays the person's choice (Codex). */
 function siteUrlWhenNothingElse(/** @type {any} */ flags) {
   return typeof flags.profile === "string" ? undefined : envSiteUrl();
-}
-
-/** A named address that is the acting profile's dashboard (`app`): that
- *  profile's API, where its calls go (21 Nov 2026). Else undefined — the
- *  name stands. Never for a key given with --token or FOLDRUN_TOKEN: a key
- *  from outside goes where it was told, whatever this machine has saved,
- *  and only the profile whose key is sent decides (Codex review). */
-function apiOfAlias(named, flags) {
-  if (typeof named !== "string" || flags.token || env("FOLDRUN_TOKEN")) return undefined;
-  try {
-    const key = normaliseUrl(named);
-    const p = chosenProfile(flags);
-    return p && typeof p.app === "string" && normaliseUrl(p.app) === key && normaliseUrl(p.url) !== key ? p.url : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -3697,40 +3641,7 @@ async function versionsNamed(res) {
 
 // ---------------------------------------------------------------- versions
 
-/**
- * a > b as semver (major.minor.patch; a pre-release sorts before its
- * release). Anything unparseable is never "newer" — a notice that fires on
- * garbage is worse than no notice.
- * @param {string} a @param {string} b
- */
-export function semverNewer(a, b) {
-  const parse = (v) => {
-    const m = /^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?/.exec(String(v ?? "").trim());
-    return m ? { n: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ?? null } : null;
-  };
-  const x = parse(a);
-  const y = parse(b);
-  if (!x || !y) return false;
-  for (let i = 0; i < 3; i++) if (x.n[i] !== y.n[i]) return x.n[i] > y.n[i];
-  if (x.pre && !y.pre) return false;
-  if (!x.pre && y.pre) return true;
-  if (!x.pre) return false;
-  // SemVer 2.0.0 §11: dot-separated identifiers compared one by one — numbers
-  // as numbers (rc.10 > rc.9), a number before a word, and a shorter list
-  // before a longer one it begins.
-  const xs = x.pre.slice(1).split(".");
-  const ys = y.pre.slice(1).split(".");
-  for (let i = 0; i < Math.max(xs.length, ys.length); i++) {
-    if (xs[i] == null || ys[i] == null) return ys[i] == null;
-    const xn = /^\d+$/.test(xs[i]);
-    const yn = /^\d+$/.test(ys[i]);
-    if (xn && yn) {
-      if (Number(xs[i]) !== Number(ys[i])) return Number(xs[i]) > Number(ys[i]);
-    } else if (xn !== yn) return yn;
-    else if (xs[i] !== ys[i]) return xs[i] > ys[i];
-  }
-  return false;
-}
+export { semverNewer };
 
 /**
  * Is `latest` an update worth telling someone running `current` about? Newer,
@@ -33951,6 +33862,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (verb === "check" || !(r.did === "updated" || (r.did === "current" && ready?.ready))) {
           const said = {
             busy: "an update is already running — try again in a minute",
+            blocked: bundleHeldBack(r.latest, r.platform),
             unreachable: `${sayData(sourceName())} could not be asked for the latest foldrun: ${sayData(String(r.error ?? ""))}`,
             current: ready?.ready ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : r.staged ? notOnBun(r) : `foldrun ${r.running ?? CLI_VERSION} is the latest`,
             available: `foldrun ${r.latest} is out (this is ${CLI_VERSION})${r.major ? " — a major version" : ""}: /update now takes it`,

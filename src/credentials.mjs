@@ -35,7 +35,7 @@ export const credentialsDir = () => foldrunDirs().state;
 export const configDir = () => foldrunDirs().config;
 /** What can be fetched again — the gallery, the version check: the same folder, or the XDG cache folder. */
 export const cacheDir = () => foldrunDirs().cache;
-const file = () => path.join(credentialsDir(), "credentials.json");
+const file = (env = process.env) => path.join(foldrunDirs(env).state, "credentials.json");
 
 /** A platform URL as the map keys it: scheme and host, no trailing slash. */
 export const normaliseUrl = (url) => {
@@ -43,9 +43,9 @@ export const normaliseUrl = (url) => {
   return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}`;
 };
 
-function readRaw() {
+function readRaw(env = process.env) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(file(), "utf8"));
+    const parsed = JSON.parse(fs.readFileSync(file(env), "utf8"));
     return {
       current: parsed.current ?? null,
       default: parsed.default ?? null,
@@ -62,8 +62,8 @@ function readRaw() {
  * name they carry. Reading migrates; nothing is written until a command
  * that changes something writes.
  */
-export function readCredentials() {
-  const raw = readRaw();
+export function readCredentials(env = process.env) {
+  const raw = readRaw(env);
   const profiles = { ...raw.profiles };
   for (const [url, entry] of Object.entries(raw.platforms)) {
     if (Object.values(profiles).some((p) => normaliseUrl(p.url) === url && p.token === entry.token)) continue;
@@ -364,15 +364,15 @@ export function credentialFor(url) {
 }
 
 /** One profile by name. */
-export function profileByName(name) {
+export function profileByName(name, env = process.env) {
   if (!name) return null;
-  const { profiles } = readCredentials();
+  const { profiles } = readCredentials(env);
   return profiles[name] ? { ...profiles[name], name } : null;
 }
 
 /** The profile a bare command talks as. */
-export function currentProfile() {
-  const { current, profiles } = readCredentials();
+export function currentProfile(env = process.env) {
+  const { current, profiles } = readCredentials(env);
   return current && profiles[current] ? { ...profiles[current], name: current } : null;
 }
 
@@ -421,14 +421,70 @@ export function setProfileBrand(name, brand, expect = {}) {
 }
 
 /** All of them, newest sign-in last. */
-export function listProfiles() {
-  const { current, profiles } = readCredentials();
+export function listProfiles(env = process.env) {
+  const { current, profiles } = readCredentials(env);
   return Object.entries(profiles)
     .map(([name, p]) => ({ ...p, name, current: name === current }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The platform a bare command talks to: the current profile's. */
-export function defaultPlatform() {
-  return currentProfile()?.url ?? null;
+export function defaultPlatform(env = process.env) {
+  return currentProfile(env)?.url ?? null;
+}
+
+/**
+ * The profile a command acts as. In order: --profile by name; else, when a
+ * URL is named (--url, FOLDRUN_URL), the current profile if it is on that
+ * URL, else the one profile there, else a refusal that lists them; else the
+ * current profile.
+ *
+ * It was "the newest login on that URL", which meant `foldrun whoami --url
+ * https://dash.foldrun.dev` acted as a different account from the bare
+ * `foldrun whoami` on a machine with two customers on one platform — the
+ * same command, two accounts, and nothing on screen to say so.
+ */
+export function chosenProfile(flags, env = process.env) {
+  if (typeof flags.profile === "string") {
+    const p = profileByName(flags.profile, env);
+    if (!p) {
+      const names = listProfiles(env).map((x) => x.name);
+      throw new Error(`no profile called "${flags.profile}"${names.length ? ` — try ${names.join(", ")}` : " — sign in with `foldrun login`"}`);
+    }
+    return p;
+  }
+  const current = currentProfile(env);
+  const url = typeof flags.url === "string" ? flags.url : env.FOLDRUN_URL;
+  if (!url) return current;
+  let key;
+  try {
+    key = normaliseUrl(url);
+  } catch {
+    return null;
+  }
+  // A profile kept at the API answers for its dashboard's address too
+  // (`app`, 21 Nov 2026): --url https://dash.foldrun.dev still finds it.
+  const at = (p) => normaliseUrl(p.url) === key || (typeof p.app === "string" && normaliseUrl(p.app) === key);
+  if (current && at(current)) return current;
+  const here = listProfiles(env).filter(at);
+  if (here.length <= 1) return here[0] ?? null;
+  throw new Error(
+    `${here.length} accounts are signed in to ${key} (${here.map((p) => p.name).join(", ")}) and none of them is the current one — say which: --profile <name> for this command, or \`foldrun use <name>\``,
+  );
+}
+
+/** A named address that is the acting profile's dashboard (`app`): that
+ *  profile's API, where its calls go (21 Nov 2026). Else undefined — the
+ *  name stands. Never for a key given with --token or FOLDRUN_TOKEN: a key
+ *  from outside goes where it was told, whatever this machine has saved,
+ *  and only the profile whose key is sent decides (Codex review). */
+export function apiOfAlias(named, flags, env = process.env) {
+  if (typeof named !== "string" || flags.token || env.FOLDRUN_TOKEN) return undefined;
+  try {
+    const key = normaliseUrl(named);
+    const p = chosenProfile(flags, env);
+    return p && typeof p.app === "string" && normaliseUrl(p.app) === key && normaliseUrl(p.url) !== key ? p.url : undefined;
+  } catch {
+    return undefined;
+  }
 }

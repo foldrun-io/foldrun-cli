@@ -1,7 +1,7 @@
 // The CLI keeps itself current: which releases it takes, when it looks,
 // that it installs beside the running copy and hands over at the next start,
 // what it says after, and the way back.
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -89,12 +89,122 @@ if (a[0] === "install") {
   const home = path.join(dir, "home");
   return {
     home,
-    env: { FOLDRUN_HOME: home, FOLDRUN_NPM: npm } as NodeJS.ProcessEnv,
+    env: { FOLDRUN_HOME: home, FOLDRUN_NPM: npm, FOLDRUN_URL: "unavailable" } as NodeJS.ProcessEnv,
     calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((l) => ({ args: l.split("\t")[0], cwd: l.split("\t")[1] })) : []),
   };
 }
 
 const unix = { skip: process.platform === "win32" ? "a script stands in for npm" : false };
+
+function versionPreload(t: TestContext) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-version-probe-"));
+  const preload = path.join(dir, "version.mjs");
+  const original = process.env.NODE_OPTIONS;
+  t.after(() => {
+    if (original === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = original;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  process.env.NODE_OPTIONS = `--import=${pathToFileURL(preload).href}`;
+  return preload;
+}
+
+test("updates cap npm latest at the default platform's CLI when it reports one", unix, (t) => {
+  const preload = versionPreload(t);
+  const platform = "https://platform.example";
+  for (const [body, header, status, expected, did] of [
+    [{ packages: { cli: "27.2.0" } }, "", 200, "27.2.0", "updated"],
+    [{}, "27.2.0", 200, "27.2.0", "updated"],
+    [{}, "", 503, "27.3.0", "updated"],
+    [{}, "", 200, "27.3.0", "updated"],
+    [{ packages: { cli: "27.3.0" } }, "", 200, "27.3.0", "updated"],
+    [{ packages: { cli: "27.4.0" } }, "", 200, "27.3.0", "updated"],
+    [{ packages: { cli: "27.0.0" } }, "", 200, "27.0.0", "current"],
+  ] as const) {
+    fs.writeFileSync(preload, `globalThis.fetch = async (url, init) => {
+      if (url !== "${platform}/v1/version" || new Headers(init.headers).has("authorization")) throw new Error("unexpected probe");
+      return new Response(${JSON.stringify(JSON.stringify(body))}, { status: ${status}, headers: { "x-foldrun-cli": "${header}" } });
+    };`);
+    for (const background of [false, true]) {
+      const n = fakeNpm("27.3.0");
+      const env = { ...n.env, FOLDRUN_URL: "", FOLDRUN_TOKEN: "test" };
+      fs.mkdirSync(n.home);
+      fs.writeFileSync(path.join(n.home, "credentials.json"), JSON.stringify({
+        current: "default", profiles: { default: { url: platform, token: "saved" } },
+      }));
+      const current = "27.1.0";
+      const result = background ? backgroundCheck(current, env, npmCopy) : checkAndUpdate({ current, major: true, env, pkgRoot: npmCopy });
+      assert.equal(result.did, did);
+      assert.equal(result.latest, expected);
+      const bin = activeBin(current, env, npmCopy);
+      if (did === "updated") {
+        assert.ok(n.calls().some(({ args }) => args.startsWith("install") && args.endsWith(` foldrun@${expected}`)));
+        assert.equal(bin, path.join(versionsDir(env, npmCopy), expected, "node_modules", "foldrun", "bin", "foldrun.mjs"));
+      } else {
+        assert.equal(bin, null);
+        assert.equal(n.calls().length, 1);
+      }
+    }
+  }
+});
+
+test("the cap probe requires HTTPS off loopback and resolves the saved dashboard to its API", unix, (t) => {
+  const preload = versionPreload(t);
+  const log = path.join(path.dirname(preload), "requests");
+  fs.writeFileSync(preload, `import fs from "node:fs";
+    globalThis.fetch = async (url) => {
+      fs.appendFileSync(${JSON.stringify(log)}, url + "\\n");
+      return Response.json({ packages: { cli: "27.2.0" } });
+    };`);
+  const dashboard = "https://dashboard.example";
+  for (const [explicit, saved, expected] of [
+    ["http://platform.example", "https://platform.example", null],
+    ["", "http://platform.example", null],
+    ["http://127.0.0.1:4321", "https://platform.example", "http://127.0.0.1:4321"],
+    [dashboard + "/", "https://platform.example", "https://platform.example"],
+    [dashboard, "http://platform.example", null],
+  ] as const) {
+    const n = fakeNpm("27.3.0");
+    fs.mkdirSync(n.home);
+    fs.writeFileSync(path.join(n.home, "credentials.json"), JSON.stringify({
+      current: "default", profiles: { default: { url: saved, app: dashboard, token: "saved" } },
+    }));
+    fs.writeFileSync(log, "");
+    const env = { ...n.env, FOLDRUN_URL: explicit };
+    assert.deepEqual(checkAndUpdate({ current: "27.1.0", env, pkgRoot: npmCopy, install: false }),
+      { did: "available", latest: expected ? "27.2.0" : "27.3.0", major: false });
+    assert.equal(fs.readFileSync(log, "utf8"), expected ? `${expected}/v1/version\n` : "");
+  }
+});
+
+test("update --check reports a site bundle held back by the platform's CLI version", unix, (t) => {
+  const preload = versionPreload(t);
+  const root = path.dirname(preload);
+  const source = "https://cloudagent.ir/koder";
+  const platform = "https://platform.example";
+  fs.writeFileSync(preload, `globalThis.fetch = async (url) => {
+    if (url === "${source}/koder.json") return Response.json({ version: "27.3.0", file: "koder-27.3.0.tgz", sha256: "${"a".repeat(64)}" });
+    if (url === "${platform}/v1/version") return Response.json({ packages: { cli: "27.2.0" } });
+    throw new Error("unexpected fetch " + url);
+  };`);
+  const n = fakeNpm("27.3.0");
+  const installed = path.join(root, "lib", "node_modules", "foldrun");
+  fs.mkdirSync(installed, { recursive: true });
+  for (const dir of ["bin", "src"]) fs.cpSync(path.join(import.meta.dirname, "..", dir), path.join(installed, dir), { recursive: true });
+  fs.writeFileSync(path.join(installed, "package.json"), JSON.stringify({ name: "foldrun", version: "27.1.0" }));
+  fs.writeFileSync(path.join(installed, "koder-bundle.json"), "{}");
+  fs.mkdirSync(n.home);
+  fs.writeFileSync(path.join(n.home, "install.json"), JSON.stringify({ source, prefix: root }));
+  const env = { ...process.env, ...n.env, FOLDRUN_URL: platform, CI: "1" };
+  for (const args of [["update", "--check"], ["update"]]) {
+    const r = spawnSync(process.execPath, [path.join(installed, "bin", "foldrun.mjs"), ...args], { env, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /the site's bundle \(27\.3\.0\) is held back by the platform's CLI version \(27\.2\.0\)/);
+    assert.doesNotMatch(r.stdout, /latest/);
+  }
+  assert.deepEqual(n.calls(), []);
+  assert.equal(activeBin("27.1.0", env, installed), null);
+});
 
 test("checkAndUpdate: a newer minor is installed BESIDE this copy (no install scripts, from the home folder), checked, made active, said once", unix, () => {
   const n = fakeNpm("27.2.0");
