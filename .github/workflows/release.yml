@@ -37,6 +37,20 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  # Move a dist-tag by hand (owner, 18 Dec 2026: point `latest` at the CLI
+  # production runs while main's API is not deployed there). Here, not in its
+  # own file, because npm trusts this workflow file by name. Needs "dist-tag
+  # management" on for this trusted publisher on npmjs.com (opt-in since
+  # 30 Sep 2026); npm answers 403 until it is.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to tag, e.g. 61.1.1"
+        required: true
+      tag:
+        description: "Dist-tag to move, e.g. latest"
+        required: true
+        default: latest
 
 permissions:
   contents: write
@@ -44,11 +58,44 @@ permissions:
   actions: write
 
 concurrency:
-  group: release
+  # A manual tag move queues on its own, so it never replaces a pending publish.
+  group: ${{ github.event_name == 'workflow_dispatch' && 'release-dist-tag' || 'release' }}
   cancel-in-progress: false
 
 jobs:
+  dist-tag:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@latest
+      - name: move the tag
+        env:
+          V: ${{ inputs.version }}
+          T: ${{ inputs.tag }}
+        run: |
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "bad version: $V"; exit 1; }
+          echo "$T" | grep -Eq '^[A-Za-z][0-9A-Za-z.-]*$' || { echo "bad tag: $T"; exit 1; }
+          npm view "foldrun@$V" version
+          npm dist-tag add -- "foldrun@$V" "$T"
+          npm dist-tag ls foldrun
+      - name: GitHub's latest release follows npm's latest (the site's installers read it)
+        if: inputs.tag == 'latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ inputs.version }}
+        run: |
+          assets=$(gh release view "v$V" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(" ")')
+          for f in koder.json "koder-$V.tgz"; do
+            case " $assets " in *" $f "*) ;; *) echo "v$V has no $f: the site could not install it"; exit 1 ;; esac
+          done
+          gh release edit "v$V" -R "$GITHUB_REPOSITORY" --latest
+
   publish:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
