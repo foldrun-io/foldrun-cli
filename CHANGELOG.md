@@ -12,6 +12,17 @@ edited by a person.
 
 <!-- releases -->
 
+## [76.1.0] — 2026-12-18
+
+### New in the public API
+
+- `foldrun project move`
+- the `--to-organization` flag
+
+### feat
+
+- foldrun project move --preview (core 82.2.0) (#859) ([98e4e8e](https://github.com/foldrun-io/foldrun-cli/commit/98e4e8e))
+
 ## [76.0.3] — 2026-12-18
 
 ### fix
