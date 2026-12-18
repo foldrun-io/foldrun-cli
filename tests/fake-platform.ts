@@ -109,8 +109,14 @@ export function cli(args: string[], opts: { cwd?: string; env?: Record<string, s
     child.stderr.setEncoding("utf8").on("data", (d) => { out += d; stderr += d; });
     child.stdin.end(opts.input ?? "");
     // A runtime that cannot be started (not on the PATH a test gave it) is an answer, never a wait for ever.
-    child.on("error", (err) => resolve({ out: `${out}${String(err)}`, stdout, stderr, code: 127 }));
-    child.on("close", (code) => resolve({ out, stdout, stderr, code: code ?? 1 }));
+    // stdout and stderr apart, for a test that parses one; not enumerable, so a
+    // test comparing the whole answer still sees { out, code }.
+    const answer = (o: string, code: number) => Object.defineProperties({ out: o, code }, {
+      stdout: { value: stdout, enumerable: false },
+      stderr: { value: stderr, enumerable: false },
+    }) as { out: string; stdout: string; stderr: string; code: number };
+    child.on("error", (err) => resolve(answer(`${out}${String(err)}`, 127)));
+    child.on("close", (code) => resolve(answer(out, code ?? 1)));
   });
 }
 

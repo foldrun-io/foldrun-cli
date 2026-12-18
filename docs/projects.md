@@ -145,7 +145,7 @@ The routes are `GET /v1/projects/<ws>/export` and
 
 ### Move a project
 
-In **Project Settings → Move project**, choose a destination organization
+In **Project Settings → General**, the **Move project** card: choose a destination organization
 and select **Preview move**. Both organizations require an admin or owner
 with access to every project. The preview leaves the project and both
 organizations unchanged. Sending and accepting offers comes later.
