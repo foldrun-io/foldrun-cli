@@ -96,19 +96,21 @@ export function serve(
 
 /** The real binary, awaited — never spawnSync, since the fake platform
  *  answers from this very process and a blocked loop never replies. */
-export function cli(args: string[], opts: { cwd?: string; env?: Record<string, string>; input?: string } = {}): Promise<{ out: string; code: number }> {
+export function cli(args: string[], opts: { cwd?: string; env?: Record<string, string>; input?: string } = {}): Promise<{ out: string; stdout: string; stderr: string; code: number }> {
   return new Promise((resolve) => {
     const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], {
       cwd: opts.cwd ?? ROOT,
       env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...(opts.env ?? {}) },
     });
     let out = "";
-    child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
-    child.stderr.setEncoding("utf8").on("data", (d) => (out += d));
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => { out += d; stdout += d; });
+    child.stderr.setEncoding("utf8").on("data", (d) => { out += d; stderr += d; });
     child.stdin.end(opts.input ?? "");
     // A runtime that cannot be started (not on the PATH a test gave it) is an answer, never a wait for ever.
-    child.on("error", (err) => resolve({ out: `${out}${String(err)}`, code: 127 }));
-    child.on("close", (code) => resolve({ out, code: code ?? 1 }));
+    child.on("error", (err) => resolve({ out: `${out}${String(err)}`, stdout, stderr, code: 127 }));
+    child.on("close", (code) => resolve({ out, stdout, stderr, code: code ?? 1 }));
   });
 }
 

@@ -3960,7 +3960,8 @@ async function renewedToken(url, flags) {
     // One read of the profile, after every await: identity and token come from the same record.
     const rec = profileByName(pin.profile);
     if (!rec || normaliseUrl(rec.url) !== pin.pinned?.url || String(rec.account ?? "") !== pin.pinned?.account || String(rec.email ?? "") !== pin.pinned?.email) {
-      throw Object.assign(new Error(`${accountChanged(pin) ?? `the profile ${pin.profile} changed`} — stopped following the shared session (it was opened as ${pin.label})`), { fatal: true, moved: true });
+      const reason = accountChanged(pin) ?? `the profile ${pin.profile} changed`;
+      throw Object.assign(new Error(`${reason} — ${pin.onChange}`), { fatal: true, moved: true });
     }
     if (!rec.token) throw new Error(NOT_SIGNED_IN);
     announce(url, flags);
@@ -3977,9 +3978,9 @@ const PINNED = Symbol("pinned identity");
  * these flags goes as that profile and checks its identity first (renewedToken).
  * @param {Record<string, any>} flags
  */
-function pinnedFlags(flags, pin = sessionAccount(flags)) {
+function pinnedFlags(flags, pin = sessionAccount(flags), onChange = `stopped following the shared session (it was opened as ${pin.label})`) {
   if (!pin?.profile) return flags;
-  return { ...flags, profile: pin.profile, [PINNED]: pin };
+  return { ...flags, profile: pin.profile, [PINNED]: { ...pin, onChange } };
 }
 
 /** Two platform addresses that are the same platform (scheme, host and path as profiles key them). */
@@ -38431,6 +38432,77 @@ async function workspaceDefaults(url, flags, ws) {
   }
 }
 
+/** Preview the organization move with the same target lookup as Project Settings. */
+async function projectMoveCmd(positional, flags) {
+  if (flags.preview !== true) throw new Error("Sending project move offers is not available yet. Use --preview.");
+  const project = flags.project;
+  const target = flags["to-organization"];
+  if (positional.length || flags.to !== undefined || typeof project !== "string" || !project.trim()
+      || typeof target !== "string" || !target.trim()) {
+    throw new Error("Usage: foldrun project move --project <name> --to-organization <id> --preview [--json]");
+  }
+  await checkPlatformSite(flags);
+  const moveFlags = pinnedFlags(flags, undefined, "stopped the project move preview");
+  const url = platformFor(moveFlags, "project move");
+  const destinations = await remoteCall(url, moveFlags, `/v1/projects/${enc(project)}/move/targets?q=${enc(target)}`);
+  const organizations = destinations?.organizations;
+  if (!Array.isArray(organizations) || !organizations.every((organization) =>
+    typeof organization?.id === "string" && typeof organization.name === "string")) {
+    throw new Error("Unexpected platform response for project move destinations.");
+  }
+  if (!organizations.some((organization) => organization.id === target)) {
+    throw new Error("This destination is unavailable for a project move preview.");
+  }
+  const report = await remoteCall(url, moveFlags, `/v1/projects/${enc(project)}/move`, {
+    method: "POST", body: JSON.stringify({ to: { organizationId: target }, preview: true }),
+  });
+  if (!validProjectMovePreview(report)) throw new Error("Unexpected platform response for project move preview.");
+  if (flags.json === true) {
+    console.log(JSON.stringify(report, null, 2));
+    return 0;
+  }
+  console.log(`Move preview for ${plainText(project)} → ${plainText(target)}`);
+  for (const [disposition, label] of [["moves", "Moves"], ["stays", "Stays"], ["revoked", "Revoked or reset"], ["reconnect", "Reconnect or recreate"]]) {
+    const items = report.impact.filter((item) => item.disposition === disposition);
+    if (!items.length) continue;
+    console.log(`  ${label}`);
+    for (const item of items) {
+      const kind = plainText(item.kind).replaceAll("_", " ");
+      const names = item.names?.map((name) => plainText(name)).join(", ");
+      console.log(`    ${kind}${item.count === null ? "" : ` · ${item.count}`}${item.bytes === undefined ? "" : ` · ${item.bytes} bytes`}${names ? ` · ${names}` : ""}`);
+    }
+  }
+  console.log("  Blockers");
+  if (!report.blockers.length) console.log("    None found");
+  for (const { code, count } of report.blockers) console.log(`    ${plainText(code).replaceAll("_", " ")} · ${count}`);
+  const { projects, storage } = report.capacity;
+  console.log(`  Destination capacity
+    Project slots: ${projects.used} used${projects.limit === null ? " · unlimited" : ` of ${projects.limit}`}`);
+  if (!projects.fits) console.log("    The destination has no free project slot.");
+  if (!projects.nameAvailable) console.log("    This project name is already in use at the destination.");
+  console.log(storage.projectedBytes === null ? "    Storage estimate unavailable" :
+    `    Storage after move: ${storage.projectedBytes} bytes${storage.includedBytes === null ? "" : ` · ${storage.includedBytes} bytes included`}`);
+  if (storage.withinAllowance === false) console.log("    Storage above the included allowance is billed.");
+  console.log("  Sending the offer comes later.");
+  return 0;
+}
+
+function validProjectMovePreview(report) {
+  const integer = (value) => Number.isSafeInteger(value) && value >= 0;
+  const nullableInteger = (value) => value === null || integer(value);
+  const { projects, storage } = report?.capacity ?? {};
+  return Array.isArray(report?.impact) && report.impact.every((item) =>
+    typeof item?.kind === "string" && ["moves", "stays", "revoked", "reconnect"].includes(item.disposition)
+    && nullableInteger(item.count) && (item.bytes === undefined || integer(item.bytes))
+    && (item.names === undefined || (Array.isArray(item.names) && item.names.every((name) => typeof name === "string"))))
+    && Array.isArray(report.blockers) && report.blockers.every((blocker) =>
+      typeof blocker?.code === "string" && integer(blocker.count))
+    && integer(projects?.used) && nullableInteger(projects.limit)
+    && typeof projects.fits === "boolean" && typeof projects.nameAvailable === "boolean"
+    && [storage?.usedBytes, storage?.incomingBytes, storage?.projectedBytes, storage?.includedBytes].every(nullableInteger)
+    && (storage.withinAllowance === null || typeof storage.withinAllowance === "boolean");
+}
+
 /**
  * `foldrun project [set|clear] … --to <workspace>` — one workspace's own
  * settings: its name, description, and the defaults it overrides the
@@ -38472,7 +38544,7 @@ async function workspaceCmd(positional, flags, layout) {
       del: () => remoteCall(url, flags, `/v1/projects/${enc(ws)}/pause`, { method: "DELETE" }),
     });
   }
-  if (verb !== "set" && verb !== "clear") throw new Error(`unknown project verb "${verb}" — set <key> <value>, clear <key>, pause, resume (bare: show them)`);
+  if (verb !== "set" && verb !== "clear") throw new Error(`unknown project verb "${verb}" — set <key> <value>, clear <key>, pause, resume, move (bare: show them)`);
   if (!KEYS.includes(key) || (verb === "clear" && key === "name")) {
     throw new Error(`which setting? \`foldrun project ${verb} <${(verb === "clear" ? KEYS.filter((k) => k !== "name") : KEYS).join("|")}> … --to <project>\``);
   }
@@ -42964,6 +43036,7 @@ export async function run(command, positional, flags, workspace, layout) {
       if (positional[0] === "members") return usageMembersCmd(flags);
       return usageCmd(flags);
     case "project":
+      if (positional[0] === "move") return projectMoveCmd(positional.slice(1), flags);
       if (positional[0] === "vocabulary") return vocabularyCmd(flags, layout, workspace);
       await checkPlatformSite(flags);
       if (positional[0] === "connections") return connectionsCmd(platformFor(flags, "project connections"), flags, platformWorkspace(flags, layout, "project connections"));
