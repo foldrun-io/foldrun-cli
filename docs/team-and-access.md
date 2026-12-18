@@ -301,51 +301,9 @@ ins, key use and role changes are written to the account's audit log.
 
 ## Signing in with GitHub or GitLab
 
-Where the platform's operator has registered them, the sign-in and sign-up
-pages offer **Continue with GitHub** and **Continue with GitLab**, and the
-CLI offers `foldrun login --with github` (or `gitlab`). foldrun and
-CloudAgent each use their own registration, chosen by the address you are
-on; a provider that is not registered is simply not shown.
-
-- foldrun reads only your **primary, verified** email address and the
-  provider's id for you, then hands the provider's token back at once: it
-  is never kept. An address the provider has not verified is refused.
-- **A new address** signs up: your team is made (its brand is the site you
-  are on), the address counts as confirmed, and the provider account is
-  linked to your login. This is the browser's only; the CLI signs in.
-- **An address that already has a login here** is never signed in on the
-  provider's word alone. The first time, you are asked to sign in once with
-  the code mailed to that address, in the same browser; that links the
-  provider account, and from then on the provider signs you in (even after
-  you change the address at the provider).
-- Two-factor authentication still applies: with an authenticator on, you are asked
-  for its code after the provider, in the browser or in the terminal.
-- A sign-in this way shows as `github` or `gitlab` under Profile →
-  Sessions, and `identity.linked` in the audit log records each link.
-- `foldrun login --with gitlab` asks the platform, which asks GitLab with
-  the application's secret: the secret never reaches your machine. Only a
-  login already linked signs in from the terminal.
-  Every terminal signed in this way is mailed to your address: a device
-  code approved for someone else gives them a key, so a mail you did not
-  expect means revoke that key.
-- A password reset ends every GitHub and GitLab link (`identity.unlinked`);
-  link again by signing in with the provider and the emailed code.
-- **Profile → Security → Signed in with GitHub or GitLab** lists your links
-  (`foldrun me sign-ins` in the terminal) and removes one. Removing is done
-  signed in, in the browser: a key, even your own `foldrun login`, never
-  changes how you sign in. Any link may go where the platform can mail you a
-  sign-in code, since that code is always a way back in; an install that
-  cannot mail one keeps your last link. Removing a link also signs out your
-  other sessions that signed in through that provider (the browser you use
-  stays signed in). Each removal is `identity.unlinked` in the audit log. Your team's connected repositories are a
-  separate grant and are not touched.
-
-The operator's side — the settings `auth.github_client_id`,
-`auth.gitlab_client_id` (and their `_cloudagent` twins, `auth.gitlab_url`
-for a self-managed GitLab) and the secrets beside them — is in
-[Environment](environment). The callback to register is
-`https://<dashboard>/auth/github/callback` (or `/auth/gitlab/callback`),
-with the device flow switched on.
+See [Signing in to the dashboard](dashboard-sign-in#signing-in-with-github-or-gitlab)
+for first-time sign-in, linking and removing a sign-in in your Profile.
+For installation settings, see [Environment](environment).
 
 ## Appearance
 

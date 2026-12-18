@@ -168,8 +168,8 @@ claude.ai or Claude Code there, nor any MCP configuration on disk.
 | `foldrun source put <path> --check` | the dashboard editor's checked save (`PUT …/source { check: true }`): a file a deploy would refuse is refused — HTTP 422, the issues printed with their rule ids, exit 1, nothing written; a save that passes prints its warnings. Without `--check` a save is written as before (the editor's **Save anyway**). `--empty` writes an empty file on purpose, as the file tree's **+ Add file** does; an empty input without it is refused, since that is nearly always a pipe that broke |
 | `foldrun source share <path>` | the dashboard's **Move to shared** (`POST /v1/projects/<ws>/source/share`): a skill, tool, knowledge or memory file into the account library and out of the project, moved by the platform in one call. A skill or folder tool (`skills/x/SKILL.md`, `tools/x/tool.md`, or the folder) moves whole, subfolders in place. It lists what would move first (the platform's dry run), asks (`--yes` with no terminal), then moves. Binary attachments such as images and PDFs move with the skill unchanged. If a file exceeds the library’s size limit or has an unsupported type, nothing moves. A library file of the same path is refused unless `--overwrite`; `--dry-run` stops after the list; `--json` prints the answer. A hook is refused — `hook add --library` makes a shared one. `--to <workspace>`; the library is every project's, so it needs an account-wide admin's sign-in (`instructions:write`) |
 | `foldrun open [page]` | the dashboard for this project, in the browser (`runs`, `agents`, `graph`, `repo`…) |
-| `foldrun login` | sign this machine in from the browser — no key to copy and no code to type: approve in the browser within ten minutes and the terminal finishes by itself (OAuth with PKCE, the way Claude Code signs in; [signing in](sign-in)). With no browser here (over SSH, or `--no-browser`) it prints an address to open anywhere, and you paste back the code the page shows. A platform older than this sign-in shows a code to type on its page instead. `foldrun login --token <key>` stores a key you already have. On a platform with an API address of its own (`/v1/version` `urls.api`, e.g. `api.foldrun.io`) the machine's calls go there once the new key answers there as the same account; the dashboard's address is kept for the pages the CLI opens and the routes that stay on the dashboard (`foldrun me name` / `timezone`, `connect`). `foldrun whoami` shows both. Start at either address |
-| `foldrun login --with github\|gitlab` | sign this machine in with GitHub or GitLab instead of the browser page: it prints a code to enter at the provider (and opens its page unless `--no-browser`), then stores the same key `foldrun login` makes. The platform starts and polls the sign-in (`POST /v1/auth/providers/<provider>/device`, `…/device/token`), so GitLab's application secret never reaches this machine. Only a login already linked to that GitHub or GitLab account signs in this way: a new one signs up in the browser (Continue with GitHub), and an address that already has a login links once in the browser with its emailed code. A login with two-factor sign-in is asked for its authenticator code in the terminal. `GET /v1/auth/providers` lists what the platform offers |
+| `foldrun login` | approve this machine's sign-in in the browser within 10 minutes. See [Signing in](#signing-in) for SSH, legacy code entry and `--token`. |
+| `foldrun login --with github\|gitlab` | with an existing [linked sign-in](dashboard-sign-in#signing-in-with-github-or-gitlab), enter the code printed by the CLI at GitHub or GitLab. The CLI opens the provider page unless you pass `--no-browser`. If you use two-factor authentication, enter your authenticator code in the terminal. The CLI stores its sign-in key and the platform emails you a notice. If you receive an unexpected sign-in email, revoke that terminal’s key on the **API keys** page. `GET /v1/auth/providers` lists the providers available. |
 | `foldrun login <site> --url <address>` | a browser window to sign in to a site by hand; the session is stored for an agent |
 | `foldrun logout` | forget this machine's key, and revoke it if `login` made it |
 | `foldrun whoami` | who you are on the platform: account, role, which projects |
@@ -535,16 +535,28 @@ full per-file API and is pushed and pulled normally.
 foldrun login
 ```
 
-The terminal shows a short code and opens the dashboard on a page that asks
-whether this is your terminal. Say yes, and the terminal is signed in: every
-command after that reaches the platform without `--url` or `--token`.
+The CLI opens the dashboard and prints a link you can open on this
+computer if the browser doesn't open. [Sign in](dashboard-sign-in) if prompted.
+The approval page shows the machine name, when it asked, the approval
+deadline, and the email, Organization and role the CLI will use. Check the
+details and select **Yes, that's me** within 10 minutes of starting
+`foldrun login`. The browser sends you back to the terminal to see whether
+sign-in succeeded. On success, the terminal prints your email, Organization
+and role. There is no code to type. If time runs out, run
+`foldrun login` again.
 
-What happened underneath is ordinary. Approving minted an API key at your
-role — labelled `cli · <machine>` on the API keys page, where it can be
-revoked like any other — and the CLI stored it in `~/.foldrun/credentials.json`
-(mode 0600; `FOLDRUN_HOME` moves the directory, and with XDG folders set on a
-machine that has no `~/.foldrun` it is in the XDG state folder: `foldrun home`). An owner's terminal is an
-admin's: a key is never an owner.
+Over SSH or with `--no-browser`, open the printed link in a browser you
+can reach. Approve, then copy the whole line from the page and paste it
+back into the terminal within the 10-minute window. On older installations,
+or when the CLI can't use that handback, the terminal prints a short code
+for you to enter on the approval page.
+
+Approving issues an API key at your role (admin for an Organization owner).
+The **API keys** page lists it as `cli · <machine>`, where you can revoke
+it. The CLI stores it in `~/.foldrun/credentials.json` (mode `0600`). If you
+use `FOLDRUN_HOME` or XDG directories, `foldrun home` shows where the CLI
+stores it. See [Signing in apps](sign-in#the-cli) for how the browser hands
+sign-in back using OAuth with PKCE.
 
 That key lasts 90 days, and renews itself: when a command finds fewer than
 14 days left, the CLI rotates the key from itself (same label, role and
@@ -559,8 +571,9 @@ command within ten minutes tries again.
 `foldrun login --url https://foldrun.example.com` signs in to your own
 installation; the last one signed in to is the default afterwards, and
 `--url` on any command picks another. `foldrun login --token <key>` stores a
-key made in the dashboard instead of opening a browser — for a machine with
-none — after checking that it works.
+key made in the dashboard after checking that it works. If the platform
+has a separate API address, the CLI uses it once it verifies the key there.
+It keeps the dashboard address for browser pages and dashboard-only routes.
 
 `foldrun whoami` says who the platform thinks you are and where the
 credential came from. `foldrun logout` forgets the key and, when `login`
@@ -569,7 +582,7 @@ made it, revokes it.
 **In CI, set `FOLDRUN_TOKEN`** rather than logging in: the environment beats
 the file, so a job with a key in its variables never reads one from disk.
 `foldrun keys create ci --workspaces leads` makes a key that opens that one
-project and nothing else on the account.
+Project.
 
 ## Signing in to a site, for an agent
 
