@@ -137,10 +137,15 @@ jobs:
         if: steps.what.outputs.go == 'true' && steps.what.outputs.published == 'false'
         env:
           V: ${{ steps.what.outputs.version }}
+          # A repository variable (owner, 18 Dec 2026): `next` while production
+          # runs an older platform than main, so `latest` (what installs and the
+          # self-update take) never runs ahead of the API prod serves. Unset =
+          # `latest`. Unset it and move `latest` after a prod deploy.
+          DIST_TAG: ${{ vars.NPM_DIST_TAG }}
         run: |
           # A pre-release (1.3.0-rc.1) goes to the `next` dist-tag, so
           # `npm install` keeps resolving to the last stable release.
-          tag=latest
+          tag=${DIST_TAG:-latest}
           case "$V" in *-*) tag=next ;; esac
           if npm publish --provenance --access public --tag "$tag" 2> publish.err; then
             cat publish.err >&2
@@ -216,7 +221,8 @@ jobs:
           fail_on_unmatched_files: true
           body_path: RELEASE_NOTES.md
           prerelease: ${{ contains(steps.what.outputs.version, '-') }}
-          make_latest: ${{ !contains(steps.what.outputs.version, '-') }}
+          # Held with npm's tag: the site's installers read releases/latest (NPM_DIST_TAG above).
+          make_latest: ${{ !contains(steps.what.outputs.version, '-') && (vars.NPM_DIST_TAG == '' || vars.NPM_DIST_TAG == 'latest') }}
 
       # A tag with no GitHub release: make the release from the changelog.
       - name: repair a missing GitHub release
@@ -224,11 +230,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           T: ${{ steps.what.outputs.repair }}
+          HOLD: ${{ vars.NPM_DIST_TAG }}
         run: |
           v="${T#v}"
           awk -v v="$v" '$0 ~ "^## \\[" v "\\]" { on = 1; next } on && /^## \[/ { exit } on { print }' CHANGELOG.md > RELEASE_NOTES.md
           [ -s RELEASE_NOTES.md ] || echo "See CHANGELOG.md." > RELEASE_NOTES.md
           pre=""; case "$v" in *-*) pre="--prerelease" ;; esac
+          # Held like npm's tag (NPM_DIST_TAG): never the release the site's installers take.
+          case "${HOLD:-latest}" in latest) ;; *) pre="$pre --latest=false" ;; esac
           # koder's package too, from the tagged commit: the site reads the latest release's (Codex) — only
           # for a package the site's installers can record (recordInstall).
           files=""
