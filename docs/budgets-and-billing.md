@@ -14,7 +14,7 @@ and no ceiling can spend in an hour what a month was meant to.
 | **the organization, over time** | `budget: 500` in the organization's `AGENTS.md`, or Settings | the same, for everything |
 | **runs at once** | `concurrency: 3` in the organization's `AGENTS.md`, or Settings → Policies → Governance | the fourth run waits its turn in the queue — never refused, only later. Empty means the install's share (`FOLDRUN_ACCOUNT_CONCURRENCY`), or no cap. Your own number can lower that, never raise it. On foldrun's hosted platform, with [plan limits](#plan-limits) switched on, the plan's runs at once is the ceiling; before that a ceiling on runs driven together guards against a loop gone wrong |
 | **the queue lane** | the plan's lane (`high` \| `normal` \| `low`; with [plan limits](#plan-limits) on, the plan's fast lane is `high` and every other plan's `normal`); `priority: low` in the organization's `AGENTS.md` lowers it, and `high` there counts only with a plan that gives it | when slots are short, organizations take turns, weighted by lane — high 3, normal 2, low 1: every organization's first run goes before anyone's second, a fast lane takes three turns to a slow lane's one and never all of them, an organization with runs going waits behind one with none, and a run that has waited ten minutes moves up a turn. A flow's own `priority:` orders runs within that. The cap above still holds |
-| **compute at once** | the plan's cores, GiB and disk (below); `compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }` in the organization's `AGENTS.md`, or Settings → Policies → Governance, lowers it — and a project's and a flow's `compute:` narrow it further ([four levels](#compute-at-four-levels)) | what all the organization's running sandboxes may hold together — each sandbox's cores, memory and disk, its `size:` class's or its own `resources:` ([agents](agents#resources--your-own-numbers)). An agent whose sandbox would pass it waits to start, like a full node — `room: waiting to start — 6 of this account's 8 GiB is held by its running steps…` — and starts in turn when one of the organization's sandboxes ends ([waiting for room](#waiting-for-room)). A sandbox that **alone** is bigger than the pool, or than the plan's most for one sandbox, fails at once with that message: nothing finishing would make room. Without a plan, the install's `FOLDRUN_ACCOUNT_VCPU` / `FOLDRUN_ACCOUNT_MEMORY_GIB` / `FOLDRUN_ACCOUNT_DISK_GIB`, or no cap. Your own number can lower it, never raise it. `foldrun usage compute` shows the pool and what is held now. Enforced on the hosted platform and any k8s install; a self-hosted Docker install caps each sandbox at its class but not the pool |
+| **compute at once** | the plan's cores, memory and disk. The organization, project and flow can lower these values through `compute:` ([four levels](#compute-at-four-levels)). | what all the running sandboxes may hold together. Each sandbox is also sized to fit every applicable cap. If other sandboxes hold the remaining capacity, the next agent [waits for room](#waiting-for-room). `foldrun usage compute` shows each pool and what it holds. The hosted platform and Kubernetes enforce the shared pools. A Docker install applies CPU and memory limits to each sandbox. |
 | **room to start** | the install's `FOLDRUN_RUN_MEMORY_GIB`, `FOLDRUN_RUN_DISK_GIB` and `FOLDRUN_ACCOUNT_PODS` | an agent whose sandbox would not fit, or whose organization already has its most sandboxes running, waits to start — `room: waiting to start — …` on its trail — instead of failing. The wait is not billed and has no time limit; the run page's start-up chip shows it as `room` ([waiting for room](#waiting-for-room)) |
 
 **Unset means no limit.** No file, no key, `budget: unlimited` — all the
@@ -65,18 +65,17 @@ level only narrows the one above it; a sandbox must fit all of them.
 | **organization** | the plan (or the install's `FOLDRUN_ACCOUNT_*`); `compute:` in the organization's `AGENTS.md`, Settings → Policies → Governance or `foldrun organization set compute` lowers it | everything the organization's running sandboxes hold together |
 | **project** | `compute:` in the project's `AGENTS.md`, its Settings → Policies → Governance, or `foldrun project set compute … --to <ws>` | what that project's running sandboxes hold together |
 | **run** | `compute:` in the flow, the flow's card, or `foldrun flow compute <flow> …` | what one run of the flow holds at once across the agents working side by side — each run has its own |
-| **sandbox** | the agent's `size:` or `resources: { cpu, memory, disk }`; the plan's (or install's `FOLDRUN_STEP_MAX_*`) most for one sandbox — on foldrun's hosted platform an organization without a plan, or whose plan sets none, gets the entry plan's | one agent's sandbox |
+| **sandbox** | the agent's `compute: {vcpu, memory, disk}`; the plan's (or install's `FOLDRUN_STEP_MAX_*`) most for one sandbox — on foldrun's hosted platform an organization without a plan, or whose plan sets none, gets the entry plan's | one agent's sandbox |
 
 ```yaml
 # AGENTS.md (the organization's or a project's), or a flow's frontmatter
 compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }
 ```
 
-Any of the three may be left out. A sandbox that would pass a cap waits, in
-turn, and its trail says which level holds it — `room: waiting to start —
-3 of this run's 4 vCPU is held by its running steps…`. A sandbox that **alone**
-is bigger than a level's whole cap fails at once, naming it. A project's
-figure above the organization's grants nothing: the organization's still applies.
+Any dimension may be omitted. Each sandbox gets the tightest applicable
+value for each dimension. When other sandboxes use the remaining pool
+capacity, the agent waits for room. The run trail names the pool,
+for example `room: waiting to start — 3 of this run's 4 vCPU is held by its running steps…`.
 `foldrun usage compute` and `GET /v1/organization/usage/compute` show every level — the
 organization, each project and each live run — with what it holds. Before
 27 Oct 2026 a project's `compute:` was read nowhere; it now caps that
@@ -87,9 +86,12 @@ project.
 An agent that finds no room for its sandbox — its run's, project's or
 organization's pool, its organization's most sandboxes at once, or the node's memory
 or disk — **waits; a wait never fails an agent**. There
-is no time limit (until 27 Oct 2026 an agent failed after 30 minutes). Only a
-sandbox that alone is bigger than the pool or the plan's most for one sandbox
-fails, at once, because nothing finishing would make room.
+is no time limit (until 27 Oct 2026 an agent failed after 30 minutes). The
+runner lowers the requested compute to the sandbox's applicable ceilings
+before admission. The resulting sandbox fails immediately if it exceeds
+a configured admission ceiling, such as the largest node's memory
+(`FOLDRUN_NODE_MAX_MEMORY_GIB`). Without that node ceiling, an oversized
+sandbox may wait for Kubernetes to place it.
 
 - **In turn.** Within an organization the oldest waiting sandbox starts first: a
   later, smaller one never takes the gap an older, bigger one is waiting
@@ -108,7 +110,7 @@ fails, at once, because nothing finishing would make room.
   waiting agent, oldest first (`waiting` in `GET /v1/organization/usage/compute`).
 - **Told.** After an hour (`FOLDRUN_ROOM_ALERT_MIN`) the project's
   `notify:` hears of it once, as event `room`, with what to change: ask for
-  less (`size:`, `resources:`) or allow the organization more compute.
+  less with `compute:` or allow the organization more compute.
 
 - **In turn, by scope.** An older sandbox goes first among the sandboxes of the
   scope that holds it back: its run's own pool among that run's, its
@@ -346,21 +348,12 @@ their own limits are built:
 
 The platform's operator can raise any of these for one organization.
 
-**Compute at once** is what all of an organization's running sandboxes may hold
-together, counted by the cores, memory and disk each sandbox is capped at
-(disk is what an agent may write: its `size:` class's — 2, 8 or 20
-GiB — or its own `resources: { disk }`). **One sandbox, at most** is the
-largest single sandbox the size runs. An agent asking for more fails at
-once, before it starts.
+**Compute at once** is the combined CPU, memory and disk all the organization's
+running sandboxes may hold. **One sandbox, at most** is the plan's ceiling for
+each agent. For example, the default hosted sandbox is 3 vCPU and 6 GiB
+before caps. Starter's per-sandbox limits lower those figures automatically.
 
-These figures are a ceiling, not machines set aside: Max's 16 vCPU means up
-to 16 vCPU at once, on shared machines. An agent that fits the figures may
-still wait for a machine to start on; it is not charged while it waits.
-
-A sandbox at the default size on foldrun.io (3 vCPU · 6 GiB) is bigger than
-Starter's most, so with no subscription or on Starter give each agent
-`size: small` (or `resources:` within the figures); Pro and Max run the
-default size.
+An agent may wait for a machine to start on. It is free while it waits.
 
 **How credits are spent.** The Usage page and `GET /v1/organization/usage` show
 the credits available for cloud runs, tools, models, compute, storage and
@@ -425,7 +418,7 @@ limited and every figure reads "not set".
 | **cloud koder sessions at once** | cloud koder turns running together (a turn on a snapshot of your folder, a session's own turn, or a cloud job sent with no folder); one past it waits in the queue the same way. Each turn is also a run, so runs at once holds it too |
 | **cloud browsers at once** | cloud browser calls with no run behind them (`web_browse` on `/v1/messages`, `POST /v1/browse`, koder's cloud browser) running together; one past it waits for a browser inside its start allowance, and up to two more may wait in line behind them. A browser a run opens is that run's |
 | **vCPU and memory at once** | what all the organization's running sandboxes (and code jobs) hold together, by the size each was given; an agent past it [waits for room](#waiting-for-room), never fails |
-| **vCPU and memory in one sandbox** | the most one sandbox may hold; an agent asking for more fails at once, naming the plan, since waiting could never make room |
+| **vCPU and memory in one sandbox** | the most one sandbox may hold; the runner reduces larger requests to this ceiling before admission |
 | **one run, active at most** | how long one run may be active, from when a worker first picks it up; time it spends parked — waiting for an approval, a `wait:`, or room to start once it has given its place back — is not counted; an agent that waits with its sandbox open (asking you while it works) is. Past it the run is stopped as if you had stopped it: its running agents' sandboxes end, nothing after it starts, and it is settled like any stopped run. The figure is fixed when the run first starts |
 | **API rate** | how many times the base rate the organization's keys and people may call the API: the base is 300 reads and 60 writes a minute for one key or person, and three times that for the whole organization; a Pro organization at 3× has 900 and 180 per key. Past it, `429` with `Retry-After`, never a refusal of the work itself. API keys → API and `foldrun api version` show the minute's numbers |
 | **storage included** | the GB of stored files the plan includes (none with no plan); what is stored past it is charged by the GB-month, as [storage](#what-a-credit-buys) says, and nothing is refused |
@@ -505,7 +498,7 @@ given, for as long as it held it.
 | **traffic in** | per GB (10^9 bytes) a sandbox receives from the internet, at its own price. Model calls and platform tools are never traffic. Not charged until a price is set |
 | **traffic out** | per GB (10^9 bytes) a sandbox sends to the internet, at its own price. Model calls and platform tools are never traffic. Not charged until a price is set |
 | **search and browser pods** | an organization's search engine and its browser run as pods of their own. Each is charged like an agent's sandbox: the vCPU and GiB it holds, for the seconds it lives (idle time included, until it is let go), at the same vCPU and RAM rates; the traffic it moves is not charged. A search pod holds 0.25 vCPU and 0.75 GiB and a browser pod 1 vCPU, 3 GiB and 4 GiB of disk by default; the platform's operator sets these sizes, so the size shown is the one in force. Each pod's requests equal its limits, so you are charged for exactly what is reserved for it, at the size the pod was made with. |
-| **warm builds** | when you deploy, your project's environments (the packages an agent declares) are built ahead of its first run, in a short pod. **You pay for it**, because it is the work the first agent would otherwise have done in its own sandbox: a small sandbox's vCPU and RAM, with the disk of the largest agent that uses the environment (a `size: heavy` agent's build gets a heavy sandbox's disk, so it fits), for the seconds it ran from when it was placed on a machine; what it downloads is not charged. Waiting for room is not charged. It is bounded (one build at a time, ten minutes at most) and shown as its own line, so it is never hidden in another |
+| **warm builds** | when you deploy, your project's environments (the packages an agent declares) are built ahead of its first run, in a short pod. **You pay for it**, because it is the work the first agent would otherwise have done in its own sandbox: a small sandbox's vCPU and RAM, with the largest disk configured among agents that use the environment, or the small sandbox preset if larger, capped by the organization pool and per-sandbox disk ceiling, for the seconds it ran from when it was placed on a machine; what it downloads is not charged. Waiting for room is not charged. It is bounded (one build at a time, ten minutes at most) and shown as its own line, so it is never hidden in another |
 
 The rates are on the Usage page's **Rates** tab, in `foldrun usage rates`,
 in `GET /v1/organization/usage/rates` and, for anyone, in the public

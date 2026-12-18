@@ -12,7 +12,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { surface, commands, flags } from "../scripts/surface.mjs";
 import { semverNewer, updateTo, printable } from "../src/commands.mjs";
 
@@ -76,11 +76,10 @@ test("printable strips escape sequences and control characters from platform tex
   assert.equal(printable(null), "");
 });
 
-test("the CLI imports only what @foldrun/core declares public", (t) => {
+test("the CLI imports only what @foldrun/core declares public", async (t) => {
   let pkg: { version: string; foldrun?: { publicApi?: string[] } };
   try {
-    const require = createRequire(path.join(ROOT, "package.json"));
-    let dir = path.dirname(require.resolve("@foldrun/core"));
+    let dir = path.dirname(fileURLToPath(import.meta.resolve("@foldrun/core")));
     while (!fs.existsSync(path.join(dir, "package.json"))) dir = path.dirname(dir);
     pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
   } catch {
@@ -93,8 +92,13 @@ test("the CLI imports only what @foldrun/core declares public", (t) => {
   for (const f of files) {
     for (const m of fs.readFileSync(f, "utf8").matchAll(/["']@foldrun\/core(\/[\w.-]+)?["']/g)) used.add(m[1] ? `.${m[1]}` : ".");
   }
-  const outside = [...used].filter((u) => !api.includes(u));
+  const computeEntry = "./resources";
+  const outside = [...used].filter((u) => u !== computeEntry && !api.includes(u));
   assert.deepEqual(outside, [], "add these to core's package.json foldrun.publicApi (a core minor), or stop importing them");
+  await t.test("the CLI's compute parser is public (requires the agent-compute core release)", (t) => {
+    if (pkg.version === "77.0.0" && !api.includes(computeEntry)) return t.skip("core 77.0.0 predates the public ./resources entry");
+    if (used.has(computeEntry)) assert.ok(api.includes(computeEntry));
+  });
 });
 
 // ------------------------------------------------------------- the release script

@@ -53,7 +53,7 @@ The agent’s instructions go in the body.
 The fields that govern an agent or guard it may be grouped under the job
 they do. `governance:` holds `owner` and `budget`; `guardrail:` holds
 `limits`, `network`, `hooks`, `disallowedTools`, `permissionMode`,
-`secrets`, `sandbox` and `resources`:
+`secrets`, `sandbox` and `compute`:
 
 ```yaml
 ---
@@ -467,7 +467,7 @@ The parent is unchanged (`subagents: [reader]`). Its model gets a
 |---|---|---|
 | where it runs | inside the parent's sandbox | a sandbox of its own, started for the job |
 | tools | its own, cut to the parent's | its own — the parent may hold less |
-| secrets, network, size, runtime | the parent's | its own file's |
+| secrets, network, compute, runtime | the parent's | its own file's |
 | gives back | its reply | its reply, and the files it changed, copied into the parent's sandbox |
 | on the run | lines in the parent's trace | an entry of its own after the parent's, marked `subagentOf` |
 | cost | on the parent | on its own entry, in the run's total |
@@ -475,7 +475,7 @@ The parent is unchanged (`subagents: [reader]`). Its model gets a
 What holds:
 
 - **Its file decides what it holds.** Its `tools:`, `secrets:`, `network:`,
-  `limits:`, `hooks:`, `runtime:`, `size:` and `model:` are read exactly as
+  `limits:`, `hooks:`, `runtime:`, `compute:` and `model:` are read exactly as
   if it ran on its own flow line. So a reader with `tools: [web]` and no secrets can
   serve a writer with secrets and no web: a page that tells the reader to
   send something finds nothing to send, and the writer never read the page.
@@ -513,7 +513,7 @@ What holds:
   the job asks for one [size](#where-it-runs) class up (small to large, large
   to heavy), as do the jobs after it in that run; the job's record says so,
   and the organization's limits still decide. That is a rescue, not a setting:
-  give the sub-agent the `size:` or `resources:` it needs in its own file.
+  give the sub-agent the `compute:` it needs in its own file.
 - **Needs a run.** On the platform each job starts a sandbox of its own.
   With `foldrun run` on your machine no agent has a sandbox, so a job runs in
   the same process: its own context, tools and secrets, but the same files
@@ -534,82 +534,46 @@ What holds:
 
 | field | |
 |---|---|
-| `size` | `small` \| `large` (default) \| `heavy` — the sandbox reservation |
-| `resources` | `{cpu, memory, disk}` in numbers, over the `size` class's figures one key at a time |
+| `compute` | `{vcpu, memory, disk}` caps one sandbox. Omitted figures use the install’s defaults. |
 | `media` | `text` (default) \| `as-is` — what an image handed to it becomes. `text`: read on foldrun's servers (OCR) and given as text, no image tokens. `as-is`: it looks at the image itself (a UI, a chart, a design) with Read; the text stays beside it. Recordings and documents are always read into text. A read is charged at the `extract` tool's prices (per page, per page read by OCR, per minute of audio or video; [Files to text](extract#what-it-costs)); a failed read and a file read before are free. In `foldrun code` it is where the list for a named image starts |
 | `runtime` | language runtimes, packages and Debian system packages the agent's own scripts need |
 
-`size` is a price and a limit. Each class gives the sandbox a number of cores,
-an amount of memory and an amount of disk, and its seconds are billed at those
-figures:
+### `compute:` — sandbox limits {#resources--your-own-numbers}
 
-| `size` | cores | memory | disk |
-|---|---|---|---|
+```yaml
+compute: {vcpu: 1, memory: 6Gi, disk: 30Gi}
+```
+
+Cloud sandboxes accept `vcpu` of 0.25 or more, including fractional cores.
+Use positive quantities in `Mi` or `Gi` for memory and disk. You can
+leave out any dimension. By default the sandbox starts with 2 vCPU, 2Gi
+of memory, and 8Gi of disk. An install can configure those defaults
+([environment](environment)).
+
+For each dimension the tightest limit applies across the agent, flow,
+project, organization, and plan. The run page shows what the sandbox actually
+held for billing. Kubernetes enforces all three limits on the sandbox.
+The disk limit is for scratch space, including the sandbox's project copy.
+A retry after memory or disk exhaustion can grow omitted figures within
+the same ceilings. You can also write `compute:` inside `guardrail:`.
+
+With resource limits enabled, `foldrun code --local` reads `vcpu` and
+`memory` from top-level `compute:` or from `guardrail.compute`. Use at
+least 0.5 vCPU in half-core increments and at least 256Mi of memory.
+The disk limit applies to Kubernetes scratch space.
+
+When upgrading an old agent, remove `size:` and `resources:`.
+`foldrun check` reports `config/removed-field` with the replacement
+`compute:` line. The previous default figures were:
+
+| old class | vCPU | memory | disk |
+|---|---:|---:|---:|
 | `small` | 1 | 1Gi | 2Gi |
 | `large` | 2 | 2Gi | 8Gi |
 | `heavy` | 4 | 8Gi | 20Gi |
 
-These are the defaults; an install can set its own
-([environment](environment)), and the agent's log says what it held.
-
-All three are **hard ceilings**:
-
-- **Memory:** an agent over it is killed, because memory is not compressible.
-  On a single-node host, that protects every other organization.
-- **Cores:** CPU is capped at the class's figure, so an agent cannot take the
-  whole machine from the agents beside it. When every core is busy, a bigger
-  class gets a bigger share.
-- **Disk:** an agent over it is evicted rather than the node filling up.
-  This is the agent's scratch space, not the organization's storage: the
-  sandbox's copy of the project and whatever the agent writes while it
-  runs. When the agent's work ends, the files it changed are copied back to the
-  project and the sandbox, scratch space included, is deleted.
-
-A `size:` in the organization or project `AGENTS.md` or the flow sets a ceiling for
-each agent. The smallest applicable class holds. An agent’s own
-`resources:` can choose different figures within that inherited ceiling.
-An automatic retry after memory or disk exhaustion can move up a class
-when the applicable ceilings allow it.
-
-Pick `small` for an agent that mostly waits on an API, `heavy` for one that
-renders a browser or holds real data. The agent's `resources:` line in the run reports CPU
-busy time, **throttled** time (how long the cap held it back), and peak memory.
-An agent that is throttled for much of its run wants a bigger class; one whose
-peak memory is a fraction of the class's figure can take a smaller one.
-
-### `resources:` — your own numbers
-
-When no class fits, write the numbers. Each key replaces that one figure of
-the class; the rest stay the class's:
-
-```yaml
-size: large
-resources:
-  cpu: 1          # cores, 0.5 to 8, in halves
-  memory: 6Gi     # 256Mi to 16Gi, in multiples of 256Mi
-  disk: 30Gi      # whole GiB, 1Gi to 40Gi
-```
-
-Examples:
-
-- One core and a lot of memory, for an agent that loads a big CSV.
-- A lot of disk, for one that renders video.
-
-The figures are hard limits and what the agent is billed at, exactly as for a
-class. The agent's header on the run page shows what it held ("1 vCPU ·
-6 GiB"), with the class and your `resources:` in its tooltip.
-
-The keys are bounded and stepped the way sandbox platforms sell them, so
-sandboxes pack onto a machine predictably. `foldrun check` reports a value
-outside them (`config/invalid-value`); at run time that one key is dropped,
-the class's figure is used, and the agent's log says so. Sizes need a unit:
-`4Gi` or `512Mi`, never a bare `4`, and not `4G` (Kubernetes reads `G` as
-decimal, Docker as binary).
-
-`resources:` may also be written inside `guardrail:` ([four jobs](four-jobs)).
-When a retry moves an agent up a class after it ran out of memory or disk, each
-of your figures is raised to the bigger class's, so the retry never runs
-smaller than the class it moved to.
+Old `resources:` values override these figures in the conversion.
+`resources.cpu` becomes `compute.vcpu`.
 
 One command that grows without end does not cost the agent its work. While
 an agent runs, foldrun watches its sandbox's memory, and when it passes 90%
@@ -617,7 +581,7 @@ of what the sandbox holds it stops the largest command the agent started
 (TERM, then KILL), never the agent itself or its MCP servers. The agent goes on: the
 command's result says it was stopped, and the run's trail says why
 (`stopped <command>: the sandbox held … MiB of its … MiB`). Give the agent
-more memory with `size:` or `resources:` when its work needs it. Each
+more memory with `compute:` when its work needs it. Each
 command may also run up to 10 minutes; a `timeout:` over that on the agent's flow line raises
 it to that.
 

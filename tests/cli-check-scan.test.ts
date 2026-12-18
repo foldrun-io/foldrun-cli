@@ -269,21 +269,24 @@ test("--changed on a workspace that is its own repository ignores a library it c
   }
 });
 
-test("frontmatter values: what does nothing is a warning with what to write; aliases pass", () => {
+test("frontmatter values and agent compute migration advice (requires the agent-compute core release)", async (t) => {
+  const { scanFiles } = await import("@foldrun/core/scan");
+  const probe = scanFiles([{ path: "agents/a/agent.md", content: "---\nsize: small\n---\nWork.\n" }], { only: ["config/removed-field"] });
+  if (!probe.some(f => f.rule === "config/removed-field")) return t.skip("installed core scanner predates agent compute");
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-scan-values-"));
   const write = (rel: string, text: string) => {
     fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
     fs.writeFileSync(path.join(ws, rel), text);
   };
   try {
-    write("agents/a/agent.md", "---\nname: a\ndescription: a\neffort: extreme\nsize: giant\nretry: 2\ntolls: [read]\n---\n\nWork.\n");
-    write("agents/b/agent.md", "---\nname: b\ndescription: b\neffort: quick\nsize: heavy\ntimeout: 3600\n---\n\nWork.\n");
+    write("agents/a/agent.md", "---\nname: a\ndescription: a\neffort: extreme\nsize: small\nretry: 2\ntolls: [read]\n---\n\nWork.\n");
+    write("agents/b/agent.md", "---\nname: b\ndescription: b\neffort: quick\ncompute: {memory: 8Gi}\ntimeout: 3600\n---\n\nWork.\n");
     write("flows/f.md", "---\ntrigger: sometimes\nschedule: every day\nlanguage: en\n---\n\n1. [[a]] — Go.\n");
     const r = foldrun("check", ws, "--local", "--json", "--rule", "config");
     const got = JSON.parse(r.stdout).findings.map((f: any) => `${f.rule} ${f.file}:${f.line}`);
     assert.deepEqual(got.sort(), [
       "config/invalid-value agents/a/agent.md:4",
-      "config/invalid-value agents/a/agent.md:5",
+      "config/removed-field agents/a/agent.md:5",
       "config/invalid-value flows/f.md:2",
       "config/invalid-value flows/f.md:3",
       "config/unknown-field agents/a/agent.md:6",
@@ -291,6 +294,7 @@ test("frontmatter values: what does nothing is a warning with what to write; ali
       "config/unknown-field flows/f.md:4",
     ].sort());
     const text = foldrun("check", ws, "--local").stdout;
+    assert.match(text, /size: removed from agents — replace with `compute: \{vcpu:/);
     assert.match(text, /`retry:` is not read on an agent — it is a flow option/);
     assert.match(text, /`schedule:` "every day" has 3 fields|`schedule:` "every day" has 2 fields/);
   } finally {

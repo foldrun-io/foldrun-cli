@@ -214,9 +214,8 @@ description: Finds and summarises sources.
 owner: ana@example.com      # who answers for it; else the project's, else the organization's
 model: sonnet               # fable | opus | sonnet | haiku (the latest), opus-5.5 pins, or provider/model
 effort: low                 # how hard to think about it
-size: large                 # small | large | heavy — the sandbox it rents
+compute: {memory: 4Gi}       # sandbox memory cap
 media: text                 # text | as-is — an image handed to it: read into text (no image tokens) or looked at itself
-resources: { memory: 4Gi }  # optional: cpu, memory, disk in numbers, over the size class
 tools: [web, read, ask, peers, text, my-folder-tool]  # built-ins and your own tools/, one list; `ask` lets it ask you while it works, `peers` lets it message the agents running beside it, `text` reads images, PDFs, office files and recordings as text, `docs` reads a library's current docs, `video` renders Remotion video
 second_model: openai/gpt-5.5  # with tools: [debate, review]: another provider's model argues an idea or reviews code, in foldrun code and in cloud runs; only what the agent sends it leaves
 disallowedTools: [Bash]     # subtract from what it would otherwise have

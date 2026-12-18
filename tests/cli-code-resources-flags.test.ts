@@ -149,7 +149,7 @@ test("a project-scoped coding session reads its resource ceiling through the sel
   const s = await serve({
     [`GET ${project}`]: () => ({ name: "other", resourceSizeCeiling: "small" }),
     [`GET ${project}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${project}/source`]: () => ({ content: "---\nsize: heavy\n---\n" }),
+    [`GET ${project}/source`]: () => ({ content: "---\ncompute: {vcpu: 4, memory: 8Gi, disk: 20Gi}\n---\n" }),
     "GET /v1/organization/agents-md": () => failing(403, { error: "this key is limited to one project" }),
   });
   const t = onTerminal(["code", selected, "--local", "--to", "other", "--no-resources", "--url", s.url, "--token", "k"],
