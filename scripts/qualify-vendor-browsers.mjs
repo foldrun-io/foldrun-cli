@@ -180,9 +180,9 @@ async function qualifyOne({ vendor, def, key, cli, get, project, escapes, doorHo
   const fail = (r) => `${scrub(r.stderr || r.stdout, secrets).trim().split("\n").slice(-3).join(" | ")}`;
 
   // 1. the project, the key, the agent.
-  const made = cli(["workspaces", "new", project, "--platform"]);
+  const made = cli(["projects", "new", project, "--platform"]);
   if (made.status !== 0 && !/exist|already/i.test(made.stdout + made.stderr)) return stop(`could not make project ${project}: ${fail(made)}`);
-  const set = cli(["secrets", "set", def.env, "--account", "--workspaces", project], `${key}\n`);
+  const set = cli(["secrets", "set", def.env, "--organization", "--projects", project], `${key}\n`);
   if (set.status !== 0) return stop(`could not store ${def.env}: ${fail(set)}`);
   const put = cli(["source", "put", `agents/qual-${vendor}/agent.md`, "--to", project], agentFile(vendor));
   if (put.status !== 0) return stop(`could not deploy the agent: ${fail(put)}`);
@@ -223,7 +223,7 @@ async function qualifyOne({ vendor, def, key, cli, get, project, escapes, doorHo
       }
     }
   } finally {
-    if (!keepSecrets) cli(["secrets", "rm", def.env, "--account", "--yes"]);
+    if (!keepSecrets) cli(["secrets", "rm", def.env, "--organization", "--yes"]);
   }
   for (const m of MANUAL) add("manual", m, { status: "manual" });
   const failed = checks.some((c) => c.status === "fail");

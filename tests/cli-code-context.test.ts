@@ -172,6 +172,16 @@ test("skills: .claude/skills, skills/ and a foldrun project's own; name and desc
   assert.equal(skillTurnRefusal(lim, "bash_outside", { command: "ls" }), null);
 });
 
+test("organization-root skill discovery reads projects/ and legacy workspaces/", () => {
+  const d = repo({
+    "projects/sales/skills/prices/SKILL.md": "---\ndescription: Look up prices.\n---\nBody.\n",
+    "workspaces/sales/skills/legacy/SKILL.md": "---\ndescription: Legacy skill.\n---\nBody.\n",
+  });
+  const skills = folderSkills(d);
+  assert.deepEqual(skills.map((skill) => skill.name), ["legacy", "prices"]);
+  assert.equal(skills[1].file, path.join("projects", "sales", "skills", "prices", "SKILL.md"));
+});
+
 test("skills written for Claude Code or Codex: who may start one, when_to_use, argument-hint, Codex's openai.yaml (FOL-799)", () => {
   const d = repo({
     ".claude/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: Ship the app.\ndisable-model-invocation: true\nargument-hint: \"[env]\"\n---\nGo.\n",
@@ -274,7 +284,7 @@ test("what the agent knows of foldrun: automation is a scheduled flow, the docs 
   const cloud = foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "cloud" });
   assert.doesNotMatch(cloud, /foldrun_docs|docs_read|session_send/, "tools only the local agent has are not promised in the cloud");
   // FOL-550: the agent knows how to share the project and use its shared agent, on this computer only.
-  assert.match(local, /`foldrun sessions share <email>`[\s\S]*`foldrun sessions join <account>\/<project>`/);
+  assert.match(local, /`foldrun sessions share <email>`[\s\S]*`foldrun sessions join <organization>\/<project>`/);
   assert.match(local, /foldrun sessions shared send[\s\S]*--no-wait[\s\S]*shared pull <dir>[\s\S]*shared publish <dir>/);
   assert.match(local, /the person's call/);
   assert.match(local, /sandbox hides[\s\S]*run them outside the sandbox[\s\S]*never tell the person to log in/);
@@ -1238,7 +1248,7 @@ test("a cloud turn is told where its copy came from, and that the rest of the co
 
 test("FOL-521: the agent knows its own session id, project and account — its return address, in the prompt, session_send and a cloud job's task", () => {
   const note = selfNote({ session: "code-1a2b3c4d5e6f7a8b", ws: "desk", account: "Ana" });
-  assert.match(note, /own id is code-1a2b3c4d5e6f7a8b, project "desk", account "Ana"/);
+  assert.match(note, /own id is code-1a2b3c4d5e6f7a8b, project "desk", organization "Ana"/);
   assert.match(note, /return address/);
   // Not in the cached system prompt (4 Dec 2026): two sessions' prompts are the same bytes, so one cache serves both.
   // The id goes in the engine's systemTail, built each turn from the id the session has now (a new one after /where).

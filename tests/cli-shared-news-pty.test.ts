@@ -32,8 +32,8 @@ test("koder starts with what is new in the shared sessions, says quietly what ot
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/me/invites": () => ({ invites: [] }),
-    "GET /v1/team": () => ({ members: [] }),
-    "GET /v1/team/usage": USAGE,
+    "GET /v1/organization": () => ({ members: [] }),
+    "GET /v1/organization/usage": USAGE,
     "GET /v1/me/shared": () => ({
       sessions: [
         { team: "acme", project: "desk", current: true, revision: 1, busy: null, lastAt: "2026-12-08T10:00:00Z", joinedAt: "2026-12-08T09:00:00Z", seenAt: "x", unseen: 2, unseenBy: ["Ana"] },

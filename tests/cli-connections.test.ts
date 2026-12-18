@@ -1,4 +1,4 @@
-// `foldrun workspace connections` and `foldrun account connections`: the In/Out
+// `foldrun project connections` and `foldrun organization connections`: the In/Out
 // doors read from the deployed files (owner, 6 Dec 2026), --in for the ways in.
 //
 //   node --test tests/cli-connections.test.ts
@@ -23,7 +23,7 @@ const ways = {
 
 test("workspace connections: one GET, each door with what it reaches and who uses it", async () => {
   const s = await serve({ "/v1/projects/desk/connections": () => project });
-  const r = await at(s.url, "workspace", "connections", "--to", "desk");
+  const r = await at(s.url, "project", "connections", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(s.seen.map((x) => `${x.method} ${x.url}`), ["GET /v1/projects/desk/connections"]);
@@ -36,9 +36,9 @@ test("workspace connections: one GET, each door with what it reaches and who use
 
 test("account connections name each project; --json is the document", async () => {
   const team = { remotes: [{ ...project.remotes[0], project: "ops" }], mcpServers: [], apis: [], sites: [] };
-  const s = await serve({ "/v1/team/connections": () => team });
-  const r = await at(s.url, "account", "connections");
-  const j = await at(s.url, "account", "connections", "--json");
+  const s = await serve({ "/v1/organization/connections": () => team });
+  const r = await at(s.url, "organization", "connections");
+  const j = await at(s.url, "organization", "connections", "--json");
   s.close();
   assert.match(r.out, /\[ops\] checker/);
   assert.match(r.out, /MCP servers \(0\)\n\s+none/);
@@ -46,9 +46,9 @@ test("account connections name each project; --json is the document", async () =
 });
 
 test("--in against a platform from before S1 (names only): every project for the account, one for the workspace", async () => {
-  const s = await serve({ "/v1/team/ways-in": () => ways });
-  const all = await at(s.url, "account", "connections", "--in");
-  const one = await at(s.url, "workspace", "connections", "--to", "ops", "--in");
+  const s = await serve({ "/v1/organization/ways-in": () => ways });
+  const all = await at(s.url, "organization", "connections", "--in");
+  const one = await at(s.url, "project", "connections", "--to", "ops", "--in");
   s.close();
   assert.match(all.out, /REST API\s+https:\/\/api\.example\.test\/v1/);
   assert.match(all.out, /MCP\s+https:\/\/api\.example\.test\/v1\/mcp/);
@@ -61,8 +61,8 @@ test("--in against a platform from before S1 (names only): every project for the
 });
 
 test("workspace connections --in for a project not in the answer is an error", async () => {
-  const s = await serve({ "/v1/team/ways-in": () => ways });
-  const r = await at(s.url, "workspace", "connections", "--to", "nope", "--in");
+  const s = await serve({ "/v1/organization/ways-in": () => ways });
+  const r = await at(s.url, "project", "connections", "--to", "nope", "--in");
   s.close();
   assert.equal(r.code, 1);
   assert.match(r.out, /no project nope/);
@@ -85,8 +85,8 @@ const waysS1 = {
 };
 
 test("--in: API endpoints, then each project's flow endpoints with their checks", async () => {
-  const s = await serve({ "/v1/team/ways-in": () => waysS1 });
-  const r = await at(s.url, "account", "connections", "--in");
+  const s = await serve({ "/v1/organization/ways-in": () => waysS1 });
+  const r = await at(s.url, "organization", "connections", "--in");
   s.close();
   assert.match(r.out, /API endpoints/);
   assert.match(r.out, /run socket\s+wss:\/\/api\.example\.test\/v1\/projects\/<project>\/socket/);
@@ -101,7 +101,7 @@ test("--in: API endpoints, then each project's flow endpoints with their checks"
 
 test("Out lists MCP servers, then Remote agents, then APIs & services, as the dashboard does", async () => {
   const s = await serve({ "/v1/projects/desk/connections": () => project });
-  const r = await at(s.url, "workspace", "connections", "--to", "desk");
+  const r = await at(s.url, "project", "connections", "--to", "desk");
   s.close();
   assert.ok(r.out.indexOf("MCP servers") < r.out.indexOf("Remote agents") && r.out.indexOf("Remote agents") < r.out.indexOf("APIs & services"), r.out);
 });

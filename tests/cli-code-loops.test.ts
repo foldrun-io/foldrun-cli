@@ -79,7 +79,7 @@ test("after the limit's tool steps in a row the turn asks: y goes on for as many
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-lp/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     // A model that never stops reading: two calls in each step, so the step's tools share one question.
     "POST /v1/messages": () => {
       calls++;
@@ -126,7 +126,7 @@ test("a step whose calls never reach a permission check (a tool that is not ther
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-lq/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     // The engine refuses a tool it does not have without asking koder anything: the old check never saw these.
     "POST /v1/messages": () => {
       calls++;

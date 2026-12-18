@@ -74,7 +74,7 @@ async function platform() {
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-r330/messages`]: () => ({ messages: [] }),
     [`GET ${WS}/source`]: () => ({ content: "" }),
-    "GET /v1/team/agents-md": () => ({ content: "" }),
+    "GET /v1/organization/agents-md": () => ({ content: "" }),
   });
 }
 
@@ -150,7 +150,7 @@ test("a project-scoped coding session reads its resource ceiling through the sel
     [`GET ${project}`]: () => ({ name: "other", resourceSizeCeiling: "small" }),
     [`GET ${project}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${project}/source`]: () => ({ content: "---\nsize: heavy\n---\n" }),
-    "GET /v1/team/agents-md": () => failing(403, { error: "this key is limited to one project" }),
+    "GET /v1/organization/agents-md": () => failing(403, { error: "this key is limited to one project" }),
   });
   const t = onTerminal(["code", selected, "--local", "--to", "other", "--no-resources", "--url", s.url, "--token", "k"],
     home, { COLUMNS: "200", FOLDRUN_CODE_RESOURCES: "", FOLDRUN_RUNNER_CPUS_SMALL: "0.5" }, invocation);
@@ -165,7 +165,7 @@ test("a project-scoped coding session reads its resource ceiling through the sel
     t.send("/permissions resources\r");
     await t.until(/memory in force 512 MiB/, at);
     assert.ok(s.seen.some(r => r.url === project));
-    assert.ok(!s.seen.some(r => r.url === "/v1/team/agents-md"));
+    assert.ok(!s.seen.some(r => r.url === "/v1/organization/agents-md"));
     t.send("/quit\r");
     await t.ended();
   } finally {

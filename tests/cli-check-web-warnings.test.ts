@@ -35,8 +35,8 @@ function deployed(agent: string, chrome: string | null, chromium: string | null 
       const p = q.get("path");
       return p ? { path: p, content: files[p] ?? "" } : { files: Object.keys(files) };
     },
-    "/v1/tools": () => ({ entries: [] }),
-    "/v1/team/skills": () => ({ entries: [] }),
+    "/v1/organization/tools": () => ({ entries: [] }),
+    "/v1/organization/skills": () => ({ entries: [] }),
     "/v1/version": () => ({ version: "v2026.10.01.9", browsers: ["chromium", "chrome"], browser_versions: chrome || chromium ? { ...(chrome ? { chrome } : {}), ...(chromium ? { chromium } : {}) } : null }),
   };
 }

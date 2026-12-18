@@ -207,7 +207,7 @@ async function oneTurn(env: Record<string, string>, print = false) {
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-ts568/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => sse([{ type: "thinking", thinking: "Weighing two ways.\nThe second is shorter." }, { type: "text", text: "The shown answer." }]),
   });
   if (print) fs.writeFileSync(path.join(home, "code-prefs.json"), JSON.stringify({ thinking: true }));
@@ -298,7 +298,7 @@ test("/theme light, a restart, /theme auto: the theme is gone and another prefer
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-ts568/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
   });
   const prefs = () => JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8"));
   const session = async (word: string, saidRe: RegExp, line = `/theme ${word}`) => {
@@ -435,7 +435,7 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-tl/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
   });
   const file = () => fs.readFileSync(path.join(home, "code-prefs.json"), "utf8");
   const pause = () => new Promise((r) => setTimeout(r, 150));
@@ -592,7 +592,7 @@ test("/status line|box|jobs|bell are /theme's now: the old spelling says where, 
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-ts9/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
   });
   const file = () => fs.readFileSync(path.join(home, "code-prefs.json"), "utf8");
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-ts9", "--url", s.url, "--token", "k"], home, { COLUMNS: "120", TERM: "xterm-256color", NO_COLOR: "1" });
@@ -668,7 +668,7 @@ test("/permissions strict asks before the agent keeps a colour change; reading t
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-ts568/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -709,7 +709,7 @@ test("a script's turn without --yes reads koder's colours but does not change th
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-ts568/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -768,7 +768,7 @@ test("koder knows its commands and changes its own colours when asked (display_s
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-ts568/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();

@@ -798,8 +798,8 @@ test("token hints (FOL-262): a new model, a break past the cache's life — each
     },
     [`GET ${WS}/sessions/code-tk/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
-    "GET /v1/team/usage/rates": () => ({ catalogue: { models: { prices: [{ model: "claude-sonnet-test", inputPerMTok: 3, outputPerMTok: 15 }] } } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage/rates": () => ({ catalogue: { models: { prices: [{ model: "claude-sonnet-test", inputPerMTok: 3, outputPerMTok: 15 }] } } }),
     "POST /v1/messages": () => sse([{ type: "text", text: "Done." }], undefined, big),
   });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-tk", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "250", FOLDRUN_CODE_CACHE_TTL_MS: "2500" });
@@ -865,7 +865,7 @@ test("/model effort on this computer (FOL-256): the next turn's model call carri
     },
     [`GET ${WS}/sessions/code-el/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -918,7 +918,7 @@ test("/model with the platform's list (23 Nov 2026): tiers say what they run, ev
       file = body.content;
       return { ok: true };
     },
-    ["GET /v1/team/model"]: () => CATALOG,
+    ["GET /v1/organization/model"]: () => CATALOG,
     [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
   });
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
@@ -977,7 +977,7 @@ test("/model's list (owner's yes, 9 Dec 2026): the fold opens the models not usa
       file = body.content;
       return { ok: true };
     },
-    ["GET /v1/team/model"]: () => (down ? failing(500, { error: "the model list is resting" }) : CATALOG),
+    ["GET /v1/organization/model"]: () => (down ? failing(500, { error: "the model list is resting" }) : CATALOG),
     [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
   });
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
@@ -1029,7 +1029,7 @@ test("/model on the account's own key in the cloud: names go to its endpoint as 
       file = body.content;
       return { ok: true };
     },
-    ["GET /v1/team/model"]: () => ({ ...CATALOG, runsOn: "account", supply: null }),
+    ["GET /v1/organization/model"]: () => ({ ...CATALOG, runsOn: "account", supply: null }),
     [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
   });
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
@@ -1080,7 +1080,7 @@ test("/model in the cloud under a provider: block the project's AGENTS.md sets: 
       file = body.content;
       return { ok: true };
     },
-    ["GET /v1/team/model"]: () => CATALOG,
+    ["GET /v1/organization/model"]: () => CATALOG,
     [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
   });
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
@@ -1120,8 +1120,8 @@ test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or beh
       file = body.content;
       return { ok: true };
     },
-    ["GET /v1/team/model"]: () => ({ ...CATALOG, runsOn, ownKeys: true }),
-    ["GET /v1/team/agents-md"]: () => ({ content: accountMd }),
+    ["GET /v1/organization/model"]: () => ({ ...CATALOG, runsOn, ownKeys: true }),
+    ["GET /v1/organization/agents-md"]: () => ({ content: accountMd }),
     [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
   });
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
@@ -1162,7 +1162,7 @@ test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or beh
     // No cloud provider: said when a family is typed too.
     runsOn = "none";
     t.send("/model opus\r");
-    at = await t.until(/this account has no cloud provider; only an agent's own provider: block runs[\s\S]*Opus from your next message/, at);
+    at = await t.until(/this organization has no cloud provider; only an agent's own provider: block runs[\s\S]*Opus from your next message/, at);
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -1186,8 +1186,8 @@ test("/model in the cloud on a key that cannot read the account's AGENTS.md: can
       file = body.content;
       return { ok: true };
     },
-    ["GET /v1/team/model"]: () => CATALOG,
-    ["GET /v1/team/agents-md"]: () => ({ __status: 403, body: { error: "this key is scoped to projects" } }),
+    ["GET /v1/organization/model"]: () => CATALOG,
+    ["GET /v1/organization/agents-md"]: () => ({ __status: 403, body: { error: "this key is scoped to projects" } }),
     [`GET ${WS}/sessions/code-me/messages`]: () => ({ messages: [] }),
   });
   const t = onTerminal(["code", d, "--cloud", "--to", "desk", "--context", "code-me", "--url", s.url, "--token", "k"], home);
@@ -1299,11 +1299,11 @@ test("modelListFrom: who pays and what blocks a model, only in the platform's wo
   const none = modelListFrom({ runsOn: "none", foldrunModels: answer.foldrunModels }, "cloud");
   assert.equal(none.cat, null);
   assert.equal(none.none, true);
-  assert.match(String(none.own), /this account has no cloud provider; only an agent's own provider: block runs/, "the account's default, an agent's own block aside (Codex)");
+  assert.match(String(none.own), /this organization has no cloud provider; only an agent's own provider: block runs/, "the account's default, an agent's own block aside (Codex)");
   // An answer with no runsOn: in the cloud the route is not known, so the list checks nothing, and says so (Codex).
   const unsaid = modelListFrom({ foldrunModels: answer.foldrunModels }, "cloud");
   assert.equal(unsaid.cat, null);
-  assert.match(String(unsaid.own), /did not say how this account's models run/);
+  assert.match(String(unsaid.own), /did not say how this organization's models run/);
   assert.match(String(modelListFrom({ foldrunModels: {} }, "cloud").failed), /no model list/, "no list at all: said as such");
   // On this computer a row without `api` says no cloud payer or reason (Codex).
   const legacy = modelListFrom({ foldrunModels: { ...answer.foldrunModels, catalog: [answer.foldrunModels.catalog[1]] } }, "local").cat!.catalog[0]!;
@@ -1624,7 +1624,7 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
 
 test("modelListOf: an answer of an unexpected shape never fails /model (Codex)", async () => {
   const { modelListOf } = await import("../src/commands.mjs");
-  const s = await serve({ ["GET /v1/team/model"]: () => ({ runsOn: "foldrun", supply: "deepseek", foldrunModels: { providers: { deepseek: {} }, catalog: [{ id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat", available: true }] } }) });
+  const s = await serve({ ["GET /v1/organization/model"]: () => ({ runsOn: "foldrun", supply: "deepseek", foldrunModels: { providers: { deepseek: {} }, catalog: [{ id: "deepseek/deepseek-chat", provider: "deepseek", model: "deepseek-chat", available: true }] } }) });
   try {
     const list = await modelListOf(s.url, { token: "k" }, "cloud");
     // providers not a list: read past, the catalogue still offered, nothing thrown.
@@ -2227,10 +2227,10 @@ test("/status explain ranks what used the model, its figures add up, and foldrun
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-cx/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     // Priced by the model that served the call (the answer's own), not the one asked for.
     // It is listed at $10 in, $100 out per million: 100 in + 5 out a call is $0.0015.
-    "GET /v1/team/usage/rates": () => ({ catalogue: { models: { margin: 1, prices: [{ provider: "x", model: "claude-sonnet-test", inputPerMTok: 10, outputPerMTok: 100 }] } } }),
+    "GET /v1/organization/usage/rates": () => ({ catalogue: { models: { margin: 1, prices: [{ provider: "x", model: "claude-sonnet-test", inputPerMTok: 10, outputPerMTok: 100 }] } } }),
     "POST /v1/messages": (b) => {
       void b;
       calls++;
@@ -2316,7 +2316,7 @@ test("a background job (FOL-293): started as a command is, its input asked every
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-bg293/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -2358,7 +2358,7 @@ test("/resume find finds a conversation by a line only a tool printed and goes b
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-se/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
@@ -2613,7 +2613,7 @@ test("--local: foldrun's own agent; the sign-in is the model key, nothing made o
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: haiku\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));
       return turns[asked.length - 1]!();
@@ -3087,7 +3087,7 @@ test("--local, cloud_jobs (FOL-382): one call starts many jobs without the folde
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }, { name: "researcher" }] }),
     [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\n---\nYou code.\n", sha256: "x" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage/compute": () => ({ compute: { vcpu: 16, stepVcpu: 2 }, inUse: { vcpu: 4, memGiB: 8, diskGiB: 0, steps: 2 }, waiting: [], runsWaiting: { waiting: 0, limit: 50 } }),
+    "GET /v1/organization/usage/compute": () => ({ compute: { vcpu: 16, stepVcpu: 2 }, inUse: { vcpu: 4, memGiB: 8, diskGiB: 0, steps: 2 }, waiting: [], runsWaiting: { waiting: 0, limit: 50 } }),
     [`POST ${WS}/agents/researcher/run`]: () => ({ ok: true, runId: `run-p-${++started}` }),
     ...runRoutes,
     "POST /v1/messages": (b) => {
@@ -3119,7 +3119,7 @@ test("--local, cloud_jobs (FOL-382): one call starts many jobs without the folde
     assert.equal(runningAtNextCall, 5);
     const first = JSON.stringify(asked[1].messages.at(-1));
     assert.match(first, /Started 5 cloud jobs[\s\S]*#1 run run-p-1[\s\S]*#5 run run-p-5/);
-    assert.match(first, /2 steps running on the account, holding 4 of its 16 vCPU; room for about 6 more/, "the platform's room, from GET /v1/team/usage/compute");
+    assert.match(first, /2 steps running on the account, holding 4 of its 16 vCPU; room for about 6 more/, "the platform's room, from GET /v1/organization/usage/compute");
     // The results: summary first, one line a job, then each report.
     // As each finished: to the wait, or between calls after it — every one reaches the agent, none twice.
     const back = JSON.stringify(asked.slice(1).map((x) => x.messages.at(-1)));
@@ -3137,7 +3137,7 @@ test("--local with no bought credits: says so in one line before any key is made
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 3, boughtUsd: 0 }, plan: { id: "free", name: "Free", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 3, boughtUsd: 0 }, plan: { id: "free", name: "Free", paysForTokens: false }, usdPerCredit: 0.01 } }),
   });
   try {
     const t = onTerminal(["code", d, "--local", "--to", "desk", "--url", s.url, "--token", "k"], home);

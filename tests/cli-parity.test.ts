@@ -319,12 +319,12 @@ test("observe --to prints where the steps' first seconds went, phase by phase", 
 
 test("usage prints what was consumed and what was charged", async () => {
   const s = await serve({
-    "/v1/team/usage": () => ({
+    "/v1/organization/usage": () => ({
       tenant: "acme", totals: { runs: 12, steps: 40, inputTokens: 1000, outputTokens: 500, computeSecs: 600, modelUsd: 2, platformUsd: 1, storageBytes: 2048 },
       workspaces: [{ workspace: "blog-desk", runs: 12, modelUsd: 2, platformUsd: 1, storage: { sourceBytes: 1024, filesBytes: 0, runsBytes: 1024 } }],
       ledger: { balanceUsd: 40 }, waived: [],
     }),
-    "/v1/team/usage/history": () => ({
+    "/v1/organization/usage/history": () => ({
       from: "2026-08-05T00:00:00Z", to: "2026-09-30T00:00:00Z", bucket: "week", periods: [], byFlow: [], byAgent: [],
       byWorkspace: [{ name: "blog-desk", totalUsd: 3, runs: 12, periods: [], change: 0.5 }],
       unattributedUsd: 0, totalUsd: 3, modelUsd: 2, platformUsd: 1, unsplitUsd: 0,
@@ -336,7 +336,7 @@ test("usage prints what was consumed and what was charged", async () => {
   assert.match(r.out, /12 runs · 40 steps/);
   assert.match(r.out, /blog-desk\s+12 runs\s+\$3\.00/);
   assert.match(r.out, /\+50% vs the week before/);
-  assert.equal(s.seen.find((x) => x.url === "/v1/team/usage/history")!.query.get("days"), "28");
+  assert.equal(s.seen.find((x) => x.url === "/v1/organization/usage/history")!.query.get("days"), "28");
 });
 
 // ------------------------------------------------------------------ billing
@@ -400,7 +400,7 @@ test("billing details set merges with what is there, and a 403 says it is the ow
   });
   assert.match(r.out, /made out to Acme Pty Ltd · ABN 51824753556/);
   assert.equal(no.code, 1);
-  assert.match(no.out, /the account owner's alone/);
+  assert.match(no.out, /the organization owner's alone/);
 });
 
 test("billing portal prints the URL, and a 403 is said plainly", async () => {
@@ -411,7 +411,7 @@ test("billing portal prints the URL, and a 403 is said plainly", async () => {
   const no = await at(s.url, "billing", "portal");
   s.close();
   assert.match(r.out, /https:\/\/billing\.stripe\.test\/session\/x/);
-  assert.match(no.out, /the billing portal is the account owner's alone/);
+  assert.match(no.out, /the billing portal is the organization owner's alone/);
 });
 
 // ------------------------------------------------------------------ workspace, notify, history
@@ -421,11 +421,11 @@ test("workspace set timezone PATCHes it; set notify merges with the file; rename
     "/v1/projects/blog-desk/source": () => ({ path: "AGENTS.md", content: "---\nnotify:\n  url: https://hooks.test/x\n  events: [failed]\n---\n" }),
     "PATCH /v1/projects/blog-desk": (b) => ({ ok: true, name: JSON.parse(b).name ?? "blog-desk", renamed: !!JSON.parse(b).name, defaults: { timezone: "Australia/Sydney", budget: null, notify: null }, brokeWebhooks: JSON.parse(b).name ? ["inbound"] : [] }),
   });
-  const tz = await at(s.url, "workspace", "set", "timezone", "Australia/Sydney", "--to", "blog-desk");
-  const notify = await at(s.url, "workspace", "set", "notify", "email", "ops@acme.test", "--to", "blog-desk");
-  const piped = await at(s.url, "workspace", "set", "name", "blog", "--to", "blog-desk");
-  const rename = await at(s.url, "workspace", "set", "name", "blog", "--to", "blog-desk", "--yes");
-  const clear = await at(s.url, "workspace", "clear", "budget", "--to", "blog-desk");
+  const tz = await at(s.url, "project", "set", "timezone", "Australia/Sydney", "--to", "blog-desk");
+  const notify = await at(s.url, "project", "set", "notify", "email", "ops@acme.test", "--to", "blog-desk");
+  const piped = await at(s.url, "project", "set", "name", "blog", "--to", "blog-desk");
+  const rename = await at(s.url, "project", "set", "name", "blog", "--to", "blog-desk", "--yes");
+  const clear = await at(s.url, "project", "clear", "budget", "--to", "blog-desk");
   s.close();
   assert.equal(tz.code, 0, tz.out);
   assert.equal(notify.code, 0, notify.out);
@@ -508,16 +508,16 @@ test("flow hook prints the current URL with a GET and rotates nothing; --json is
 test("account export writes the file and counts what is in it; a 403 says owner only", async () => {
   let refuse = false;
   const body = JSON.stringify({ account: "acme", workspaces: [{}], members: [{}, {}], runs: [{}, {}, {}], ledger: [] });
-  const s = await serve({ "/v1/team/export": () => (refuse ? failing(403, { error: "forbidden" }) : raw(body, "application/json", { "content-disposition": 'attachment; filename="foldrun-acme-export.json"' })) });
+  const s = await serve({ "/v1/organization/export": () => (refuse ? failing(403, { error: "forbidden" }) : raw(body, "application/json", { "content-disposition": 'attachment; filename="foldrun-acme-export.json"' })) });
   const file = tmpFile("export.json");
-  const r = await at(s.url, "account", "export", "--file", file);
+  const r = await at(s.url, "organization", "export", "--file", file);
   refuse = true;
-  const no = await at(s.url, "account", "export", "--file", tmpFile("x.json"));
+  const no = await at(s.url, "organization", "export", "--file", tmpFile("x.json"));
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(fs.readFileSync(file, "utf8"), body);
   assert.match(r.out, /1 projects · 3 runs · 2 members · 0 ledger lines/);
-  assert.match(no.out, /account export is the account owner's alone/);
+  assert.match(no.out, /organization export is the organization owner's alone/);
 });
 
 // ------------------------------------------------------------------ smaller gaps
@@ -582,17 +582,17 @@ test("--help on the new platform verbs contacts nothing", async () => {
   assert.deepEqual(s.seen, []);
 });
 
-test("workspace, bare, reads the settings out of the deployed AGENTS.md", async () => {
+test("project, bare, reads the settings out of the deployed AGENTS.md", async () => {
   const s = await serve({
     "/v1/projects/blog-desk/source": () => ({ path: "AGENTS.md", content: "---\ndescription: The blog.\ntimezone: Australia/Sydney\nbudget: 20/week\n---\n" }),
   });
-  const r = await at(s.url, "workspace", "--to", "blog-desk");
+  const r = await at(s.url, "project", "--to", "blog-desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /description\s+The blog\./);
   assert.match(r.out, /timezone\s+Australia\/Sydney/);
   assert.match(r.out, /budget\s+\$20 per week/);
-  assert.match(r.out, /notify\s+the account's/);
+  assert.match(r.out, /notify\s+the organization's/);
 });
 
 test("runs --outcome (FOL-54) filters on the platform's outcome; needs-you is waiting; an unknown word is refused", async () => {
@@ -711,7 +711,7 @@ test("invoke in an account folder asks for --to and names its projects; a bare -
     // Without --to: never guessed (a deploy may have gone to another name).
     const none = await cli(["invoke", "publish", "--url", s.url, "--token", "k"], { cwd: acct });
     assert.notEqual(none.code, 0);
-    assert.match(none.out, /which project is it in\? pass --to <workspace>, the name `foldrun deploy` printed \(this folder's projects: main/);
+    assert.match(none.out, /which project is it in\? pass --to <project>, the name `foldrun deploy` printed \(this folder's projects: main/);
     const bare = await cli(["invoke", "publish", "--to", "--url", s.url, "--token", "k"], { cwd: acct });
     assert.notEqual(bare.code, 0);
     assert.equal(posts(s).length, 1);

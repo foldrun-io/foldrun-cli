@@ -11,7 +11,7 @@ const ago = (mins: number) => new Date(Date.now() - mins * 60_000).toISOString()
 
 test("usage compute lists the steps waiting for room, with how long and why", async () => {
   const s = await serve({
-    "/v1/team/usage/compute": () => ({
+    "/v1/organization/usage/compute": () => ({
       compute: { vcpu: 8, memGiB: 16, stepVcpu: 4, stepMemGiB: 8, source: "plan" },
       inUse: { vcpu: 8, memGiB: 12, steps: 3 },
       waiting: [
@@ -31,7 +31,7 @@ test("usage compute lists the steps waiting for room, with how long and why", as
 });
 
 test("with nothing waiting, no waiting section", async () => {
-  const s = await serve({ "/v1/team/usage/compute": () => ({ compute: { vcpu: null, memGiB: null, stepVcpu: null, stepMemGiB: null, source: null }, inUse: { vcpu: 0, memGiB: 0, steps: 0 }, waiting: [] }) });
+  const s = await serve({ "/v1/organization/usage/compute": () => ({ compute: { vcpu: null, memGiB: null, stepVcpu: null, stepMemGiB: null, source: null }, inUse: { vcpu: 0, memGiB: 0, steps: 0 }, waiting: [] }) });
   const r = await at(s.url, "usage", "compute");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -42,7 +42,7 @@ test("with nothing waiting, no waiting section", async () => {
 
 test("usage compute shows the account, each workspace and each live run, with disk", async () => {
   const s = await serve({
-    "/v1/team/usage/compute": () => ({
+    "/v1/organization/usage/compute": () => ({
       compute: { vcpu: 8, memGiB: 16, diskGiB: 80, stepVcpu: 4, stepMemGiB: 8, stepDiskGiB: 20, source: "plan" },
       inUse: { vcpu: 3, memGiB: 6, diskGiB: 28, steps: 2 },
       workspaces: [
@@ -66,15 +66,15 @@ test("usage compute shows the account, each workspace and each live run, with di
 
 test("account and workspace set compute send only the figures named, disk included", async () => {
   const s = await serve({
-    "PATCH /v1/team/defaults": () => ({ ok: true, defaults: {} }),
+    "PATCH /v1/organization/defaults": () => ({ ok: true, defaults: {} }),
     "PATCH /v1/projects/desk": () => ({ ok: true }),
     "/v1/projects/desk/source": () => ({ content: "---\nname: desk\n---\n" }),
     "/v1/projects/desk": () => ({ name: "desk" }),
     "/api/jobs": () => ({ jobs: [] }),
   });
-  const a = await at(s.url, "account", "set", "compute", "disk", "40");
-  const w = await at(s.url, "workspace", "set", "compute", "vcpu", "2", "memory", "4", "--to", "desk");
-  const bad = await at(s.url, "account", "set", "compute", "gpus", "1");
+  const a = await at(s.url, "organization", "set", "compute", "disk", "40");
+  const w = await at(s.url, "project", "set", "compute", "vcpu", "2", "memory", "4", "--to", "desk");
+  const bad = await at(s.url, "organization", "set", "compute", "gpus", "1");
   s.close();
   assert.equal(a.code, 0, a.out);
   const patches = s.seen.filter((x) => x.method === "PATCH");
@@ -112,7 +112,7 @@ test("flow compute on a local folder writes the flow's compute:, merged over wha
   const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-flowcompute-")), "acme");
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
-  const ws = path.join(root, "workspaces/main");
+  const ws = path.join(root, "projects/main");
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
   fs.writeFileSync(path.join(ws, "flows/daily.md"), "---\nname: daily\ncompute: { memory: 4Gi }\n---\n\n1. [[writer]] — write\n");
   try {
@@ -140,7 +140,7 @@ test("compute figures below core's bounds are refused before anything is sent or
     [["memory", "0"], /memory is 0\.25 GiB/],
     [["disk", "0.5"], /disk is 1 GiB or more/],
   ] as const) {
-    const r = await at(s.url, "account", "set", "compute", ...args);
+    const r = await at(s.url, "organization", "set", "compute", ...args);
     assert.notEqual(r.code, 0);
     assert.match(r.out, said);
   }
@@ -165,7 +165,7 @@ test("flow compute --dry-run sends nothing to the platform and writes nothing he
   const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-flowdry-")), "acme");
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
-  const ws = path.join(root, "workspaces/main");
+  const ws = path.join(root, "projects/main");
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
   const before = "---\nname: daily\n---\n\n1. [[writer]] — write\n";
   fs.writeFileSync(path.join(ws, "flows/daily.md"), before);
@@ -184,7 +184,7 @@ test("flow compute --dry-run sends nothing to the platform and writes nothing he
 
 test("usage compute prints the runs waiting against the limit, and where a step maximum is the no-plan default", async () => {
   const s = await serve({
-    "/v1/team/usage/compute": () => ({
+    "/v1/organization/usage/compute": () => ({
       compute: { vcpu: null, memGiB: null, stepVcpu: 4, stepMemGiB: 8, stepDiskGiB: 20, source: null, stepDefault: ["stepVcpu", "stepMemGiB", "stepDiskGiB"] },
       inUse: { vcpu: 0, memGiB: 0, steps: 0 },
       waiting: [],
@@ -194,7 +194,7 @@ test("usage compute prints the runs waiting against the limit, and where a step 
   const r = await at(s.url, "usage", "compute");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /one step: up to 4 vCPU · 8 GiB · 20 GiB disk — the most for an account without a plan of its own/);
+  assert.match(r.out, /one step: up to 4 vCPU · 8 GiB · 20 GiB disk — the most for an organization without a plan of its own/);
   assert.match(r.out, /runs waiting for their turn: 12 of 50 — past the limit a new run is refused, not lined up \(20 × 1 at once, at least 50\)/);
 });
 

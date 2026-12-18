@@ -107,9 +107,9 @@ async function session(agentMd: string, models: (n: number) => unknown, files: {
       return { ok: true };
     },
     [`GET ${WS}/source`]: (_b, q) => (q.get("path") === "agents/coder/agent.md" ? { content: agentMd, sha256: `sha-${saved.length}` } : q.get("path") === "AGENTS.md" ? { content: files.project ?? "" } : { content: "" }),
-    "GET /v1/team/agents-md": () => files.account === null ? failing(404, { error: "no route GET /v1/team/agents-md" }) : ({ content: files.account ?? "" }),
+    "GET /v1/organization/agents-md": () => files.account === null ? failing(404, { error: "no route GET /v1/organization/agents-md" }) : ({ content: files.account ?? "" }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "GET /v1/models": () => models(++modelsCalls),
     "POST /v1/messages": (b) => {
       asked.push(JSON.parse(String(b)));

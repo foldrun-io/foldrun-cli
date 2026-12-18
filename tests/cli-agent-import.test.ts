@@ -1,5 +1,5 @@
-// `foldrun new` makes a blank workspace, and `foldrun agent import` brings an
-// agent you already have in another workspace into it — not its memory.
+// `foldrun new` makes a blank project, and `foldrun agent import` brings an
+// agent you already have in another project into it — not its memory.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -24,18 +24,18 @@ function account(): string {
   return path.join(root, "acct");
 }
 
-test("new makes a blank workspace; --starter brings the example", () => {
+test("new makes a blank project; --starter brings the example", () => {
   const acct = account();
   try {
     const r = foldrun(acct, "new", "fresh");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    const ws = path.join(acct, "workspaces", "fresh");
+    const ws = path.join(acct, "projects", "fresh");
     assert.deepEqual(fs.readdirSync(path.join(ws, "agents")), []);
     assert.deepEqual(fs.readdirSync(path.join(ws, "flows")), []);
     assert.ok(fs.existsSync(path.join(ws, "AGENTS.md")));
     const s = foldrun(acct, "new", "example", "--starter");
     assert.equal(s.status, 0, s.stdout + s.stderr);
-    assert.ok(fs.existsSync(path.join(acct, "workspaces", "example", "agents", "researcher", "agent.md")));
+    assert.ok(fs.existsSync(path.join(acct, "projects", "example", "agents", "researcher", "agent.md")));
   } finally {
     fs.rmSync(path.dirname(acct), { recursive: true, force: true });
   }
@@ -45,14 +45,14 @@ test("agent import copies the agent and its skills, not its memory, and refuses 
   const acct = account();
   try {
     assert.equal(foldrun(acct, "new", "fresh").status, 0);
-    const blog = path.join(acct, "workspaces", "blog");
-    // init's first workspace is the starter's: give its writer a skill and a memory.
+    const blog = path.join(acct, "projects", "blog");
+    // init's first project is the starter's: give its writer a skill and a memory.
     fs.mkdirSync(path.join(blog, "agents/writer/skills/house"), { recursive: true });
     fs.writeFileSync(path.join(blog, "agents/writer/skills/house/SKILL.md"), "---\nname: house\ndescription: How we write.\n---\n\nShort.\n");
     fs.mkdirSync(path.join(blog, "agents/writer/memory"), { recursive: true });
     fs.writeFileSync(path.join(blog, "agents/writer/memory/lesson.md"), "---\ntype: Fact\n---\n\nblog only\n");
 
-    const fresh = path.join(acct, "workspaces", "fresh");
+    const fresh = path.join(acct, "projects", "fresh");
     const r = foldrun(fresh, "agent", "import", "blog/writer");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(fs.existsSync(path.join(fresh, "agents/writer/agent.md")));

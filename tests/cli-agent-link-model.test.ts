@@ -24,7 +24,7 @@ const BARE = `---\nname: bare\ndescription: No model of its own.\n---\n\nYou hel
 function desk() {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-link-model-")), "acme");
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
-  const ws = path.join(root, "workspaces/main");
+  const ws = path.join(root, "projects/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   const file = (a: string) => path.join(ws, "agents", a, "agent.md");
   for (const [a, text] of [["writer", WRITER], ["bare", BARE]]) {

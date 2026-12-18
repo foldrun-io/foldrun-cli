@@ -168,7 +168,7 @@ tried again whoever wrote the flow:
 |---|---|
 | the agent's model connection was cut (the worker or the egress proxy restarted) | the agent runs again, up to twice |
 | the model wrote a tool call out as text instead of making it, so nothing ran | the agent runs again once, told what went wrong |
-| a connected account's token (`oauth2` secret) could not be refreshed for a network blip, a 5xx or a 429 | tried three times, about 1 s and 3 s apart; a refusal (revoked, wrong client) is not retried and mails the reconnect link |
+| a connected organization's token (`oauth2` secret) could not be refreshed for a network blip, a 5xx or a 429 | tried three times, about 1 s and 3 s apart; a refusal (revoked, wrong client) is not retried and mails the reconnect link |
 | a `web` provider timed out or answered busy | tried three times, about 2 s and 6 s apart (see the web tool) |
 
 A [command](#commands-in-place-of-a-model) is never run again by itself: only
@@ -548,7 +548,7 @@ normal outcome, recorded as one.
 The shared header has four fields. `name` defaults to the file or folder
 name, and `foldrun check` warns if a declared name differs. `description`
 says what it does and when to use it. `owner` defaults to the project’s
-owner, then the team’s. `metadata` is a YAML map of your own keys. File
+owner, then the organization’s. `metadata` is a YAML map of your own keys. File
 views and API responses can show it, and the runner ignores it.
 
 In the dashboard's Text view, type a frontmatter field, an indented step
@@ -560,7 +560,7 @@ editors, see [Frontmatter in your editor](checks.md#frontmatter-in-your-editor).
 |---|---|
 | `name` | the flow's identity |
 | `description` | what it is for |
-| `owner` | the person who answers for it — an email or a name; unset, the project's `owner:`, then the account's |
+| `owner` | the person who answers for it — an email or a name; unset, the project's `owner:`, then the organization's |
 | `trigger` | how it starts — see below |
 | `schedule` / `timezone` | 5-field cron, and the zone it fires in — which is also the calendar every agent in this flow works to (see below) |
 | `at` | ISO 8601 instant, for `trigger: once` |
@@ -574,7 +574,7 @@ editors, see [Frontmatter in your editor](checks.md#frontmatter-in-your-editor).
 | `filter` | for a `webhook`, `email`, `flow`, `storage` or `websocket` trigger: the fields a delivery must have to start a run — see [Which deliveries start a run](#which-deliveries-start-a-run) |
 | `model` / `effort` | defaults for any setting an agent leaves unset |
 | `budget` | USD per run — a number, or `unlimited`; unset is none. Once a run has spent it, the run asks a person before it starts its next group: continue once, continue with more, or stop ([a run's budget](#a-runs-budget)). An agent already started finishes |
-| `compute` | what one run's agents may hold together at once — `{ vcpu: 2, memory: 4Gi, disk: 20Gi }`, any of them. Each run has its own; it only narrows the project's and account's. An agent past it waits for another of its run's agents to finish; one bigger than it fails at once ([four levels](budgets-and-billing#compute-at-four-levels)) |
+| `compute` | what one run's agents may hold together at once — `{ vcpu: 2, memory: 4Gi, disk: 20Gi }`, any of them. Each run has its own; it only narrows the project's and organization's. An agent past it waits for another of its run's agents to finish; one bigger than it fails at once ([four levels](budgets-and-billing#compute-at-four-levels)) |
 | `overlap` | `skip` or `queue` when a run is already live |
 | `issues` | `stay-open` (the default: a person resolves this flow's [issues](runs#issues)) or `auto-close` (a run that goes fine closes them) |
 | `priority` | `high`, `normal` or `low` — where this flow's runs stand in the queue against everyone else's |
@@ -605,8 +605,8 @@ It resolves nearest-wins, and each level inherits the one above unless it
 says otherwise:
 
 ```
-agent frontmatter → this flow's timezone: → workspace AGENTS.md →
-account AGENTS.md → FOLDRUN_TIMEZONE → UTC
+agent frontmatter → this flow's timezone: → project AGENTS.md →
+organization AGENTS.md → FOLDRUN_TIMEZONE → UTC
 ```
 
 An agent that names its own zone overrides the flow's, for its own work only.
@@ -712,7 +712,7 @@ per connection-hour (`pricing.trigger_socket_hour` in the operator console),
 from the plan credit, then the wallet. **A platform with no price set does
 not sell it**: `foldrun check` and `foldrun deploy` warn
 [config/socket-not-priced](checks#config-socket-not-priced), and no
-connection is opened. An account that cannot pay is refused the same way
+connection is opened. An organization that cannot pay is refused the same way
 until it can.
 
 The flow's trigger card and the **Flows → Triggers** tab show each connection as the
@@ -838,13 +838,13 @@ The rules, all of them:
   deep, 64 conditions, 32 values in a list.
 
 A filtered delivery counts toward nothing: not `idempotency:`, not
-`throttle:`, not `debounce:`, not `disable_after:`. A paused account or
+`throttle:`, not `debounce:`, not `disable_after:`. A paused organization or
 project is still told it is paused first. `filter:` on a `schedule`,
 `once`, `watch` or `manual` flow does nothing, and `foldrun check` says so.
 
 Try a delivery without sending one: the project's **Deliveries** page,
 under *In* in its sidebar, has a **Test filter** box for each filtered flow, `foldrun flow filter <flow> --payload body.json`
-reads the local file (add `--to <workspace>` for the deployed one), and the
+reads the local file (add `--to <project>` for the deployed one), and the
 API is `POST …/flows/<flow>/filter { payload }`.
 
 ### How many of those starts are real
@@ -970,7 +970,7 @@ instead of failing. An agent already started always finishes: the run's
 budget never stops an agent mid-turn and is never split between agents.
 
 What counts as spent: every agent's model tokens at the list price, whoever
-pays for them (the plan, the wallet or the account's own key), the second
+pays for them (the plan, the wallet or the organization's own key), the second
 model's, and on the platform the sandbox seconds and traffic behind them.
 Tools the gateway charges on their own (`web_browse`, `docs_read`) and an
 agent cut off before it reported its cost are not in it yet. Because it is
@@ -1017,7 +1017,7 @@ asks at the terminal and stops at the gate if nobody can answer. Inside a
 
 The budget is your own cap, beside the money path: a plan's credit, then
 the wallet, still pay for every call, and an empty wallet still offers an
-upgrade or a top-up. The project's and the account's caps over time still
+upgrade or a top-up. The project's and the organization's caps over time still
 apply on top.
 
 An agent's own `budget:` — the most it may spend in one run — still stops
@@ -1030,10 +1030,10 @@ almost never means "run two". `queue` starts it but holds it until the live one
 finishes. Unset, runs may overlap.
 
 `priority:` decides where the flow's runs stand when the platform has more
-runs than slots. Accounts take turns first, weighted by lane (see [Budgets
+runs than slots. Organizations take turns first, weighted by lane (see [Budgets
 and billing](budgets-and-billing)), and among runs level on that, `high` goes before `normal` (unset) and `normal`
-before `low`. It adds to the account's lane, so a high flow on a low account
-is normal. The account's `concurrency:` still bounds how many of its runs are
+before `low`. It adds to the organization's lane, so a high flow on a low organization
+is normal. The organization's `concurrency:` still bounds how many of its runs are
 live at once.
 
 ## Grouped by job
@@ -1049,7 +1049,7 @@ under their line. See [The four jobs](four-jobs).
 
 Each setting is independent. The agent's own `model:` or `effort:` wins.
 The flow's frontmatter fills in whatever the agent leaves unset, followed by
-the project and team `AGENTS.md` defaults. If none sets a field, foldrun uses
+the project and organization `AGENTS.md` defaults. If none sets a field, foldrun uses
 its default model or the model's default effort.
 
 ```markdown
@@ -1087,7 +1087,7 @@ setting. See [migration warnings](checks#config-removed-field).
 
 ## The flow page
 
-Open a flow from the project's Flows list (`/dashboard/<workspace>/flows?flow=<name>`) and it is one page: the flow, then its
+Open a flow from the project's Flows list (`/dashboard/<project>/flows?flow=<name>`) and it is one page: the flow, then its
 runs and settings. **Visual | Text** switches between two views of the same
 file, with one shared undo. **Text** is the file in the code editor, the
 flow grammar highlighted and `foldrun check`'s findings on their lines; it
@@ -1219,7 +1219,7 @@ one column per group, left to right, the agents of a group stacked in their colu
 `case:`/`else:` branches are labelled edges, `loop:` is an arc back to the
 group before, `on-fail:` a red dashed line to the rescuer, a `[[flow:x]]` line
 a dashed node, and a fan-out agent a stack. Under each agent hangs its
-team: sub-agents (`subagents:`) on solid lines, consults (`agents:`) on dotted
+organization: sub-agents (`subagents:`) on solid lines, consults (`agents:`) on dotted
 ones, plus the model, the tool count and whether it **may ask you** (`ask` in
 `tools:`). Problems `foldrun check` would report sit on the node they are about.
 
@@ -1313,15 +1313,15 @@ the canvas itself, as text. Undo's counterpart is `foldrun history restore
 Every file you edit in the dashboard has its saved versions in one place:
 the page's **•••** menu → **Versions** — a flow, an agent, an eval, a skill,
 a tool, a hook, a knowledge or memory file, the project's AGENTS.md
-(Settings) and the team library's files alike, and the open file in
+(Settings) and the organization library's files alike, and the open file in
 **Files**. The sheet lists the latest 200 versions — who saved it, when and with what
-message — the same list `GET …/history` serves (for example, `GET /v1/tools/history`
+message — the same list `GET …/history` serves (for example, `GET /v1/organization/tools/history`
 for the library; the CLI's `--limit` reaches older ones). Pick one to see how it differs from the file as it is now.
 **Restore this version** writes that version's text back as a new version,
 `restored <rev> from Versions`, so a restore is undone the same way. It is
 refused, and nothing is written, if the file changed after the sheet opened
 (a canvas edit in another tab, a deploy): reopen Versions to see the newer
-one first. From a terminal: `foldrun history flows/<file>.md --to <workspace>`
+one first. From a terminal: `foldrun history flows/<file>.md --to <project>`
 lists the versions and `foldrun history restore flows/<file>.md --id <revision>`
 restores one; `--library` does the same for a library file
 (`foldrun history tools/<name>/tool.md --library`).
@@ -1358,7 +1358,7 @@ asks first. From a terminal, `foldrun invoke <flow> --inputs <name>` sends
 the same set.
 `foldrun flow inputs <flow>` lists the sets as the menu does, and
 `foldrun flow inputs save <flow> <name> --task "…"` saves one into the
-inputs file — in this folder, or the deployed copy with `--to <workspace>`.
+inputs file — in this folder, or the deployed copy with `--to <project>`.
 
 ### Draft with AI
 
@@ -1373,7 +1373,7 @@ press Save and confirm; then each file is saved as an ordinary revision.
 
 The model is the project's own Anthropic-format `provider:` when it has
 one (a Chat-Completions provider is refused), else the platform's models,
-billed to the account like a run (one ledger line, flow `ai-draft`). A
+billed to the organization like a run (one ledger line, flow `ai-draft`). A
 description is at most 4,000 characters and an answer at most 8,000 tokens.
 Drafting needs the editor role.
 

@@ -47,7 +47,7 @@ const agent = (name: string, extra = "", description = `The ${name}.`) =>
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-patterns-")), "acme");
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
-  const ws = path.join(root, "workspaces/main");
+  const ws = path.join(root, "projects/main");
   fs.rmSync(path.join(ws, "flows"), { recursive: true, force: true });
   fs.rmSync(path.join(ws, "agents"), { recursive: true, force: true });
   fs.rmSync(path.join(ws, "evals"), { recursive: true, force: true });
@@ -140,7 +140,7 @@ const CASES: [string, string[], any][] = [
   ["wait", ["--at", "2", "--wait", "30m"], { op: "options", step: 1, set: { wait: "30m" } }],
   ["wait (event)", ["--at", "2", "--wait", "event"], { op: "options", step: 1, set: { wait: "event" } }],
   ["rescue", ["--at", "2", "--on-fail", "fixer"], { op: "options", step: 1, set: { "on-fail": "fixer" } }],
-  ["command", ["--at", "3", "--run", 'node "workspace/scripts/check.mjs" --strict'], { op: "options", step: 2, set: { run: 'node "workspace/scripts/check.mjs" --strict' } }],
+  ["command", ["--at", "3", "--run", 'node "project/scripts/check.mjs" --strict'], { op: "options", step: 2, set: { run: 'node "project/scripts/check.mjs" --strict' } }],
   ["subflow", ["--flow", "digest", "--after", "0"], { op: "insert", target: "digest", subflow: true, at: { rail: 0 } }],
 ];
 
@@ -305,7 +305,7 @@ test("a sub-agent with no description needs one: --description, or it refuses wi
   assert.match(fs.readFileSync(path.join(ws, "agents/writer/agent.md"), "utf8"), /^subagents: \[bare\]$/m);
 });
 
-test("flow show draws the groups, the chips and each agent's team — plain text on a pipe", () => {
+test("flow show draws the groups, the chips and each agent's sub-agents and consultees — plain text on a pipe", () => {
   const { root, ws } = desk();
   run(root, "flow", "add", "publish", "parallel", "--agent", "fixer", "--group", "2");
   run(root, "flow", "add", "publish", "loop", "--at", "editor", "--loop", "2", "--until", "SHIP");

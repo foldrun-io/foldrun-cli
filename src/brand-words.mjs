@@ -136,7 +136,7 @@ export const GIVEN_KODER = new Set();
  *  a file, a diff, the docs, a flow's markdown), so only its help and its error line are rewritten (Codex,
  *  five rounds: an exclusion list kept missing one). */
 export const OWN_WORDS = Object.freeze(
-  new Set(["login", "logout", "accounts", "doctor", "update", "gateway", "billing", "usage", "version"]),
+  new Set(["login", "logout", "profiles", "doctor", "update", "gateway", "billing", "usage", "version"]),
 );
 
 /**

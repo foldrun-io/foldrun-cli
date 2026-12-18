@@ -135,7 +135,7 @@ async function platform(reply: () => unknown = () => sse("Done, the login page k
     [`GET ${WS}/sessions/code-box/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/billing/coding-plan": () => ({ plan: { plan: "pro" }, allowance: { room: true, extraUsage: false, windows: [{ name: "month", usedPct: 42, resetsAt: "2026-12-31T00:00:00Z" }] }, entitlement: { kind: "subscription" } }),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro" }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro" }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": reply,
   });
   return s;

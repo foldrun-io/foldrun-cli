@@ -21,7 +21,7 @@ import path from "node:path";
  */
 export const PLATFORM_VERBS = Object.freeze(
   new Set([
-    "a2a", "account", "accounts", "agent", "ai", "answer", "api", "approvals", "approve", "assistant", "audit",
+    "a2a", "agent", "ai", "answer", "api", "approvals", "approve", "assistant", "audit",
     "backups", "billing", "browser", "changelog", "check", "code", "connect", "customers", "deploy", "docs",
     "doctor", "eval", "export", "extract", "find", "flags", "flow", "gallery", "gateway", "guide", "help",
     "history", "home", "hook", "hooks", "identity", "import", "inbox", "init", "insights", "invoke", "issues",
@@ -29,8 +29,8 @@ export const PLATFORM_VERBS = Object.freeze(
     "notify", "observe", "onboarding", "open", "preferences", "probe", "profiles", "promote", "proposal",
     "proposals", "pull", "reject", "repo", "report", "rerun", "restore", "run", "runs", "runtimes",
     "schedule", "secrets", "sessions", "signup", "snapshot", "source", "status", "stop", "storage",
-    "switch", "talk", "team", "text", "tool", "triggers", "update", "usage", "use", "version", "webhooks",
-    "whoami", "workspace", "workspaces",
+    "switch", "talk", "text", "tool", "triggers", "update", "usage", "use", "version", "webhooks",
+    "whoami", "organization", "project", "projects",
   ]),
 );
 

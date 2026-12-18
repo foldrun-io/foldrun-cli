@@ -127,7 +127,7 @@ test("on a terminal: a chain whose last part fails silently shows ✗ exit 1 on 
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-fc/messages`]: () => ({ messages: [] }),
     "GET /v1/me": () => signIn(s.url),
-    "GET /v1/team/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+    "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": () => {
       calls++;
       if (calls === 1) return sse([{ type: "tool_use", id: "b1", name: "Bash", input: { command: "printf ' docs/api-usage.md | 70 +++\\n' && false" } }]);

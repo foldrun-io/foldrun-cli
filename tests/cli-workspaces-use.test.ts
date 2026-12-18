@@ -1,4 +1,4 @@
-// `foldrun workspaces use <name>`: the project a signed-in profile's commands
+// `foldrun projects use <name>`: the project a signed-in profile's commands
 // use when they name none. Kept on the profile (one account on one
 // platform), checked on the platform before it is kept, and never over
 // --to, a --token, or another platform.
@@ -51,7 +51,7 @@ test("use checks the project, keeps it on the profile, and a command without --t
   const s = await platform();
   t.after(() => s.close());
   const h = home(s.url);
-  const set = await run(h, ["workspaces", "use", "desk"]);
+  const set = await run(h, ["projects", "use", "desk"]);
   assert.equal(set.code, 0, set.out + set.err);
   assert.match(set.out, /desk.*is the project for acme/);
   assert.equal(saved(h), "desk");
@@ -60,15 +60,15 @@ test("use checks the project, keeps it on the profile, and a command without --t
   const ls = await run(h, ["source", "ls"]);
   assert.equal(ls.code, 0, ls.out + ls.err);
   assert.match(ls.out, /AGENTS\.md/);
-  assert.match(ls.err, /project desk \(foldrun workspaces use\)/);
+  assert.match(ls.err, /project desk \(foldrun projects use\)/);
   assert.ok(s.seen.some((r) => r.url === "/v1/projects/desk/source"));
 
   assert.equal((await run(h, ["library", "skills", "ls"])).code, 0);
   assert.equal(s.seen.at(-1)!.headers["anthropic-workspace-id"], "desk");
-  assert.equal((await run(h, ["library", "skills", "ls", "--team"])).code, 0);
+  assert.equal((await run(h, ["library", "skills", "ls", "--organization"])).code, 0);
   assert.equal(s.seen.at(-1)!.headers["anthropic-workspace-id"], undefined);
 
-  const shown = await run(h, ["workspaces", "use", "--json"]);
+  const shown = await run(h, ["projects", "use", "--json"]);
   assert.deepEqual(JSON.parse(shown.out), { profile: "acme", url: s.url, workspace: "desk" });
 });
 
@@ -79,7 +79,7 @@ test("--to still wins over the default", async (t) => {
   const ls = await run(h, ["source", "ls", "--to", "other"]);
   assert.equal(ls.code, 0, ls.out + ls.err);
   assert.match(ls.out, /OTHER\.md/);
-  assert.doesNotMatch(ls.err, /foldrun workspaces use/);
+  assert.doesNotMatch(ls.err, /foldrun projects use/);
   assert.ok(!s.seen.some((r) => r.url === "/v1/projects/desk/source"));
 });
 
@@ -87,9 +87,9 @@ test("a project the platform does not have is refused and nothing is kept", asyn
   const s = await platform();
   t.after(() => s.close());
   const h = home(s.url);
-  const r = await run(h, ["workspaces", "use", "nope"]);
+  const r = await run(h, ["projects", "use", "nope"]);
   assert.notEqual(r.code, 0);
-  assert.match(r.out + r.err, /no project "nope" on .* workspaces new nope --platform/);
+  assert.match(r.out + r.err, /no project "nope" on .* projects new nope --platform/);
   assert.equal(saved(h), undefined);
 });
 
@@ -106,7 +106,7 @@ test("never with --token or FOLDRUN_TOKEN, and never on another platform than th
   const other = await run(h, ["source", "ls", "--url", elsewhere.url]);
   assert.notEqual(other.code, 0, "the default is the profile's platform's, not another's");
   assert.equal(elsewhere.seen.filter((r) => r.url.endsWith("/source")).length, 0);
-  const refused = await run(h, ["workspaces", "use", "desk", "--url", s.url, "--token", "k"]);
+  const refused = await run(h, ["projects", "use", "desk", "--url", s.url, "--token", "k"]);
   assert.notEqual(refused.code, 0);
   assert.match(refused.out + refused.err, /kept on a signed-in profile/);
 });
@@ -115,10 +115,10 @@ test("--clear forgets it; a name that is not a project name is refused before an
   const s = await platform();
   t.after(() => s.close());
   const h = home(s.url, { workspace: "desk" });
-  const cleared = await run(h, ["workspaces", "use", "--clear"]);
+  const cleared = await run(h, ["projects", "use", "--clear"]);
   assert.equal(cleared.code, 0, cleared.out + cleared.err);
   assert.equal(saved(h), undefined);
-  const bad = await run(h, ["workspaces", "use", "../x"]);
+  const bad = await run(h, ["projects", "use", "../x"]);
   assert.notEqual(bad.code, 0);
   assert.equal(s.seen.length, 0);
 });
@@ -129,7 +129,7 @@ test("commands that guess from the folder take the default from a folder that is
   const h = home(s.url, { workspace: "desk" });
   for (const args of [["storage", "ls"], ["history"], ["agent", "run", "a", "--task", "x"]]) {
     const r = await run(h, args);
-    assert.match(r.err, /project desk \(foldrun workspaces use\)/, args.join(" "));
+    assert.match(r.err, /project desk \(foldrun projects use\)/, args.join(" "));
   }
   const urls = s.seen.map((r) => `${r.method} ${r.url}`);
   assert.ok(urls.includes("GET /v1/projects/desk/storage"), urls.join(" | "));
@@ -188,11 +188,11 @@ test("the notice is said even with --json (on stderr; stdout stays JSON), and --
     if (String(url) !== "https://saved.example/v1/projects/desk/vocabulary") throw new Error("unexpected URL: " + url);
     return Response.json({ agents: ["saved-agent"] });
   };`);
-  const ls = await run(h, ["workspace", "vocabulary", "--json"], { KODER_SITE: "" }, undefined, ["--import", stub]);
+  const ls = await run(h, ["project", "vocabulary", "--json"], { KODER_SITE: "" }, undefined, ["--import", stub]);
   assert.equal(ls.code, 0, ls.out + ls.err);
   assert.deepEqual(JSON.parse(ls.out).agents, ["saved-agent"]);
-  assert.match(ls.err, /project desk \(foldrun workspaces use\)/);
-  const cleared = await run(h, ["workspaces", "use", "--clear", "--json"]);
+  assert.match(ls.err, /project desk \(foldrun projects use\)/);
+  const cleared = await run(h, ["projects", "use", "--clear", "--json"]);
   assert.deepEqual(JSON.parse(cleared.out), { profile: "acme", url, workspace: null });
 });
 
@@ -244,7 +244,7 @@ test("editor commands resolve the signed-in API and the project folder with eith
     throw new Error("unexpected editor request " + url);
   };`);
   const env = { KODER_SITE: "" };
-  const vocab = await run(h, ["workspace", "vocabulary"], env, cwd, ["--import", stub]);
+  const vocab = await run(h, ["project", "vocabulary"], env, cwd, ["--import", stub]);
   assert.equal(vocab.code, 0, vocab.err);
   assert.match(vocab.out, "projectVocabulary" in api ? /agents \(1\)\s+writer/ : /agents \(1\)\s+deployed/);
   for (const extra of [[], ["--url", app]]) {
@@ -257,7 +257,7 @@ test("editor commands resolve the signed-in API and the project folder with eith
 test("vocabulary refuses --local with --to before choosing either project", async (t) => {
   const h = home("https://api.example");
   t.after(() => fs.rmSync(h, { recursive: true, force: true }));
-  const r = await run(h, ["workspace", "vocabulary", "--local", "--to", "beta"], { KODER_SITE: "" }, h);
+  const r = await run(h, ["project", "vocabulary", "--local", "--to", "beta"], { KODER_SITE: "" }, h);
   assert.equal(r.code, 1);
   assert.match(r.err, /--local.*--to/);
 });
@@ -280,7 +280,7 @@ test("deployed vocabulary asks for agent scopes and retries older platforms in t
         : { skills: [], agentLocal: [{ agent: "writer", skills: [] }] });
     };`);
   for (const older of ["", "1"]) {
-    const r = await run(h, ["workspace", "vocabulary", "--to", "desk", "--json"], { KODER_SITE: "", OLDER_PLATFORM: older }, h, ["--import", stub]);
+    const r = await run(h, ["project", "vocabulary", "--to", "desk", "--json"], { KODER_SITE: "", OLDER_PLATFORM: older }, h, ["--import", stub]);
     assert.equal(r.code, 0, r.err);
     const scripts = ["scripts/edit.py"];
     assert.deepEqual(JSON.parse(r.out), older ? { scripts, skills: [] } : { skills: [], agentLocal: [{ agent: "writer", skills: [] }] });
@@ -294,7 +294,7 @@ test("vocabulary requires a project value for an explicit --to inside a local pr
   const stub = path.join(h, "offline.mjs");
   fs.writeFileSync(stub, 'globalThis.fetch = () => { throw new Error("unexpected platform request"); };');
   for (const value of [[], [""], ["  "]]) {
-    const r = await run(h, ["workspace", "vocabulary", "--to", ...value, "--json"], { KODER_SITE: "" }, h, ["--import", stub]);
+    const r = await run(h, ["project", "vocabulary", "--to", ...value, "--json"], { KODER_SITE: "" }, h, ["--import", stub]);
     assert.equal(r.code, 1, r.out);
     assert.match(r.err, /--to.*project name/i);
     assert.equal(r.out, "");
@@ -307,7 +307,7 @@ test("text vocabulary shows a private skill exclusion even when it is the only o
   const stub = path.join(h, "vocabulary.mjs");
   fs.writeFileSync(stub, `globalThis.fetch = async () => Response.json({skills: ["edit"],
     agentLocal: [{agent: "writer", skills: [{name: "edit", modelMayStart: false}]}]});`);
-  const r = await run(h, ["workspace", "vocabulary", "--to", "desk"], { KODER_SITE: "" }, h, ["--import", stub]);
+  const r = await run(h, ["project", "vocabulary", "--to", "desk"], { KODER_SITE: "" }, h, ["--import", stub]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /skills \(1\)\s+edit/);
   assert.match(r.out, /agents\/writer \(1\)\s+edit \(excluded from skill completions\)/);

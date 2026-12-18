@@ -1,9 +1,10 @@
-// `workspace/storage/…` is the documented spelling; `../../storage/…` still
+// `project/storage/…` is the documented spelling; `../../storage/…` still
 // works. `foldrun check` mentions the old one as info — never an error, and
 // not a warning either: the path resolves, so nothing is wrong.
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -33,18 +34,64 @@ function workspace(csv: string): string {
   return ws;
 }
 
-test("check: ../../storage is an info hint and passes; workspace/storage is silent", () => {
-  const old = workspace("../../storage/queue.csv");
-  const fresh = workspace("workspace/storage/queue.csv");
+const corePin = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).dependencies["@foldrun/core"];
+
+test("check accepts the runtime paths supported by core 77.0.0", { skip: corePin !== "77.0.0" }, () => {
+  for (const spelling of ["../../storage", "workspace/storage"]) {
+    const dir = workspace(`${spelling}/queue.csv`);
+    try {
+      if (!spelling.startsWith("../")) {
+        const flow = path.join(dir, "flows/weekly.md");
+        fs.appendFileSync(flow, `   inputs: ${spelling}/queue.csv\n`);
+      }
+      const result = foldrun("check", dir, "--local", "--json");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      if (spelling === "../../storage") assert.match(result.stdout, /paths\/(?:workspace|project)-spelling/);
+    } finally {
+      fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+    }
+  }
+});
+
+test("check suggests project/ for both older spellings and accepts all three", { skip: corePin === "77.0.0" && "requires the core release with project/ runtime paths" }, () => {
+  for (const spelling of ["../../storage", "workspace/storage", "project/storage"]) {
+    const dir = workspace(`${spelling}/queue.csv`);
+    try {
+      if (!spelling.startsWith("../")) {
+        const flow = path.join(dir, "flows/weekly.md");
+        fs.appendFileSync(flow, `   inputs: ${spelling}/queue.csv\n`);
+      }
+      const result = foldrun("check", dir, "--local", "--json");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      if (spelling === "project/storage") assert.doesNotMatch(result.stdout, /paths\/project-spelling/);
+      else assert.match(result.stdout, /paths\/project-spelling/);
+    } finally {
+      fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+    }
+  }
+});
+
+test("a saved baseline still hides unchanged ../../storage findings", () => {
+  const dir = workspace("../../storage/queue.csv");
   try {
-    const a = foldrun("check", old, "--local");
-    assert.equal(a.status, 0, a.stdout + a.stderr);
-    assert.match(a.stdout, /info .*\.\.\/\.\.\/storage/);
-    const b = foldrun("check", fresh, "--local");
-    assert.equal(b.status, 0, b.stdout + b.stderr);
-    assert.doesNotMatch(b.stdout, /\.\.\/\.\.\/storage/);
+    const rule = "paths/workspace-spelling";
+    const file = "flows/weekly.md";
+    const findings = [
+      '"scan" writes ../../storage or ../../state in verify:',
+      '"writer" writes ../../storage or ../../state in each: rows of',
+    ].map((message) => ({
+      rule, file,
+      fingerprint: createHash("sha256").update([rule, file, message].join("\0")).digest("hex").slice(0, 16),
+    }));
+    const baseline = path.join(dir, ".foldrun", "check-baseline.json");
+    fs.mkdirSync(path.dirname(baseline));
+    fs.writeFileSync(baseline, JSON.stringify({ version: 1, findings }));
+    const result = foldrun("check", dir, "--local", "--json");
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const found = JSON.parse(result.stdout);
+    assert.equal(found.baselined, 2);
+    assert.ok(!found.findings.some((finding: { rule: string }) => /paths\/(?:project|workspace)-spelling/.test(finding.rule)));
   } finally {
-    fs.rmSync(path.dirname(old), { recursive: true, force: true });
-    fs.rmSync(path.dirname(fresh), { recursive: true, force: true });
+    fs.rmSync(path.dirname(dir), { recursive: true, force: true });
   }
 });

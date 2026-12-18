@@ -26,7 +26,7 @@ test("audit: one page of the log, with the filters as query parameters", async (
   assert.equal(q.get("action"), "apikey");
   assert.equal(q.get("actor"), "owner@acme.test");
   assert.equal(q.get("workspace"), "leads");
-  assert.match(r.out, /support\.viewed\s+support:boss@foldrun\.io\s+support viewed your account: Ticket 42/);
+  assert.match(r.out, /support\.viewed\s+support:boss@foldrun\.io\s+support viewed your organization: Ticket 42/);
   assert.match(r.out, /apikey\.created\s+owner@acme\.test\s+ci · fr_api_abcdef12… · editor/);
   assert.match(r.out, /secret\.set[\s\S]*CRM_TOKEN/);
   assert.match(r.out, /3 entries/);
@@ -110,14 +110,14 @@ test("keys create --to <ws> sends the scope, as --workspaces does (never an all-
   assert.deepEqual(JSON.parse(s.seen[0].body).workspaces, ["leads"]);
   assert.equal((await at(s.url, "keys", "create", "ci", "--to", "leads, blog")).code, 0);
   assert.deepEqual(JSON.parse(s.seen[1].body).workspaces, ["leads", "blog"]);
-  assert.equal((await at(s.url, "keys", "create", "ci", "--workspaces", "leads")).code, 0);
+  assert.equal((await at(s.url, "keys", "create", "ci", "--projects", "leads")).code, 0);
   assert.deepEqual(JSON.parse(s.seen[2].body).workspaces, ["leads"]);
   s.close();
 });
 
 test("keys create --to refuses, before any request, when the scope is empty, bare or doubled", async () => {
   const s = await serve({ "POST /v1/keys": () => ({ ok: true, key: "fr_api_new", id: "k9", workspaces: null }) });
-  for (const args of [["--to"], ["--to", ","], ["--to", "a", "--workspaces", "b"]]) {
+  for (const args of [["--to"], ["--to", ","], ["--to", "a", "--projects", "b"]]) {
     const r = await at(s.url, "keys", "create", "ci", ...args);
     assert.notEqual(r.code, 0, args.join(" "));
   }

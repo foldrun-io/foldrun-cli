@@ -50,7 +50,7 @@ const agent = (name: string) => `---\nname: ${name}\ndescription: The ${name}.\n
 function desk(): { root: string; ws: string } {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-parity2-")), "acme");
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
-  const ws = path.join(root, "workspaces/main");
+  const ws = path.join(root, "projects/main");
   for (const d of ["flows", "agents", "evals"]) fs.rmSync(path.join(ws, d), { recursive: true, force: true });
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
   fs.writeFileSync(path.join(ws, "flows/publish.md"), FLOW);
@@ -322,12 +322,12 @@ test("history --library lists a library file's versions, and restore writes one 
   const now = "---\nname: aweger\n---\nnow\n";
   const then = "---\nname: aweger\n---\nthen\n";
   const s = await serve({
-    "/v1/tools/history": (_b, q) =>
+    "/v1/organization/tools/history": (_b, q) =>
       q.get("id")
         ? { id: q.get("id"), at: "2026-12-01T00:00:00Z", by: "matt", commit: null, files: [{ path: q.get("path"), before: "x", after: then, diff: [] }] }
         : { revisions: [{ id: "r-lib-1", at: "2026-12-01T00:00:00Z", by: "matt", message: "saved aweger", commit: null, paths: ["aweger/tool.md"] }] },
-    "/v1/tools": (_b, q) => ({ path: q.get("path"), content: now, sha256: sha(now) }),
-    "PUT /v1/tools": () => ({ ok: true }),
+    "/v1/organization/tools": (_b, q) => ({ path: q.get("path"), content: now, sha256: sha(now) }),
+    "PUT /v1/organization/tools": () => ({ ok: true }),
   });
   const list = await at(s.url, "history", "tools/aweger/tool.md", "--library");
   const yes = await at(s.url, "history", "restore", "tools/aweger/tool.md", "--library", "--id", "r-lib-1", "--yes");
@@ -335,17 +335,17 @@ test("history --library lists a library file's versions, and restore writes one 
   s.close();
   assert.equal(list.code, 0, list.out);
   assert.match(list.out, /r-lib-1[\s\S]*saved aweger[\s\S]*aweger\/tool\.md/);
-  assert.equal(s.seen.find((x) => x.url === "/v1/tools/history" && !x.query.get("id"))!.query.get("path"), "aweger/tool.md", "the path is on the shelf, as every library route takes it");
+  assert.equal(s.seen.find((x) => x.url === "/v1/organization/tools/history" && !x.query.get("id"))!.query.get("path"), "aweger/tool.md", "the path is on the shelf, as every library route takes it");
   assert.equal(yes.code, 0, yes.out);
-  assert.deepEqual(writes(s), [{ method: "PUT", url: "/v1/tools", body: { path: "aweger/tool.md", content: then, message: "restored r-lib-1 from Versions", ifMatch: sha(now) } }]);
+  assert.deepEqual(writes(s), [{ method: "PUT", url: "/v1/organization/tools", body: { path: "aweger/tool.md", content: then, message: "restored r-lib-1 from Versions", ifMatch: sha(now) } }]);
   assert.equal(bad.code, 1);
   assert.match(bad.out, /kind is skills \| tools/);
 });
 
 test("history restore --library refuses a version the history kept only as a size note", async () => {
   const s = await serve({
-    "/v1/tools/history": (_b, q) => ({ id: q.get("id"), at: "2026-12-01T00:00:00Z", by: "matt", commit: null, files: [{ path: q.get("path"), before: "x", after: "[300000 bytes — too large to keep inline]", diff: [] }] }),
-    "/v1/tools": () => ({ content: "now", sha256: "x" }),
+    "/v1/organization/tools/history": (_b, q) => ({ id: q.get("id"), at: "2026-12-01T00:00:00Z", by: "matt", commit: null, files: [{ path: q.get("path"), before: "x", after: "[300000 bytes — too large to keep inline]", diff: [] }] }),
+    "/v1/organization/tools": () => ({ content: "now", sha256: "x" }),
   });
   const r = await at(s.url, "history", "restore", "tools/big/run.mjs", "--library", "--id", "r1", "--yes");
   s.close();
@@ -365,14 +365,14 @@ test("schedule tick POSTs the tick and says what fired", async () => {
   assert.deepEqual(writes(s).map((w) => w.url), ["/v1/schedule"]);
 });
 
-test("library ls / cat / put / rm go to /v1/<kind>", async () => {
+test("library ls / cat / put / rm go to /v1/organization/<kind>", async () => {
   const s = await serve({
-    "/v1/team/skills": (_b, q) => (q.get("path") ? { path: q.get("path"), content: "# house style\n" } : { kind: "skills", entries: [{ name: "house-style", description: "How we write." }] }),
-    "/v1/tools": () => ({ entries: [] }),
-    "/v1/knowledge": () => ({ entries: [] }),
-    "/v1/memory": () => ({ entries: [] }),
-    "PUT /v1/team/skills": () => ({ ok: true }),
-    "DELETE /v1/team/skills": () => ({ ok: true }),
+    "/v1/organization/skills": (_b, q) => (q.get("path") ? { path: q.get("path"), content: "# house style\n" } : { kind: "skills", entries: [{ name: "house-style", description: "How we write." }] }),
+    "/v1/organization/tools": () => ({ entries: [] }),
+    "/v1/organization/knowledge": () => ({ entries: [] }),
+    "/v1/organization/memory": () => ({ entries: [] }),
+    "PUT /v1/organization/skills": () => ({ ok: true }),
+    "DELETE /v1/organization/skills": () => ({ ok: true }),
   });
   const ls = await at(s.url, "library");
   const cat = await at(s.url, "library", "cat", "skills/house-style/SKILL.md");
@@ -390,8 +390,8 @@ test("library ls / cat / put / rm go to /v1/<kind>", async () => {
   assert.equal(rm.code, 0, rm.out);
   assert.equal(bad.code, 1);
   assert.deepEqual(writes(s), [
-    { method: "PUT", url: "/v1/team/skills", body: { path: "house-style/SKILL.md", content: "# new\n" } },
-    { method: "DELETE", url: "/v1/team/skills", body: { path: "house-style" } },
+    { method: "PUT", url: "/v1/organization/skills", body: { path: "house-style/SKILL.md", content: "# new\n" } },
+    { method: "DELETE", url: "/v1/organization/skills", body: { path: "house-style" } },
   ]);
 });
 
@@ -605,7 +605,7 @@ test("billing plans / plan / cancel / resume / limit / top-up / card — the fol
   for (const r of [typo, cents]) assert.equal(r.code, 1, r.out);
   assert.match(top.out, /https:\/\/checkout\.stripe\.com\/c\/1/);
   assert.equal(card.code, 1);
-  assert.match(card.out, /is the account owner's, signed in to the dashboard — a key cannot change billing\. Open http.*\/dashboard\/billing\/plans/);
+  assert.match(card.out, /is the organization owner's, signed in to the dashboard — a key cannot change billing\. Open http.*\/dashboard\/billing\/plans/);
   assert.deepEqual(writes(s).map((w) => [w.method, w.url, w.body]), [
     ["POST", "/v1/billing/coding-plan", { plan: "max", maxUsd: 100, period: "2026-12-20T00:00:00Z", from: "pro" }],
     ["DELETE", "/v1/billing/coding-plan", null],
@@ -643,12 +643,12 @@ test("billing against a platform older than 23 Nov 2026: a limit, a resume or a 
   assert.deepEqual(writes(s), []);
 });
 
-test("api version shows the pin and limits; pin and unpin PATCH /v1/team/api", async () => {
+test("api version shows the pin and limits; pin and unpin PATCH /v1/organization/api", async () => {
   const facts = (pinned: string | null) => ({
     version: { current: "2026-10-01", pinned, effective: pinned ?? "2026-10-01", supported: ["2026-09-25", "2026-10-01"], supportMonths: 12 },
     limits: { plan: "free", windowSeconds: 60, perCredential: { read: 300, write: 60 }, perAccount: { read: 900, write: 180 } },
   });
-  const s = await serve({ "GET /v1/team/api": () => facts(null), "PATCH /v1/team/api": (b) => facts(JSON.parse(b).version) });
+  const s = await serve({ "GET /v1/organization/api": () => facts(null), "PATCH /v1/organization/api": (b) => facts(JSON.parse(b).version) });
   const show = await at(s.url, "api", "version");
   const pin = await at(s.url, "api", "version", "pin", "2026-09-25");
   const unpin = await at(s.url, "api", "version", "unpin");
@@ -672,17 +672,17 @@ test("api version shows the last 30 days by version, and a deprecated route with
     versions: [{ version: "2026-10-01", requests: 412, lastSeen: "2026-10-13T09:00:00Z" }],
     deprecated: [{ route: "DELETE /api/old", requests: 7, lastSeen: "2026-10-12T22:00:00Z", deprecatedAt: "2026-09-01", sunsetAt: "2027-03-01T00:00:00Z", link: "https://docs.foldrun.io/api-usage", callers: [{ credential: 'key "ci" (fr_ab12cd34ef…)', requests: 7, lastSeen: "2026-10-12T22:00:00Z" }] }],
   };
-  const s = await serve({ "GET /v1/team/api": () => ({ ...base, usage }) });
+  const s = await serve({ "GET /v1/organization/api": () => ({ ...base, usage }) });
   const r = await at(s.url, "api", "version");
   s.close();
   assert.match(r.out, /your use\s+last 30 days: 2026-10-01 412 \(last 2026-10-13\)/);
   assert.match(r.out, /deprecated\s+DELETE \/api\/old — 7 requests, last 2026-10-12; stops answering 2027-03-01 · https:\/\/docs\.foldrun\.io\/api-usage/);
   assert.match(r.out, /key "ci" \(fr_ab12cd34ef…\): 7, last 2026-10-12/);
-  const quiet = await serve({ "GET /v1/team/api": () => ({ ...base, usage: { days: 30, versions: [], deprecated: [] } }) });
+  const quiet = await serve({ "GET /v1/organization/api": () => ({ ...base, usage: { days: 30, versions: [], deprecated: [] } }) });
   const q = await at(quiet.url, "api", "version");
   quiet.close();
   assert.match(q.out, /no API requests in the last 30 days/);
-  const old = await serve({ "GET /v1/team/api": () => base });
+  const old = await serve({ "GET /v1/organization/api": () => base });
   const o = await at(old.url, "api", "version");
   old.close();
   assert.doesNotMatch(o.out, /your use/, "an older platform sends no usage; nothing is said about it");
@@ -703,7 +703,7 @@ test("preferences shows and sets the theme", async () => {
 test("changelog prints each release's notes; find prints ranked hits", async () => {
   const s = await serve({
     "/v1/changelog": (_b, q) => ({ version: "v2026.10.02.1", limit: q.get("limit"), releases: [{ version: "v2026.10.02.1", released_at: "2026-10-02T00:00:00Z", previous: null, components: {}, notes: { features: [{ subject: "canvas paste" }], fixes: ["a fix"], docs: [], other: [] } }] }),
-    "/v1/team/search": (_b, q) => ({ hits: q.get("q") === "digest" ? [{ kind: "flow", title: "digest", subtitle: "schedule · 0 9 * * 1", workspace: "blog-desk", href: "/x" }, { kind: "run", title: "run-9", subtitle: "digest — good", workspace: "blog-desk", status: "completed", href: "/y" }] : [] }),
+    "/v1/organization/search": (_b, q) => ({ hits: q.get("q") === "digest" ? [{ kind: "flow", title: "digest", subtitle: "schedule · 0 9 * * 1", workspace: "blog-desk", href: "/x" }, { kind: "run", title: "run-9", subtitle: "digest — good", workspace: "blog-desk", status: "completed", href: "/y" }] : [] }),
   });
   const cl = await at(s.url, "changelog", "--limit", "3");
   const f = await at(s.url, "find", "digest");
@@ -716,13 +716,13 @@ test("changelog prints each release's notes; find prints ranked hits", async () 
   assert.match(none.out, /nothing matches "zzz"/);
 });
 
-test("find on a platform from before FOL-518: /v1/team/search answers 404, the old /v1/search is asked", async () => {
+test("find on a platform from before FOL-518: /v1/organization/search answers 404, the old /v1/search is asked", async () => {
   const s = await serve({ "/v1/search": () => ({ hits: [{ kind: "flow", title: "digest", subtitle: "manual", workspace: "blog-desk", href: "/x" }] }) });
   const f = await at(s.url, "find", "digest");
   s.close();
   assert.equal(f.code, 0, f.out);
   assert.match(f.out, /flow\s+digest/);
-  assert.deepEqual(s.seen.map((x) => x.url), ["/v1/team/search", "/v1/search"]);
+  assert.deepEqual(s.seen.map((x) => x.url), ["/v1/organization/search", "/v1/version", "/v1/search"]);
 });
 
 test("changelog leads with the API: its version, breaking changes by version, deprecations; quiet when none", async () => {
@@ -743,9 +743,9 @@ test("changelog leads with the API: its version, breaking changes by version, de
   assert.match(q.out, /API 2026-10-01[\s\S]*nothing existing code would break on, and nothing deprecated/);
 });
 
-test("workspaces demo POSTs { demo: true }", async () => {
+test("projects demo POSTs { demo: true }", async () => {
   const s = await serve({ "POST /v1/projects": () => ({ ok: true, name: "demo-pipeline", agents: 4, flows: 1 }) });
-  const r = await at(s.url, "workspaces", "demo");
+  const r = await at(s.url, "projects", "demo");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /demo-pipeline[\s\S]*4 agents, 1 flow/);
@@ -838,14 +838,14 @@ test("report live --follow reads CRLF events split at the CR, keeps a private fi
 
 test("workspace vocabulary prints each list the editor completes", async () => {
   const s = await serve({ "/v1/projects/blog-desk/vocabulary": () => ({ agents: ["writer"], flows: ["publish"], skills: [], tools: ["web"], secrets: ["CRM"], types: [], docs: [] }) });
-  const r = await at(s.url, "workspace", "vocabulary", "--to", "blog-desk");
+  const r = await at(s.url, "project", "vocabulary", "--to", "blog-desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /agents \(1\)\s+writer[\s\S]*secrets \(1\)\s+CRM/);
 });
 
 test("help names every new verb, and never runs one", async () => {
-  for (const [cmd, want] of [["flow", /flow set[\s\S]*flow trigger[\s\S]*flow move[\s\S]*flow copy[\s\S]*flow paste[\s\S]*flow draft/], ["library", /foldrun library/], ["find", /foldrun find/], ["changelog", /foldrun changelog/], ["preferences", /foldrun preferences/], ["api", /api version/], ["billing", /billing plans[\s\S]*top-up[\s\S]*billing card/], ["history", /history restore/], ["secrets", /--kind file\|ssh\|api\|service-account\|m2m[\s\S]*secrets clients/], ["schedule", /schedule tick/], ["workspaces", /workspaces demo/], ["report", /report <run-id> live[\s\S]*--follow/]] as const) {
+  for (const [cmd, want] of [["flow", /flow set[\s\S]*flow trigger[\s\S]*flow move[\s\S]*flow copy[\s\S]*flow paste[\s\S]*flow draft/], ["library", /foldrun library/], ["find", /foldrun find/], ["changelog", /foldrun changelog/], ["preferences", /foldrun preferences/], ["api", /api version/], ["billing", /billing plans[\s\S]*top-up[\s\S]*billing card/], ["history", /history restore/], ["secrets", /--kind file\|ssh\|api\|service-account\|m2m[\s\S]*secrets clients/], ["schedule", /schedule tick/], ["projects", /projects demo/], ["report", /report <run-id> live[\s\S]*--follow/]] as const) {
     const r = await cli([cmd, "--help"]);
     assert.equal(r.code, 0);
     assert.match(r.out, want, cmd);
@@ -953,7 +953,7 @@ test("flow set writes every rule the flow page writes, as its edits do, and clea
       {
         verify: "judge: cites a source", retry: "2", "on-fail": "checker", when: "READY", loop: "2", until: "APPROVED", delegate: "editor",
         preview: "draft/*.md", timeout: "900", max_turns: "20",
-        limits: "{web.search: 10}", output: "json", schema: '{"type":"object"}', inputs: "workspace/storage/a.md", context: "inputs",
+        limits: "{web.search: 10}", output: "json", schema: '{"type":"object"}', inputs: "project/storage/a.md", context: "inputs",
       },
       { optional: true, approve: true },
     ],
@@ -961,7 +961,7 @@ test("flow set writes every rule the flow page writes, as its edits do, and clea
     ["2 · editor", { case: "GO" }, {}],
     ["2 · writer", { else: "true" }, {}],
     ["3 · writer", { each: "items", max: "5", parallel: "2" }, {}],
-    ["1", { inputs: "workspace/storage/a.md", reuse: "true" }, {}],
+    ["1", { inputs: "project/storage/a.md", reuse: "true" }, {}],
     ["3 · writer", { run: "npm test" }, {}],
   ];
   const index = { "writer#2": 3, "2 · editor": 2, "2 · writer": 1, "3 · writer": 3, "1": 0 } as Record<string, number>;
@@ -1086,7 +1086,7 @@ test("local vocabulary and schema work offline or identify the core upgrade need
   fs.writeFileSync(path.join(root, "agents", "writer", "agent.md"), agent("writer"));
   const api = await import("@foldrun/core");
   for (const flags of [[], ["--local"]]) {
-    const result = run(root, ["workspace", "vocabulary", "--json", ...flags]);
+    const result = run(root, ["project", "vocabulary", "--json", ...flags]);
     if ("projectVocabulary" in api) {
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(JSON.parse(result.stdout).agents, ["writer"]);
@@ -1106,7 +1106,7 @@ test("local vocabulary and schema work offline or identify the core upgrade need
   }
 });
 
-test("offline vocabulary uses the installation tenant and never probes the platform", async (t) => {
+test("offline vocabulary reads the legacy workspaces/ layout for the installation organization and never probes the platform", async (t) => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-install-vocab-"));
   t.after(() => fs.rmSync(data, { recursive: true, force: true }));
   fs.writeFileSync(path.join(data, ".foldrun-install"), "");
@@ -1126,7 +1126,7 @@ test("offline vocabulary uses the installation tenant and never probes the platf
   const api = await import("@foldrun/core");
   const local = "projectVocabulary" in api;
   for (const flags of local ? [[], ["--local"]] : [["--local"]]) {
-    const result = spawnSync(process.env.KODER_RUNTIME || process.execPath, ["--import", guard, CLI, "workspace", "vocabulary", ...flags, "--json"], {
+    const result = spawnSync(process.env.KODER_RUNTIME || process.execPath, ["--import", guard, CLI, "project", "vocabulary", ...flags, "--json"], {
       cwd, encoding: "utf8", env: { ...ENV, FOLDRUN_HOME: path.join(data, "home"), KODER_SITE: "cloudagent.ir", FOLDRUN_ACCOUNT: account },
     });
     assert.doesNotMatch(result.stderr, /UNEXPECTED FETCH/);
@@ -1146,15 +1146,15 @@ test("local vocabulary uses the selected project even when gallery configuration
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-selected-vocab-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const name of ["alpha", "beta"]) {
-    const dir = path.join(root, "workspaces", name, "agents", name);
+    const dir = path.join(root, "projects", name, "agents", name);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "agent.md"), agent(name));
   }
-  const cwd = path.join(root, "workspaces", "alpha");
+  const cwd = path.join(root, "projects", "alpha");
   const api = await import("@foldrun/core");
   for (const env of [{}, { FOLDRUN_URL: "invalid url" }, { KODER_SITE: "unknown.invalid" }]) {
     await t.test(JSON.stringify(env), () => {
-      const result = spawnSync(process.env.KODER_RUNTIME || process.execPath, [CLI, "workspace", "vocabulary", "--local", "--project", "beta", "--json"], {
+      const result = spawnSync(process.env.KODER_RUNTIME || process.execPath, [CLI, "project", "vocabulary", "--local", "--project", "beta", "--json"], {
         cwd, encoding: "utf8", env: { ...ENV, ...env },
       });
       if (!("projectVocabulary" in api)) return assert.match(result.stderr, /Local vocabulary needs a newer @foldrun\/core/);

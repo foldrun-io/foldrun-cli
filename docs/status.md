@@ -9,7 +9,7 @@ that read the same record:
   unavailable — the platform may be down*, which is itself the answer.
 - **The dashboard banner** — an amber line across every page during
   maintenance or a minor incident, red during a major one, with the latest
-  update. It goes when the incident is resolved. **Status** in the account
+  update. It goes when the incident is resolved. **Status** in the organization
   menu opens the status page.
 - **`foldrun status --platform`** — the same, in a terminal (`--json` for a
   script). Plain `foldrun status`, which compares your folder with what is
@@ -23,7 +23,7 @@ that read the same record:
 | Dashboard and API | the web tier answers and its database does | the request itself; the worker also fetches `/v1/healthz` through the public address every five minutes (it needs only the `200`; the database it asks itself) |
 | Run workers | a worker holds the lease and nothing queued has waited over ten minutes | the worker lease and the queue's oldest job |
 | Scheduler | it has ticked in the last fifteen minutes | the samples themselves — they are written from inside the scheduler's tick, so a stale sample *is* a stopped scheduler |
-| Model providers | `api.anthropic.com` answers, and fewer than two agent attempts in runs in the last hour failed with a provider error (overloaded, rate limited, a 5xx; a refused credential only when two accounts saw one — one account's own expired key is that account's) | a reachability check, and the run records |
+| Model providers | `api.anthropic.com` answers, and fewer than two agent attempts in runs in the last hour failed with a provider error (overloaded, rate limited, a 5xx; a refused credential only when two organizations saw one — one organization's own expired key is that organization's) | a reachability check, and the run records |
 | Email | `api.resend.com` answers | a reachability check; `unknown` on an install without a platform mail key |
 | Storage | the database answers and the project volume is writable | the same checks `healthz` makes |
 

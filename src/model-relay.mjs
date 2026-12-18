@@ -43,7 +43,7 @@ export function startRelay(o) {
    */
   let idleGuard = null;
   /** The platform's ids of the calls passed on since they were last taken (foldrun-call-id, 6 Dec 2026): what each
-   *  was charged is read from GET /v1/team/usage/calls, so the status line shows the platform's own figure. */
+   *  was charged is read from GET /v1/organization/usage/calls, so the status line shows the platform's own figure. */
   /** @type {string[]} */
   let callIds = [];
   /** When an idle summary's request last left for the model: its cache read, so the cache lives from then. */

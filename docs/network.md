@@ -81,9 +81,9 @@ A site is a domain or `*.domain` — no scheme, no path, no port; every port
 of the host is covered. `*.example.com` covers `api.example.com`,
 `a.b.example.com` and `example.com` itself. Quote a wildcard in YAML.
 
-The network policy is read from the account and project `AGENTS.md`, the
+The network policy is read from the organization and project `AGENTS.md`, the
 flow, and the agent. Each level can narrow what is already allowed. For
-example, a project can choose `none` under a team’s `trusted` policy, and
+example, a project can choose `none` under an organization’s `trusted` policy, and
 an agent can narrow `*.example.org` to `api.example.org`. An explicit
 list intersects a restricted parent's access, so inherited hosts outside
 the list can lose access. Under an `open` parent, the list shorthand
@@ -103,7 +103,7 @@ level and the sites to add. From the terminal:
 foldrun agent network crm-sync                        # what a run resolves
 foldrun agent network crm-sync --add api.hubapi.com   # add a site
 foldrun agent network crm-sync none --remove a.com    # a level, and take one off
-foldrun agent network crm-sync inherit                # back to the workspace's or the default
+foldrun agent network crm-sync inherit                # back to the project's or the default
 ```
 
 Both write the one `network:` line of `agent.md` and nothing else. Over the
@@ -139,7 +139,7 @@ agent's list and checks every connection against it:
 On a cluster the pod's network policy backs this up. An agent whose level is
 `trusted` or `none` runs in a pod that may reach the proxy and nothing else,
 so a program that ignores the proxy variables finds no route instead of
-going round the list; it cannot reach the account's browser or search pods
+going round the list; it cannot reach the organization's browser or search pods
 either, which are the world fetched on a run's behalf. Its web search goes
 through the proxy instead ([Search](#search), below).
 
@@ -192,7 +192,7 @@ network: example.com is not a site this step may reach (network: trusted). To al
 ### Search
 
 An agent walled to its list (on a cluster, with the list restricted and
-enforced) cannot reach the account's search engine — it is a pod with the
+enforced) cannot reach the organization's search engine — it is a pod with the
 world, and the wall lets the agent reach only the egress proxy. So the proxy
 asks it on the agent's behalf: the web tool's `search`, `answer` and
 `monitor` (a query) go to the proxy's **search door**, which only an agent's
@@ -200,8 +200,8 @@ sandbox the runner gave it to may use. The engine is a platform service, not a s
 the list, and nothing about it widens the list. The trace says so:
 
 ```
-search: through the egress proxy — the account's search engine answers this step's queries from a fixed set of engines; a query's words leave for those engines, and each query is a line in this trace; a result is data, and fetching it is held to network: like any other site
-search: a query (37 characters, 5 words) sent to yandex, naver, brave, wikipedia through the account's engine — its words may reach those public search engines
+search: through the egress proxy — the organization's search engine answers this step's queries from a fixed set of engines; a query's words leave for those engines, and each query is a line in this trace; a result is data, and fetching it is held to network: like any other site
+search: a query (37 characters, 5 words) sent to yandex, naver, brave, wikipedia through the organization's engine — its words may reach those public search engines
 ```
 
 What that means, plainly:
@@ -245,15 +245,15 @@ say which applies to an agent.
 
 The list is refused when any one of three says so:
 
-- `network_enforce: true` in the account's `AGENTS.md` — every project;
+- `network_enforce: true` in the organization's `AGENTS.md` — every project;
 - `network_enforce: true` in a project's `AGENTS.md` — that project;
-- `FOLDRUN_NETWORK_ENFORCE=1` on the install's worker — every account.
+- `FOLDRUN_NETWORK_ENFORCE=1` on the install's worker — every organization.
 
-Each only switches it on. A project cannot turn off what its account
-turned on, and nothing in an account turns off the install's. Settings →
-Policies → Guardrail, on the account's and a project's Settings, has the switch, and so does
-`foldrun account set network_enforce on` / `foldrun project set
-network_enforce on --to <workspace>`.
+Each only switches it on. A project cannot turn off what its organization
+turned on, and nothing in an organization turns off the install's. Settings →
+Policies → Guardrail, on the organization's and a project's Settings, has the switch, and so does
+`foldrun organization set network_enforce on` / `foldrun project set
+network_enforce on --to <project>`.
 
 Until one of them says so, the proxy only **reports**: a site off the list
 is allowed, and the trace names it once per agent in a run —
@@ -404,7 +404,7 @@ advice: add just that site.
 
 What a held agent does differently:
 
-- **foldrun's own browser, in the agent's sandbox.** The account's browser pod is not
+- **foldrun's own browser, in the agent's sandbox.** The organization's browser pod is not
   used (it reaches the world, and a walled pod cannot reach it), so the agent
   runs on the image with browsers. Chromium and Chrome take the proxy and its
   password as launch options (checked through an authenticating proxy);
@@ -510,7 +510,7 @@ each call there through the egress proxy and gets back what the call wrote:
   the page, as always), screenshots, PDFs, video, HAR, downloads (they come
   back to the path the call names), uploads (the file is sent from the
   project), `session=` (kept as the browser's storage state in
-  `outputs/.browser/<name>/`, as on the account's browser pod), saved logins
+  `outputs/.browser/<name>/`, as on the organization's browser pod), saved logins
   (`state:` and `state_key:`, read from and written to `state/browser/`),
   aria numbers, `mode=diff` and `mode=crawl`. The live view streams as before.
 - **Its browser goes through the egress proxy** under the agent's own lease:
@@ -536,4 +536,4 @@ browser: foldrun's browse service — this step's browse calls run outside its s
 egress: browse service × 4 (21.3s total)
 ```
 
-The pod's time is on the account's bill like the account's browser pod's.
+The pod's time is on the organization's bill like the organization's browser pod's.

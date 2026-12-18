@@ -10,7 +10,7 @@ const ROW = { key: "claude-desktop", calls: 40, failed: 1, limited: 2, p50: 900,
 const CALL = { id: "a", at: "2026-11-30T10:00:00.000Z", client: "claude-desktop", model: "claude-sonnet-5-5", status: 200, ms: 1500, tools: 30, toolCalls: 3, parallelCalls: 3, repeatedCalls: 2, toolErrors: 0, stopReason: "tool_use" };
 
 test("usage --calls: totals by client and model", async () => {
-  const s = await serve({ "/v1/team/diagnostics": () => ({ days: 7, byClient: [ROW], byModel: [{ ...ROW, key: "claude-sonnet-5-5" }] }) });
+  const s = await serve({ "/v1/organization/diagnostics": () => ({ days: 7, byClient: [ROW], byModel: [{ ...ROW, key: "claude-sonnet-5-5" }] }) });
   const r = await at(s.url, "usage", "--calls", "--days", "3");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -21,7 +21,7 @@ test("usage --calls: totals by client and model", async () => {
 });
 
 test("usage --calls --parallel 2 lists the newest calls and passes the filter", async () => {
-  const s = await serve({ "/v1/team/diagnostics/calls": () => ({ calls: [CALL] }) });
+  const s = await serve({ "/v1/organization/diagnostics/calls": () => ({ calls: [CALL] }) });
   const r = await at(s.url, "usage", "--calls", "--parallel", "2", "--errors");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -40,7 +40,7 @@ test("usage --calls refuses a window over 14 days", async () => {
 });
 
 test("usage --calls --trace: on, show, forget", async () => {
-  const s = await serve({ "/v1/team/diagnostics/trace": () => ({ ok: true, on: true, until: "2026-11-30T12:00:00.000Z", steps: [{ id: "1", at: "2026-11-30T11:30:05.000Z", callId: "c", client: "Claude", tool: "tabs_context_mcp", input: "{\"createIfEmpty\":true}" }] }) });
+  const s = await serve({ "/v1/organization/diagnostics/trace": () => ({ ok: true, on: true, until: "2026-11-30T12:00:00.000Z", steps: [{ id: "1", at: "2026-11-30T11:30:05.000Z", callId: "c", client: "Claude", tool: "tabs_context_mcp", input: "{\"createIfEmpty\":true}" }] }) });
   let r = await at(s.url, "usage", "--calls", "--trace", "on", "--minutes", "10");
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0].method, "POST");
@@ -66,7 +66,7 @@ test("turnSummaryLine: silent for a short turn, plain for a long one, a hint onl
 });
 
 test("usage --calls --list flags a call cut off at the output limit (FOL-600)", async () => {
-  const s = await serve({ "/v1/team/diagnostics/calls": () => ({ calls: [{ ...CALL, stopReason: "max_tokens" }, { ...CALL, id: "b", stopReason: "end_turn" }] }) });
+  const s = await serve({ "/v1/organization/diagnostics/calls": () => ({ calls: [{ ...CALL, stopReason: "max_tokens" }, { ...CALL, id: "b", stopReason: "end_turn" }] }) });
   const r = await at(s.url, "usage", "--calls", "--list");
   s.close();
   assert.equal(r.code, 0, r.out);

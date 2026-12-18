@@ -48,13 +48,14 @@ test("each line goes to POST /v1/mcp with the key, and each answer comes back as
     const r = await mcp(s.url, [
       JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }),
       JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
-      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "inbox", arguments: {} } }),
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "check_project", arguments: { project: "desk" } } }),
     ]);
     assert.equal(r.code, 0, r.stderr);
     const answers = out(r.stdout);
     assert.equal(answers.length, 2, "the notification is answered with nothing");
     assert.deepEqual(answers.map((a) => a.id).sort(), [1, 2]);
     assert.equal(answers.find((a) => a.id === 2).result.echoed, "tools/call");
+    assert.deepEqual(answers.find((a) => a.id === 2).result.params, { name: "check_project", arguments: { project: "desk" } });
     assert.match(r.stderr, /acting with --token/, "notes go to stderr, never stdout");
 
     assert.equal(s.seen.length, 3);
@@ -284,7 +285,7 @@ test("mcp clients add: registers a machine client with the role, workspaces and 
   const s = await serve({
     "/v1/mcp/clients": (body) => { sent.push(JSON.parse(body)); return { client_id: "fmcp_c_x", client_secret: "fmcp_cs_y", grant: "g1", token_endpoint: "https://app.test/v1/mcp/oauth/token", token_endpoint_auth_method: "client_secret_basic" }; },
   });
-  const r = await at(s.url, "mcp", "clients", "add", "Nightly bot", "--role", "editor", "--workspaces", "desk,ops", "--write");
+  const r = await at(s.url, "mcp", "clients", "add", "Nightly bot", "--role", "editor", "--projects", "desk,ops", "--write");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(sent[0], { name: "Nightly bot", role: "editor", workspaces: ["desk", "ops"], access: "write", token_auth: "client_secret_basic" });

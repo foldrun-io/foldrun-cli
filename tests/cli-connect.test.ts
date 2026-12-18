@@ -390,7 +390,7 @@ test("secrets rm says what revoking the grant at the provider came to, and a fai
       if (req.url === "/v1/secrets" && req.method === "DELETE") { await readBody(req); res.end(JSON.stringify({ ok: true, revoked })); }
       else { res.statusCode = 404; res.end("{}"); }
     });
-    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "secrets", "rm", "CRM", "--account", "--yes", "--url", platform.url, "--token", "ptok"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" } });
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "secrets", "rm", "CRM", "--organization", "--yes", "--url", platform.url, "--token", "ptok"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" } });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -604,7 +604,7 @@ test("secrets set --kind m2m --token-auth mtls stores the certificate and key; c
     child.on("exit", (c) => resolve({ code: c ?? -1, out }));
   });
   try {
-    const r = await run(["secrets", "set", "BANK", "--kind", "m2m", "--account", "--token-url", "https://bank.example/token", "--client-id", "cid", "--token-auth", "mtls", "--cert-file", path.join(dir, "c.pem"), "--key-file", path.join(dir, "k.pem"), "--url", platform.url, "--token", "ptok"]);
+    const r = await run(["secrets", "set", "BANK", "--kind", "m2m", "--organization", "--token-url", "https://bank.example/token", "--client-id", "cid", "--token-auth", "mtls", "--cert-file", path.join(dir, "c.pem"), "--key-file", path.join(dir, "k.pem"), "--url", platform.url, "--token", "ptok"]);
     assert.equal(r.code, 0, r.out);
     assert.equal(sent[0].oauth2.token_auth, "tls_client_auth");
     assert.match(String(sent[0].oauth2.tls_client_cert), /BEGIN CERTIFICATE/);
@@ -624,7 +624,7 @@ test("secrets set --kind token-exchange: the recipe names the subject secret and
     if (req.url === "/v1/secrets" && req.method === "PUT") { sent.push(JSON.parse(await readBody(req))); res.end(JSON.stringify({ ok: true })); }
     else { res.statusCode = 404; res.end("{}"); }
   });
-  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "secrets", "set", "BILLING", "--kind", "token-exchange", "--account", "--token-url", "https://auth.example/token", "--client-id", "tx", "--client-secret", "shh",
+  const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "secrets", "set", "BILLING", "--kind", "token-exchange", "--organization", "--token-url", "https://auth.example/token", "--client-id", "tx", "--client-secret", "shh",
     "--subject-secret", "UPSTREAM", "--audience", "billing-api", "--scopes", "invoices:read", "--url", platform.url, "--token", "ptok"], { cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, NO_COLOR: "1" } });
   let out = "";
   child.stdout.on("data", (d) => (out += d));

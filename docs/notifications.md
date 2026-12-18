@@ -25,7 +25,7 @@ notify:
 A bare string is whichever destination it looks like: `notify: ops@example.com`.
 
 `${NAME}` is filled from the vault, the project's first and then the
-account's, as for an agent. A secret [bound to sites](secrets#bound-to-sites)
+organization's, as for an agent. A secret [bound to sites](secrets#bound-to-sites)
 is filled only when the URL's host is one of them — bind `SLACK_WEBHOOK_URL`
 to `hooks.slack.com` and it goes there and nowhere else; named in a URL to
 any other host, nothing is sent and the delivery log says which secret
@@ -118,7 +118,7 @@ of them, leave `failed` out of the list.
 ## Thresholds: `alerts:`
 
 A failure is told when it happens. A project can also ask to hear when a
-pattern crosses a line, with `alerts:` in its `AGENTS.md` (or the account's):
+pattern crosses a line, with `alerts:` in its `AGENTS.md` (or the organization's):
 
 ```yaml
 alerts:
@@ -132,10 +132,10 @@ alerts:
   new_host: true      # an agent reached a site it never reached before
 ```
 
-A project's `alerts:` replaces the account's whole: once it has its own,
-the account's thresholds no longer apply there, and `alerts: {}` means none
-for that project (`new_host: false` turns off one the account has on).
-Without an `alerts:` of its own it takes the account's.
+A project's `alerts:` replaces the organization's whole: once it has its own,
+the organization's thresholds no longer apply there, and `alerts: {}` means none
+for that project (`new_host: false` turns off one the organization has on).
+Without an `alerts:` of its own it takes the organization's.
 
 Each comes to `notify:` as event `alert` — like the three above it follows
 `failed`, or name `alert` in `events:` — at most once a day per rule, and once
@@ -191,9 +191,9 @@ says to wait.
 
 ## Where it is set, and the rule that bites
 
-`notify:` lives in the account's `AGENTS.md` and every project inherits it.
+`notify:` lives in the organization's `AGENTS.md` and every project inherits it.
 A project may declare its own — and when it does, its block **replaces**
-the account's whole, it does not merge. A project that wants the account's
+the organization's whole, it does not merge. A project that wants the organization's
 destination and events simply says nothing.
 
 ## What arrives
@@ -291,7 +291,7 @@ can read the log. The receiver still gets them, on a redelivery too.
 **An endpoint that stays down is switched off.** When every attempt to a
 project's URL has failed for **3 days running** (the operator's
 `FOLDRUN_WEBHOOK_DISABLE_DAYS`), the next delivery to give up after all
-six attempts switches it off, and the platform emails the account's owner
+six attempts switches it off, and the platform emails the organization's owner
 once. A first attempt that fails does not switch it off on its own, however
 old the last failure: its retries get their chance. Deliveries made while it is off are
 recorded as `skipped`, not attempted. To turn it back on, fix the receiver
@@ -379,17 +379,19 @@ Answer 2xx as soon as it is verified and recorded; do the work after. A
 receiver that takes longer than 8 seconds is counted as failed and is
 sent the delivery again.
 
-## Account webhook subscriptions
+<span id="account-webhook-subscriptions"></span>
 
-`notify:` is written in files (a project's `AGENTS.md`, or the account's,
+## Organization webhook subscriptions
+
+`notify:` is written in files (a project's `AGENTS.md`, or the organization's,
 which every project inherits) and deployed. A **webhook subscription** belongs to
-the account: one URL that hears the events it lists from every project, or
-from the ones it names, made through the API, the CLI or the team's **Event subscriptions** page (*Out* in the team sidebar), with no file to deploy. An admin with access to every
+the organization: one URL that hears the events it lists from every project, or
+from the ones it names, made through the API, the CLI or the organization's **Event subscriptions** page (*Out* in the organization sidebar), with no file to deploy. An admin with access to every
 project makes and reads them (a key scoped to some projects is refused).
 
 ```sh
 foldrun webhooks subscriptions add https://hooks.example.com/foldrun \
-  --events failed,blocked,awaiting-approval --workspaces rank-desk,seo
+  --events failed,blocked,awaiting-approval --projects rank-desk,seo
 # prints the signing secret once: whsec_…
 foldrun webhooks subscriptions test whs_…
 ```
@@ -398,8 +400,8 @@ or `POST /v1/webhooks` with `{ "url", "events", "workspaces"?, "description"? }`
 ([API](api)). The answer carries the
 subscription and its `secret`, shown that once; later reads show only its
 first characters, and a retry of the same request with its `Idempotency-Key`
-answers `secret: null` (rotate it if it was lost). At most 25 per account.
-`workspaces` names projects the account has now; a name for a project not
+answers `secret: null` (rotate it if it was lost). At most 25 per organization.
+`workspaces` names projects the organization has now; a name for a project not
 made yet is refused.
 
 | Event | Sent when |
@@ -421,8 +423,8 @@ to every matching subscription whether or not the project declares one.
 `test` is never sent by an event; only `foldrun webhooks subscriptions test`
 (or `POST /v1/webhooks/<id>/test`, ten an hour, a test redelivered counting among them) sends it.
 
-A notice about the whole account — a model provider not answering, the
-account's budget, a connection no project owns — goes only to subscriptions
+A notice about the whole organization — a model provider not answering, the
+organization's budget, a connection no project owns — goes only to subscriptions
 to every project, never to one scoped to some projects. A delivery is
 retried to the subscription's URL as it is when the retry comes due, and
 only while the subscription still covers that project and lists that event. A
@@ -443,7 +445,7 @@ carries `X-Foldrun-Delivery`, `X-Foldrun-Event`, `X-Foldrun-Attempt` and
 verifies it with the `whsec_…` secret as given — `new Webhook(secret)`,
 with no base64 decoding and no `whsec_` added: the examples under
 [Verifying a delivery](#verifying-a-delivery) start from a `notify:` secret,
-which is not in that form yet. `workspace` is `null` in an account-wide
+which is not in that form yet. `workspace` is `null` in an organization-wide
 notice and in a subscription's test, not a project's name.
 
 Deliveries are kept, retried (at once, then 1m, 5m, 30m, 2h and 6h; a test
@@ -451,7 +453,7 @@ is attempted once, never retried) and
 redelivered exactly as [`notify:` ones](#webhook-deliveries-retries-and-redelivery),
 in a log of their own: `foldrun webhooks deliveries --subscription <id>` and
 `foldrun webhooks redeliver <dlv> --subscription <id>`, or the subscription's
-**Deliveries** on the team's Event subscriptions page. The same address checks apply: on foldrun's
+**Deliveries** on the organization's Event subscriptions page. The same address checks apply: on foldrun's
 platform, https only and no private or internal address (a self-hosted
 install that sets `FOLDRUN_EGRESS_ALLOW_PRIVATE=1` allows both). No redirect
 is followed: a 3xx answer is a failed attempt. A delivery is sent only while
@@ -460,7 +462,7 @@ days is switched off and the owner is emailed; an accepted test or redelivery
 switches it back on.
 
 `foldrun webhooks subscriptions set <id>` changes it: `--receiver <url>`,
-`--events`, `--workspaces a,b` (or `'*'` for every project), `--description`, `--enabled false`
+`--events`, `--projects a,b` (or `'*'` for every project), `--description`, `--enabled false`
 to stop it (a retry that comes due while it is off is skipped, not
 sent later; one not yet due goes to the URL as it is then; a person's
 test or redelivery still goes) and `--enabled true` to start it again (a retry still waiting
@@ -502,20 +504,20 @@ the run is approved from the dashboard.
 
 Notification email is **your mail**: a desk telling its owner what it
 found comes from the sender you chose. Set `RESEND_API_KEY` and
-`EMAIL_FROM` as account secrets — the same key an email tool of your own
+`EMAIL_FROM` as organization secrets — the same key an email tool of your own
 would use — and every notification goes out through your key, from your
 address, under your domain's reputation and your inbox's rules. `EMAIL_FROM`
-must be an address the Resend account behind that key may send from (a
+must be an address the Resend organization behind that key may send from (a
 verified domain, or Resend's onboarding sender for testing).
 
-An account that has set neither still gets its notifications: they fall
+An organization that has set neither still gets its notifications: they fall
 back to the platform's connection and come from `foldrun <hello@foldrun.io>`.
 An invite, a sign-in code, a password-reset link, an address confirmation,
 a security notice and a low-balance warning are the platform's own mail and
 always come from foldrun; the platform never sends those through your key
 (each of the first five carries something that signs a person in). Only a
 self-hosted install with no mail sender of its own sends them through the
-account's.
+organization's.
 
 ## Choosing what mail you get
 
@@ -527,16 +529,16 @@ sending, so it holds for every mail, from every part of the platform.
 
 | category | what | can be turned off |
 |---|---|---|
-| `security` | password resets, email confirmations, a login moved, an account made for you | no |
-| `invites` | an invitation to join an account | no |
+| `security` | password resets, email confirmations, a login moved, an organization made for you | no |
+| `invites` | an invitation to join an organization | no |
 | `billing` | a payment failed, and the grace before runs stop | no |
-| `account` | a notification webhook switched off after days of failures; a close request; an API route the account still calls that is being switched off | no |
+| `account` | a notification webhook switched off after days of failures; a close request; an API route the organization still calls that is being switched off | no |
 | `run-alerts` | a project's `notify:` email: failed, completed, blocked, quarantined, `sla`, `budget` | yes — per project |
 | `approvals` | a run waiting for you, with approve and reject links | yes — per project |
 | `low-balance` | credits below the warning level | yes |
 | `product-updates` | what changed in foldrun | yes |
 
-The four that cannot be turned off are how you get back into the account
+The four that cannot be turned off are how you get back into the organization
 and how you hear that something you rely on has stopped; the page shows
 them, switched on and locked, with that reason. `run-alerts` and
 `approvals` can be off for one project and on for the rest (`foldrun

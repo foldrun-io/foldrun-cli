@@ -32,7 +32,7 @@ satisfy. The heading is the case's name, so make it the thing being checked.
 The shared header has four fields. `name` defaults to the file or folder
 name, and `foldrun check` warns if a declared name differs. `description`
 says what it does and when to use it. `owner` defaults to the project’s
-owner, then the team’s. `metadata` is a YAML map of your own keys. File
+owner, then the organization’s. `metadata` is a YAML map of your own keys. File
 views and API responses can show it, and the runner ignores it.
 
 | field | |
@@ -76,11 +76,11 @@ a revision id `r-…` when it was edited on the platform), and the project's
 against its most recent run on a *different* commit, the biggest drop first.
 Not the run before — two runs on one commit differ only by the model, and a
 "regression" that is really variance teaches people to ignore the real ones.
-`foldrun eval trends --to <workspace>` prints the same table and exits 1 when a
+`foldrun eval trends --to <project>` prints the same table and exits 1 when a
 change made an eval worse; `GET /v1/projects/<ws>/evals/trends` answers it.
 
 On a platform an eval's run goes through the same queue as every other run,
-so it counts against the account's `concurrency:` and waits its turn.
+so it counts against the organization's `concurrency:` and waits its turn.
 
 `trigger: manual` keeps it off every push. **Use it for `flow:` evals**: a flow
 eval runs the entire flow once per case, so a three-case eval on an hour-long
@@ -120,8 +120,8 @@ expect:
   now, it does not grade a week of runs at once. The sample is chosen by a
   hash of the run id, so the same run is always in or out.
 - **When.** The platform grades a few runs every five minutes, at most four
-  per account a pass, so a backlog drains steadily rather than spending at
-  once. A paused account or project is not graded.
+  per organization a pass, so a backlog drains steadily rather than spending at
+  once. A paused organization or project is not graded.
 - **The checks.** `contains:`, `not-contains:` and `judge:`, cheap ones
   first; the judge only runs when they pass. `file:` and `run:` are refused
   (`foldrun check` and the deploy say so): a finished run's sandbox is gone,
@@ -133,8 +133,8 @@ expect:
   leaves the run *not decided*, which is not a failure. It is tried again
   after an hour, three times at most.
 - **What it costs.** One judge call per `judge:` line per graded run — at
-  most five lines in a grader — on the account's own model key like any
-  eval judge. A paused account or project is not graded, by the pass or
+  most five lines in a grader — on the organization's own model key like any
+  eval judge. A paused organization or project is not graded, by the pass or
   by **Grade a run**. The card shows what the
   judges cost; the runs' own cost is on the runs.
 
@@ -143,8 +143,8 @@ The grades are on the Evals page: each grader's card has its pass rate over
 and the judge's reason, and **Grade a run** to grade any finished run now,
 sampled or not (a run graded again shows its newer grade). A run's own page
 lists every grade it got. From the CLI, `foldrun eval grades <eval> --to
-<workspace>` (`--status fail`, `--days 7`) and `foldrun eval grade <eval>
---run <id> --to <workspace>`; the API is `GET …/evals/<eval>/grades` and
+<project>` (`--status fail`, `--days 7`) and `foldrun eval grade <eval>
+--run <id> --to <project>`; the API is `GET …/evals/<eval>/grades` and
 `POST …/evals/<eval>/grade`. Grades live in `evals/.results/grades/`, kept
 90 days; a deploy never touches them.
 
@@ -190,9 +190,9 @@ assistant's reasoning, a diff per file, and Apply or Dismiss. **Propose a
 fix** asks for one now — for a grader, from the failures no proposal has
 covered; for an eval that runs cases, from its last result's failed cases.
 Ready proposals are in your [inbox](runs#your-inbox). From the CLI: `foldrun
-eval improve <eval> --to <workspace>` asks for one and waits for the draft;
-`foldrun proposals --to <workspace>` (`--status ready`), `foldrun proposals
-show|apply|dismiss <id> --to <workspace>`. The API: `POST
+eval improve <eval> --to <project>` asks for one and waits for the draft;
+`foldrun proposals --to <project>` (`--status ready`), `foldrun proposals
+show|apply|dismiss <id> --to <project>`. The API: `POST
 …/evals/<eval>/improve`, `GET …/proposals`, `GET`/`POST …/proposals/<id>`.
 
 ## Comparing models
@@ -220,14 +220,14 @@ differ.
   limit (default $5, at most $100) — once the runs and judges have spent it,
   the rest are recorded as not run and the result says it stopped early.
 - **Time per run** is from a worker picking the run up to its end; time in
-  the queue is left out, so a busy account does not read as a slow model.
+  the queue is left out, so a busy organization does not read as a slow model.
 - **What it writes**: the comparison's own result, kept with the last 20 —
   never the eval's latest result or its history. One comparison of an eval
   at a time.
 
 It runs on the platform and can take as long as its runs do; leave the page
 and come back. From the CLI: `foldrun eval compare <eval> --models
-haiku,sonnet,opus --to <workspace>` (`--models haiku:low,opus:high` for
+haiku,sonnet,opus --to <project>` (`--models haiku:low,opus:high` for
 efforts, `--agent <name>`, `--repeat 3`, `--max-usd 10`; `--list` and `--run
 <id>` read the kept ones). The API is `POST …/evals/<eval>/compare`, then
 `GET …/compare?run=<id>`. A grader (`trigger: runs`) has no cases, so it

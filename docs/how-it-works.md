@@ -3,16 +3,16 @@
 Five parts, eight building blocks, one reference syntax, and a flow that is a
 numbered list. Nothing here is a framework you import — agents, flows and the
 building blocks they use are markdown files you can open, diff and review; a
-team and a run are records the platform keeps.
+organization and a run are records the platform keeps.
 
 ## The five parts
 
-**The team pays, the project holds, the agent works, the flow plans, the run
+**The organization pays, the project holds, the agent works, the flow plans, the run
 happens.**
 
 | part | the question it answers | what is in it |
 |---|---|---|
-| **Team** | who belongs, and who pays? | members and roles, API keys, the secrets vault, the plan and wallet, and the `library/` every project can reuse |
+| **Organization** | who belongs, and who pays? | members and roles, API keys, the secrets vault, the plan and wallet, and the `library/` every project can reuse |
 | **Project** | what is built, deployed and tested together? | `AGENTS.md`, knowledge, memory, state, storage, the project's own skills, tools and hooks, and its [evals](evals) |
 | **Agent** | who does the work, and with what? | its prompt and model, the tools it may call, its skills and hooks, its secrets, network and limits, and the agents it may hand work to ([Agents](agents)) |
 | **Flow** | when does work start, and how does it go? | its trigger, the pattern the agents work in (one after another, side by side, a branch, a fan-out, a loop), the rules on each agent's job (verify, retry, rescue, approval, wait, ask), and a budget for the whole run ([Flows](flows)) |
@@ -20,12 +20,12 @@ happens.**
 
 Build agents once, each set up for its job, and use them in flows: one agent
 may work in many flows, and many times in one. What an agent may do starts in
-its own file, over what the project and team set for every agent (network,
+its own file, over what the project and organization set for every agent (network,
 hooks, skills in scope); when and how it works with the others lives in the
 flow.
 
 The ways in and out are not a sixth part. A flow is started by its trigger, a
-webhook, the API or a published A2A call; the team is reached as MCP tools; an
+webhook, the API or a published A2A call; the organization is reached as MCP tools; an
 agent calls out through the APIs, MCP servers and A2A agents its file grants;
 `notify:` sends a run's events out.
 
@@ -178,7 +178,9 @@ A flow line may name a flow instead of an agent — `1. [[flow:weekly]] — …`
 and that flow's agents run in place, keeping their own parallelism. Cycles, and nesting past
 three levels, are errors.
 
-## Working as a team
+<span id="working-as-a-team"></span>
+
+## Working together
 
 Three ways for agents to reach each other, in increasing order of how much the
 model decides:
@@ -244,7 +246,7 @@ pairing — the cheap model, told to take its time.
 
 The agent's own `model:` and `effort:` take precedence. Flow frontmatter
 supplies a default for each setting the agent leaves unset, followed by the
-project and team `AGENTS.md` defaults. Here the scout
+project and organization `AGENTS.md` defaults. Here the scout
 inherits Haiku from the flow and the analyst uses its own Opus and `xhigh`.
 If the analyst needs a different model or effort on a retry, set those in
 the step's `retry:` mapping. The run trace shows where each setting came from.

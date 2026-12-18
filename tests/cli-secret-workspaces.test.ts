@@ -1,4 +1,4 @@
-// `foldrun secrets workspaces NAME [workspace…] [--all]`: limit an account
+// `foldrun secrets projects NAME [project…] [--all]`: limit an account
 // secret to selected workspaces on the platform (PATCH /v1/secrets
 // { name, workspaces }), open it to all again, or show the limit — against a
 // fake platform, through the real binary (30 Oct 2026).
@@ -60,32 +60,32 @@ function fakePlatform() {
 test("limits, shows and lifts an account secret's workspaces on the platform", async () => {
   const p = await fakePlatform();
   try {
-    let r = await run("secrets", "workspaces", "STRIPE_KEY", "--url", p.url, "--token", "k");
+    let r = await run("secrets", "projects", "STRIPE_KEY", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /STRIPE_KEY may be used in every project/);
 
-    r = await run("secrets", "workspaces", "STRIPE_KEY", "sales", "ops,blog", "--url", p.url, "--token", "k");
+    r = await run("secrets", "projects", "STRIPE_KEY", "sales", "ops,blog", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.deepEqual(p.patches.at(-1), { name: "STRIPE_KEY", workspaces: ["sales", "ops", "blog"] }, "no workspace scope is sent: it is an account secret");
     assert.match(r.stdout, /only in blog, ops, sales/);
 
-    r = await run("secrets", "workspaces", "STRIPE_KEY", "--url", p.url, "--token", "k");
+    r = await run("secrets", "projects", "STRIPE_KEY", "--url", p.url, "--token", "k");
     assert.match(r.stdout, /only in blog, ops, sales — every other project finds it not set/);
 
-    r = await run("secrets", "workspaces", "STRIPE_KEY", "--all", "--url", p.url, "--token", "k");
+    r = await run("secrets", "projects", "STRIPE_KEY", "--all", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.deepEqual(p.patches.at(-1), { name: "STRIPE_KEY", workspaces: null });
     assert.match(r.stdout, /every project/);
 
-    r = await run("secrets", "workspaces", "STRIPE_KEY", "--none", "--url", p.url, "--token", "k");
+    r = await run("secrets", "projects", "STRIPE_KEY", "--none", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.deepEqual(p.patches.at(-1), { name: "STRIPE_KEY", workspaces: [] });
     assert.match(r.stdout, /may be used in no project/);
 
-    r = await run("secrets", "workspaces", "STRIPE_KEY", "sales", "--all", "--url", p.url, "--token", "k");
+    r = await run("secrets", "projects", "STRIPE_KEY", "sales", "--all", "--url", p.url, "--token", "k");
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /one of/);
-    r = await run("secrets", "workspaces", "--url", p.url, "--token", "k");
+    r = await run("secrets", "projects", "--url", p.url, "--token", "k");
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /which secret/);
   } finally {
@@ -93,21 +93,21 @@ test("limits, shows and lifts an account secret's workspaces on the platform", a
   }
 });
 
-test("secrets set --account --workspaces sends the limit with the value, in one PUT", async () => {
+test("secrets set --organization --projects sends the limit with the value, in one PUT", async () => {
   const p = await fakePlatform();
   try {
-    let r = await run("secrets", "set", "CRM_KEY", "--account", "--value", "v", "--workspaces", "sales,ops", "--url", p.url, "--token", "k");
+    let r = await run("secrets", "set", "CRM_KEY", "--organization", "--value", "v", "--projects", "sales,ops", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.deepEqual(p.patches.at(-1), { put: { name: "CRM_KEY", value: "v", workspaces: ["sales", "ops"] } });
     assert.match(r.stdout, /only for sales, ops/);
-    r = await run("secrets", "set", "CRM_KEY", "--account", "--value", "v", "--none", "--url", p.url, "--token", "k");
+    r = await run("secrets", "set", "CRM_KEY", "--organization", "--value", "v", "--none", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.deepEqual(p.patches.at(-1), { put: { name: "CRM_KEY", value: "v", workspaces: [] } });
     // A workspace's own secret has no list: refused before anything is sent.
     const before = p.patches.length;
-    r = await run("secrets", "set", "CRM_KEY", "--value", "v", "--workspaces", "sales", "--to", "sales", "--url", p.url, "--token", "k");
+    r = await run("secrets", "set", "CRM_KEY", "--value", "v", "--projects", "sales", "--to", "sales", "--url", p.url, "--token", "k");
     assert.notEqual(r.status, 0);
-    assert.match(r.stderr, /add --account/);
+    assert.match(r.stderr, /add --organization/);
     assert.equal(p.patches.length, before);
   } finally {
     p.close();
@@ -117,8 +117,8 @@ test("secrets set --account --workspaces sends the limit with the value, in one 
 test("--help shows the verb and its flag", () => {
   const r = spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "secrets", "--help"], { encoding: "utf8", cwd, env: ENV });
   assert.equal(r.status, 0);
-  assert.match(r.stdout, /foldrun secrets workspaces NAME \[workspace…\]/);
-  assert.match(r.stdout, /--all\s+[^\n]*secrets workspaces: every project/);
-  assert.match(r.stdout, /--none\s+secrets workspaces, secrets set/);
-  assert.match(r.stdout, /--workspaces <a,b>\s+secrets set/);
+  assert.match(r.stdout, /foldrun secrets projects NAME \[project…\]/);
+  assert.match(r.stdout, /--all\s+[^\n]*secrets projects: every project/);
+  assert.match(r.stdout, /--none\s+secrets projects, secrets set/);
+  assert.match(r.stdout, /--projects <a,b>\s+secrets set/);
 });

@@ -63,33 +63,33 @@ such as `verify:` and `limits:` under an agent, stay where they are.
   `agent.md`, a flow and `AGENTS.md`. In knowledge, memory, skills and every
   other document, `governance:` and the rest are that document's own words
   and are left as written.
-- **The cascade is unchanged.** The account's `AGENTS.md`, then the
+- **The cascade is unchanged.** The organization's `AGENTS.md`, then the
   project's, then the agent, then its flow line: a block at one level and a flat
   key at another combine exactly as two flat keys would.
 
 ## `judge:` — the evaluation default
 
 `judge: {model, effort}` in `AGENTS.md` is the model, and how hard it
-thinks, for every grader in the workspace: each eval's `judge:` checks and
+thinks, for every grader in the project: each eval's `judge:` checks and
 every `verify: judge:` on a flow line. An eval that names its own `model:` keeps
 it. Unset, judges run on the fast tier. Field by field, the project's wins:
-a project that sets only `effort` keeps the account's `model`.
+a project that sets only `effort` keeps the organization's `model`.
 
 ## Where each job shows
 
 | Job | In the dashboard | In the CLI |
 |---|---|---|
-| Governance | Settings → Policies → Governance: owner, budget, deploy rules, pause, team, API | `foldrun jobs`, `foldrun account set governance.<field>` |
+| Governance | Settings → Policies → Governance: owner, budget, deploy rules, pause, organization, API | `foldrun jobs`, `foldrun organization set governance.<field>` |
 | Guardrail | Settings → Policies → Guardrail: network enforcement; each agent's page | `foldrun check --security`, `foldrun agent network` |
-| Observability | Settings → Policies → Observability: notify, alerts, telemetry; Observe, Issues | `foldrun issues`, `foldrun account telemetry` |
-| Evaluation | Settings → Policies → Evaluation: the judge; the Evals page | `foldrun eval --to <workspace>` |
+| Observability | Settings → Policies → Observability: notify, alerts, telemetry; Observe, Issues | `foldrun issues`, `foldrun organization telemetry` |
+| Evaluation | Settings → Policies → Evaluation: the judge; the Evals page | `foldrun eval --to <project>` |
 
-`foldrun jobs` prints all four; with `--to <workspace>`, each field's value
-there, the account's, and how the two combine. They do not all simply
+`foldrun jobs` prints all four; with `--to <project>`, each field's value
+there, the organization's, and how the two combine. They do not all simply
 override: `network_enforce` is on when either turns it on, a project's
-`budget` and the account's both apply, `hooks` run from both, `network`
+`budget` and the organization's both apply, `hooks` run from both, `network`
 takes its level from the nearest setting and its sites from every level, `limits` merge key by key, `judge`
-field by field, and `priority` and `concurrency` are read from the account
+field by field, and `priority` and `concurrency` are read from the organization
 alone. The rest — `owner`, `notify`, `alerts`, `telemetry` and others — the
-project's replaces the account's whole. Fields the CLI cannot set (`limits`,
+project's replaces the organization's whole. Fields the CLI cannot set (`limits`,
 `network`, `hooks`, `capture`, …) are written in `AGENTS.md`.

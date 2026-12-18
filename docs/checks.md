@@ -52,11 +52,11 @@ YAML mapping between the Markdown fences. For `step`, apply it to the options
 under one numbered flow line. Run `foldrun check` for checks that need other
 files or runner rules.
 
-Run `foldrun workspace vocabulary --json` in a project for its names, including
+Run `foldrun project vocabulary --json` in a project for its names, including
 agents, flows, tools, skills, hooks, linkable files and the OKF types
 already in use. Secret entries contain names only. Use `--to <project>` for the
 deployed vocabulary, including models supplied by the platform. Outside a local
-project, the command uses the project selected with `foldrun workspaces use`.
+project, the command uses the project selected with `foldrun projects use`.
 Use `--local` to require a local project. With an older core, the default vocabulary comes from the platform and `check --schema` reads the platform schema when a platform is configured.
 
 ## Reading a finding
@@ -104,9 +104,9 @@ findings, `deploy_block:` in `AGENTS.md` controls which ones stop a deploy.
 | `secrets` | a key or password written into a file (`secret/hardcoded`) |
 | `security` | any security finding: `secret/*`, `content/*`, `security/*`, `supply-chain/*`, and `flow/outward-ungated` (an agent that acts outside with no check or approval) |
 
-Set it in the account's `AGENTS.md` for every project, or in one
+Set it in the organization's `AGENTS.md` for every project, or in one
 project's `AGENTS.md`, which wins. Settings → Policies → Governance → **Refuse a
-deploy on**, or `foldrun account set deploy_block secrets`. A refused
+deploy on**, or `foldrun organization set deploy_block secrets`. A refused
 deploy names each finding and its rule. A `foldrun-ignore` with a reason
 (below) can accept a security finding.
 
@@ -325,7 +325,7 @@ Take a leg away:
   [api.example.com] }`, or `network: trusted` ([Network](network)). A bare
   list of sites only adds to a level, so an agent that reads the web stays
   `open` with one. The level is resolved the way a run resolves it: the
-  agent's, then the project's `AGENTS.md`, then the account's;
+  agent's, then the project's `AGENTS.md`, then the organization's;
 - split it into a reader with no secrets and a sender that reads nothing
   untrusted;
 - guard its calls with a `hooks:` gate ([Hooks](hooks)).
@@ -526,15 +526,15 @@ day (either then matches), fixes it.
 ### config/effort-fitted
 
 *warn, online only.* An `effort:` (an agent's, a flow's default, or a
-retry's) that the model this account's agents run on does not have. Each model
+retry's) that the model this organization's agents run on does not have. Each model
 takes its own levels: Claude and OpenAI's GPT-6 take all five, Gemini stops
 at `high`, Kimi has `low`, `high` and `max`, DeepSeek runs `medium` and
 `xhigh` as `high`. The agent is not refused: it runs at the nearest level the
-model has, and its log says so, so a file stays valid when the account
+model has, and its log says so, so a file stays valid when the organization
 changes provider. Write a level the model has, or choose a provider whose
 model has the one you want (Settings → Models). Checked on the
-platform (the Checks page, a save, a deploy) when the account runs on
-foldrun's models; `foldrun check` offline does not know the account's
+platform (the Checks page, a save, a deploy) when the organization runs on
+foldrun's models; `foldrun check` offline does not know the organization's
 choice, and an agent or project with its own `provider:` is not checked.
 
 ### config/ask-paid-wait
@@ -558,11 +558,11 @@ and are not checked; the `on-fail:` rescuer of a `run:` line is.
 
 *error, online only.* An agent's or a project's `provider:` block — a model
 endpoint and key of its own — on a platform whose admin turned own model keys
-off (setting `models.byok`, off by default; [providers](providers.md#your-accounts-own-model-key)).
+off (setting `models.byok`, off by default; [providers](providers.md#your-organizations-own-model-key)).
 Every model call there goes through the platform's models, so a deploy, a
-save and the account AGENTS.md editor refuse the file, and an agent that still
+save and the organization AGENTS.md editor refuse the file, and an agent that still
 names one is refused before it starts. Remove the block: the agent runs on
-the account's choice in Settings → Models. `foldrun check` offline does not
+the organization's choice in Settings → Models. `foldrun check` offline does not
 know the platform's switch and says nothing.
 
 ### config/conflict
@@ -669,7 +669,7 @@ a subprotocol name, or `base:`/`methods:`/`openapi:`/`operations:`, which a
 WebSocket tool does not read. The runtime refuses the same: a tool with no
 usable `url:` or with an HTTP tool's field gives its agent no send and no
 read, and the agent gets none of its secrets or its host (`methods: [GET]`
-does not make it read-only); its name still stands, so an account tool of
+does not make it read-only); its name still stands, so an organization tool of
 the same name does not answer in its place. One that would send a secret in
 clear will not open. See
 [WebSocket](tools#websocket--a-live-connection-as-a-tool).
@@ -737,7 +737,7 @@ A **skill** like that still runs: foldrun reads a skill by quoting such a
 value and trying again. But the dashboard editor and the source API refuse
 to save it, and other tools that read skills may not load it. When even the
 second read fails, the skill has no name or description and is never loaded.
-For the account library's agents, tools and hooks, the runtime cannot read
+For the organization library's agents, tools and hooks, the runtime cannot read
 the file at all. A project's own agent, flow, tool, eval, hook or
 `AGENTS.md` with broken YAML is not this warning: a deploy refuses it, under
 that file's own rule (`agent/config`, `flow/config` …).
@@ -762,8 +762,8 @@ filtered, ignored and baselined. Each problem keeps its own level.
 | `hook/config` | a hook folder that is not a valid hook; a `hooks:` name that resolves to nothing |
 | `knowledge/okf` | a knowledge or memory document that is not a conformant bundle entry, an unreadable date, a stale document |
 | `workspace/config` | an `AGENTS.md` setting that cannot be read; a path a deploy refuses |
-| `library/config` | the same, in the account's shared library |
-| `paths/workspace-spelling` | `../../storage/x` where `workspace/storage/x` reads the same everywhere |
+| `library/config` | the same, in the organization's shared library |
+| `paths/project-spelling` | Use `project/storage/x`. Both `../../storage/x` and `workspace/storage/x` still resolve. |
 
 ## What it does not do
 

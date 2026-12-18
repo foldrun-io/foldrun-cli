@@ -11,16 +11,16 @@ and no ceiling can spend in an hour what a month was meant to.
 | **an agent, per run** | `budget: 2` in the agent's `agent.md` | the most that agent may spend in one run, across every place it has in the flow — it stops itself mid-turn at what is left, and a later turn of its own in the same run is refused before it starts. Copies of that agent running in parallel split what is left of its cap |
 | **a run** | `budget: 6` in a flow's frontmatter | a checkpoint between groups: when the run reaches the budget, the next group waits for a person’s decision. An agent already in flight finishes |
 | **a project, over time** | `budget: 60` in the project's `AGENTS.md`, or Settings | new runs refuse until the window turns |
-| **the account, over time** | `budget: 500` in the account's `AGENTS.md`, or Settings | the same, for everything |
-| **runs at once** | `concurrency: 3` in the account's `AGENTS.md`, or Settings → Policies → Governance | the fourth run waits its turn in the queue — never refused, only later. Empty means the install's share (`FOLDRUN_ACCOUNT_CONCURRENCY`), or no cap. Your own number can lower that, never raise it. On foldrun's hosted platform, with [plan limits](#plan-limits) switched on, the plan's runs at once is the ceiling; before that a ceiling on runs driven together guards against a loop gone wrong |
-| **the queue lane** | the plan's lane (`high` \| `normal` \| `low`; with [plan limits](#plan-limits) on, the plan's fast lane is `high` and every other plan's `normal`); `priority: low` in the account's `AGENTS.md` lowers it, and `high` there counts only with a plan that gives it | when slots are short, accounts take turns, weighted by lane — high 3, normal 2, low 1: every account's first run goes before anyone's second, a fast lane takes three turns to a slow lane's one and never all of them, an account with runs going waits behind one with none, and a run that has waited ten minutes moves up a turn. A flow's own `priority:` orders runs within that. The cap above still holds |
-| **compute at once** | the plan's cores, GiB and disk (below); `compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }` in the account's `AGENTS.md`, or Settings → Policies → Governance, lowers it — and a project's and a flow's `compute:` narrow it further ([four levels](#compute-at-four-levels)) | what all the account's running sandboxes may hold together — each sandbox's cores, memory and disk, its `size:` class's or its own `resources:` ([agents](agents#resources--your-own-numbers)). An agent whose sandbox would pass it waits to start, like a full node — `room: waiting to start — 6 of this account's 8 GiB is held by its running steps…` — and starts in turn when one of the account's sandboxes ends ([waiting for room](#waiting-for-room)). A sandbox that **alone** is bigger than the pool, or than the plan's most for one sandbox, fails at once with that message: nothing finishing would make room. Without a plan, the install's `FOLDRUN_ACCOUNT_VCPU` / `FOLDRUN_ACCOUNT_MEMORY_GIB` / `FOLDRUN_ACCOUNT_DISK_GIB`, or no cap. Your own number can lower it, never raise it. `foldrun usage compute` shows the pool and what is held now. Enforced on the hosted platform and any k8s install; a self-hosted Docker install caps each sandbox at its class but not the pool |
-| **room to start** | the install's `FOLDRUN_RUN_MEMORY_GIB`, `FOLDRUN_RUN_DISK_GIB` and `FOLDRUN_ACCOUNT_PODS` | an agent whose sandbox would not fit, or whose account already has its most sandboxes running, waits to start — `room: waiting to start — …` on its trail — instead of failing. The wait is not billed and has no time limit; the run page's start-up chip shows it as `room` ([waiting for room](#waiting-for-room)) |
+| **the organization, over time** | `budget: 500` in the organization's `AGENTS.md`, or Settings | the same, for everything |
+| **runs at once** | `concurrency: 3` in the organization's `AGENTS.md`, or Settings → Policies → Governance | the fourth run waits its turn in the queue — never refused, only later. Empty means the install's share (`FOLDRUN_ACCOUNT_CONCURRENCY`), or no cap. Your own number can lower that, never raise it. On foldrun's hosted platform, with [plan limits](#plan-limits) switched on, the plan's runs at once is the ceiling; before that a ceiling on runs driven together guards against a loop gone wrong |
+| **the queue lane** | the plan's lane (`high` \| `normal` \| `low`; with [plan limits](#plan-limits) on, the plan's fast lane is `high` and every other plan's `normal`); `priority: low` in the organization's `AGENTS.md` lowers it, and `high` there counts only with a plan that gives it | when slots are short, organizations take turns, weighted by lane — high 3, normal 2, low 1: every organization's first run goes before anyone's second, a fast lane takes three turns to a slow lane's one and never all of them, an organization with runs going waits behind one with none, and a run that has waited ten minutes moves up a turn. A flow's own `priority:` orders runs within that. The cap above still holds |
+| **compute at once** | the plan's cores, GiB and disk (below); `compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }` in the organization's `AGENTS.md`, or Settings → Policies → Governance, lowers it — and a project's and a flow's `compute:` narrow it further ([four levels](#compute-at-four-levels)) | what all the organization's running sandboxes may hold together — each sandbox's cores, memory and disk, its `size:` class's or its own `resources:` ([agents](agents#resources--your-own-numbers)). An agent whose sandbox would pass it waits to start, like a full node — `room: waiting to start — 6 of this account's 8 GiB is held by its running steps…` — and starts in turn when one of the organization's sandboxes ends ([waiting for room](#waiting-for-room)). A sandbox that **alone** is bigger than the pool, or than the plan's most for one sandbox, fails at once with that message: nothing finishing would make room. Without a plan, the install's `FOLDRUN_ACCOUNT_VCPU` / `FOLDRUN_ACCOUNT_MEMORY_GIB` / `FOLDRUN_ACCOUNT_DISK_GIB`, or no cap. Your own number can lower it, never raise it. `foldrun usage compute` shows the pool and what is held now. Enforced on the hosted platform and any k8s install; a self-hosted Docker install caps each sandbox at its class but not the pool |
+| **room to start** | the install's `FOLDRUN_RUN_MEMORY_GIB`, `FOLDRUN_RUN_DISK_GIB` and `FOLDRUN_ACCOUNT_PODS` | an agent whose sandbox would not fit, or whose organization already has its most sandboxes running, waits to start — `room: waiting to start — …` on its trail — instead of failing. The wait is not billed and has no time limit; the run page's start-up chip shows it as `room` ([waiting for room](#waiting-for-room)) |
 
 **Unset means no limit.** No file, no key, `budget: unlimited` — all the
 same: the platform invents no cap on its own. The two caps over time take
 a period: `budget: 60` alone is per month, as it always was; `budget: 60/day`
-and `budget: 60/week` say so. The window is measured in the account's own
+and `budget: 60/week` say so. The window is measured in the organization's own
 calendar (`timezone:` in `AGENTS.md`, nearest wins), so a daily cap resets
 at midnight where the customer is, not at midnight UTC. The two per-run
 caps take no period — an agent has no calendar, and writing one there is a
@@ -40,8 +40,8 @@ by nothing at all, while the sandbox billed by the second. The platform sets
 no clock of its own by design, so the cap is the only backstop there is, and
 it counts everything.
 
-The account's cap and a project's are checked separately and both apply:
-the project one stops that desk, the account one stops everything.
+The organization's cap and a project's are checked separately and both apply:
+the project one stops that desk, the organization one stops everything.
 
 **A cap over time warns before it refuses.** At 80% and again at 95% of a
 project's `budget:`, the project's notification destination is told what
@@ -62,13 +62,13 @@ level only narrows the one above it; a sandbox must fit all of them.
 
 | level | where | what it caps |
 |---|---|---|
-| **account** | the plan (or the install's `FOLDRUN_ACCOUNT_*`); `compute:` in the account's `AGENTS.md`, Settings → Policies → Governance or `foldrun account set compute` lowers it | everything the account's running sandboxes hold together |
-| **project** | `compute:` in the project's `AGENTS.md`, its Settings → Policies → Governance, or `foldrun workspace set compute … --to <ws>` | what that project's running sandboxes hold together |
+| **organization** | the plan (or the install's `FOLDRUN_ACCOUNT_*`); `compute:` in the organization's `AGENTS.md`, Settings → Policies → Governance or `foldrun organization set compute` lowers it | everything the organization's running sandboxes hold together |
+| **project** | `compute:` in the project's `AGENTS.md`, its Settings → Policies → Governance, or `foldrun project set compute … --to <ws>` | what that project's running sandboxes hold together |
 | **run** | `compute:` in the flow, the flow's card, or `foldrun flow compute <flow> …` | what one run of the flow holds at once across the agents working side by side — each run has its own |
-| **sandbox** | the agent's `size:` or `resources: { cpu, memory, disk }`; the plan's (or install's `FOLDRUN_STEP_MAX_*`) most for one sandbox — on foldrun's hosted platform an account without a plan, or whose plan sets none, gets the entry plan's | one agent's sandbox |
+| **sandbox** | the agent's `size:` or `resources: { cpu, memory, disk }`; the plan's (or install's `FOLDRUN_STEP_MAX_*`) most for one sandbox — on foldrun's hosted platform an organization without a plan, or whose plan sets none, gets the entry plan's | one agent's sandbox |
 
 ```yaml
-# AGENTS.md (the account's or a workspace's), or a flow's frontmatter
+# AGENTS.md (the organization's or a project's), or a flow's frontmatter
 compute: { vcpu: 4, memory: 8Gi, disk: 40Gi }
 ```
 
@@ -76,43 +76,43 @@ Any of the three may be left out. A sandbox that would pass a cap waits, in
 turn, and its trail says which level holds it — `room: waiting to start —
 3 of this run's 4 vCPU is held by its running steps…`. A sandbox that **alone**
 is bigger than a level's whole cap fails at once, naming it. A project's
-figure above the account's grants nothing: the account's still applies.
-`foldrun usage compute` and `GET /v1/team/usage/compute` show every level — the
-account, each project and each live run — with what it holds. Before
+figure above the organization's grants nothing: the organization's still applies.
+`foldrun usage compute` and `GET /v1/organization/usage/compute` show every level — the
+organization, each project and each live run — with what it holds. Before
 27 Oct 2026 a project's `compute:` was read nowhere; it now caps that
 project.
 
 ### Waiting for room
 
 An agent that finds no room for its sandbox — its run's, project's or
-account's pool, its account's most sandboxes at once, or the node's memory
+organization's pool, its organization's most sandboxes at once, or the node's memory
 or disk — **waits; a wait never fails an agent**. There
 is no time limit (until 27 Oct 2026 an agent failed after 30 minutes). Only a
 sandbox that alone is bigger than the pool or the plan's most for one sandbox
 fails, at once, because nothing finishing would make room.
 
-- **In turn.** Within an account the oldest waiting sandbox starts first: a
+- **In turn.** Within an organization the oldest waiting sandbox starts first: a
   later, smaller one never takes the gap an older, bigger one is waiting
-  for. Across accounts, the node's last room is kept for the oldest sandbox
-  whose own account would let it start. A sandbox's place in line is when it
+  for. Across organizations, the node's last room is kept for the oldest sandbox
+  whose own organization would let it start. A sandbox's place in line is when it
   first found no room, and it keeps it.
 - **In the queue, not on a worker.** After a minute of waiting
   (`FOLDRUN_ROOM_PARK_AFTER_SEC`), once nothing else of its group is
   running, the run goes back to the queue with its place and looks again
   every 20 seconds (`FOLDRUN_ROOM_RECHECK_SEC`), so waiting runs never hold
-  the workers other accounts' runs need. An agent whose sibling in its group is
+  the workers other organizations' runs need. An agent whose sibling in its group is
   still running waits beside it. A wait is not a try: it spends none of
   its `retry:`, and a stop ends it like any other.
 - **Seen.** The run page says *Waiting for room to start*, why, and since
   when; Settings → Policies → Governance and `foldrun usage compute` list every
-  waiting agent, oldest first (`waiting` in `GET /v1/team/usage/compute`).
+  waiting agent, oldest first (`waiting` in `GET /v1/organization/usage/compute`).
 - **Told.** After an hour (`FOLDRUN_ROOM_ALERT_MIN`) the project's
   `notify:` hears of it once, as event `room`, with what to change: ask for
-  less (`size:`, `resources:`) or allow the account more compute.
+  less (`size:`, `resources:`) or allow the organization more compute.
 
 - **In turn, by scope.** An older sandbox goes first among the sandboxes of the
   scope that holds it back: its run's own pool among that run's, its
-  project's among that project's, otherwise among all its account's —
+  project's among that project's, otherwise among all its organization's —
   so an agent stuck behind a narrow pool of its own never holds back the rest.
 
 Nothing is charged while an agent waits — the meter starts when its sandbox
@@ -143,7 +143,7 @@ stream may leave either out, which means the same.
 
 ### How many runs may wait
 
-Waiting is the rule, but not without end. An account may have a limited
+Waiting is the rule, but not without end. An organization may have a limited
 number of runs **waiting for their turn** at once — lined up and not yet
 started, sent back to the queue to wait for room, or let out of an approval
 or a `wait:` and waiting for a worker. A run asleep on its own `wait:` timer,
@@ -152,13 +152,13 @@ that is running.
 
 - **The limit.** On the hosted platform each plan sets its own number:
   **10 with no subscription or on Starter, 100 on Pro, 400 on Max** ([sizes](#credits-and-the-limits-of-each-size)). Without a plan figure it is 20 for each run
-  the account may drive at once (its own `concurrency:`, or the install's),
+  the organization may drive at once (its own `concurrency:`, or the install's),
   and never fewer than 50. The refusal below names the number and where it
-  comes from. An install sets one number for every account with
+  comes from. An install sets one number for every organization with
   `FOLDRUN_MAX_WAITING_RUNS` (`0`: no limit), which wins over the plan.
 - **Past it, a new run is refused at once** — never lined up and dropped
   later. A person or a key gets `409` with `code: "waiting_cap"`, `limit`
-  and `waiting`, and the sentence: *this account already has 50 runs
+  and `waiting`, and the sentence: *this organization already has 50 runs
   waiting for their turn, its limit … nothing was started*. The dashboard
   shows it where you pressed Run, and the CLI prints it. A webhook or an
   inbound email gets `503` with `Retry-After: 60`, so its sender tries
@@ -176,26 +176,28 @@ that is running.
   may both take the last place.
 - **Seen.** Settings → Policies → Governance and `foldrun usage compute`
   show *N of M runs waiting for their turn* (`runsWaiting` in
-  `GET /v1/team/usage/compute`).
+  `GET /v1/organization/usage/compute`).
 
-### Fair share across accounts
+<span id="fair-share-across-accounts"></span>
 
-The platform's workers are shared, and one account sending a thousand runs
+### Fair share across organizations
+
+The platform's workers are shared, and one organization sending a thousand runs
 does not make anyone else's wait (FOL-123). Four things hold it, in order:
 
-- **Turns in the queue.** A run's place is its account's runs already going
-  plus its place among its account's own waiting runs, so every account's
-  first run goes before anyone's second, and an account with work running
-  waits behind one with none. Within one account it is first come, first
+- **Turns in the queue.** A run's place is its organization's runs already going
+  plus its place among its organization's own waiting runs, so every organization's
+  first run goes before anyone's second, and an organization with work running
+  waits behind one with none. Within one organization it is first come, first
   served. A plan's lane weighs it — a fast lane takes more turns than a slow
   one, never all of them — and a run that has waited long gains a turn
   every ten minutes, so nothing waits for ever. The test the platform is
-  held to: one account floods 500 runs while three others keep sending
+  held to: one organization floods 500 runs while three others keep sending
   theirs, and the others' longest wait stays where it was without the flood.
-- **Runs at once** (above): an account at its number has its next run
+- **Runs at once** (above): an organization at its number has its next run
   stepped over, not refused; it starts when one of its own ends.
-- **Compute at once** (above): an agent waits to start until its account's
-  running sandboxes leave room for it in the account's pool. This is where a
+- **Compute at once** (above): an agent waits to start until its organization's
+  running sandboxes leave room for it in the organization's pool. This is where a
   plan's cores, memory and disk are enforced — before a sandbox exists, so
   an agent over it waits instead of failing. It is not a Kubernetes
   `ResourceQuota`, on purpose: a quota refuses the pod at creation, which
@@ -210,19 +212,19 @@ does not make anyone else's wait (FOL-123). Four things hold it, in order:
   reason, never dropped.
 
 That is all the platform does on its own: it queues, it holds an agent back,
-it refuses a new run with a reason. It never suspends an account for its
-load — that is a person's decision (the operator's), and the account sees
+it refuses a new run with a reason. It never suspends an organization for its
+load — that is a person's decision (the operator's), and the organization sees
 why.
 
 The operator watches it on the metrics scrape:
 `foldrun_queue_account_pending`, `foldrun_queue_account_claimed` and
 `foldrun_queue_account_oldest_pending_seconds`, each for the five busiest
-accounts by rank (`rank="1"` … `"5"`) and never by name.
+organizations by rank (`rank="1"` … `"5"`) and never by name.
 
 ## Welcome credits
 
-When the team owner verifies their email, the team gets **500 welcome
-credits ($5)** by default. Each person gets one gift. Creating another team,
+When the organization owner verifies their email, the organization gets **500 welcome
+credits ($5)** by default. Each person gets one gift. Creating another organization,
 changing your email or verifying the same address again won’t renew it. You can run
 your first flow without topping up.
 
@@ -242,7 +244,7 @@ Every credit is worth $0.01. Top up under Billing → Balance or with
 tool, cloud run, stored file and network transfer. Top-ups never expire.
 If a request needs more credits than are available, it stops before the
 work starts. The [HTTP 402 response](api#errors) says how many credits
-remain and links to the team's billing page.
+remain and links to the organization's billing page.
 
 ### Pay as you go from the wallet
 
@@ -261,7 +263,7 @@ models, compute and tools.
   run has.
 - **After the gift.** A manual adjustment alone cannot start paid work.
   Refunded payments and lost disputes do not count toward the amount paid.
-- New accounts with no plan work at the base limits (2 vCPU and 4 GiB at
+- New organizations with no plan work at the base limits (2 vCPU and 4 GiB at
   once, five runs at a time).
 
 A request that needs more credits returns `402 credits_empty`. A monthly
@@ -328,23 +330,23 @@ dollars (`$123.40`). The ledger counts **credits: one credit is one cent**, so
 every statement, budget and refund reconciles to one column. Dollar amounts
 are written the same way everywhere: `$1,234.56`, and `−$1.20` below zero.
 
-Every team pays as it goes, so every team has the same limits on what it
+Every organization pays as it goes, so every organization has the same limits on what it
 may run at once, below (a plan bought before 15 December 2026 keeps its own
 until it ends).
 
 Once the platform's
 operator switches [plan limits](#plan-limits) on, the plan's compute at once
 and one sandbox's most are those figures instead, and so is the queue lane
-(`foldrun account limits`); disk and projects waiting stay as below until
+(`foldrun organization limits`); disk and projects waiting stay as below until
 their own limits are built:
 
 | size | compute at once | one sandbox, at most | projects | runs waiting | queue lane |
 |---|---|---|---|---|---|
-| **every team** | 2 vCPU · 4 GiB · 20 GiB disk | 2 vCPU · 4 GiB · 10 GiB disk | 2 | 10 | normal |
+| **every organization** | 2 vCPU · 4 GiB · 20 GiB disk | 2 vCPU · 4 GiB · 10 GiB disk | 2 | 10 | normal |
 
-The platform's operator can raise any of these for one account.
+The platform's operator can raise any of these for one organization.
 
-**Compute at once** is what all of an account's running sandboxes may hold
+**Compute at once** is what all of an organization's running sandboxes may hold
 together, counted by the cores, memory and disk each sandbox is capped at
 (disk is what an agent may write: its `size:` class's — 2, 8 or 20
 GiB — or its own `resources: { disk }`). **One sandbox, at most** is the
@@ -360,7 +362,7 @@ Starter's most, so with no subscription or on Starter give each agent
 `size: small` (or `resources:` within the figures); Pro and Max run the
 default size.
 
-**How credits are spent.** The Usage page and `GET /v1/team/usage` show
+**How credits are spent.** The Usage page and `GET /v1/organization/usage` show
 the credits available for cloud runs, tools, models, compute, storage and
 network traffic. The credits that expire soonest are spent first. Top-ups
 never expire on the hosted service. A self-hosted installation can set a
@@ -372,77 +374,77 @@ per-seat fee would tax the approver the safety story depends on.
 **Bring your own model key** and tokens cost no credits at all — the model
 is billed to your own provider account. Credits still pay for sandbox
 time and other platform usage.
-An agent's work counts as BYOK when it ran on a key of the account's own
+An agent's work counts as BYOK when it ran on a key of the organization's own
 (Settings → Models, or a `provider:` block); the run page says which
-credential each agent used. On a hosted platform every customer account brings one
-([providers](providers.md#your-accounts-own-model-key)).
+credential each agent used. On a hosted platform every customer organization brings one
+([providers](providers.md#your-organizations-own-model-key)).
 
 **On foldrun's models** (hosted; [providers](providers.md#foldruns-models))
 the tokens are bought from the platform instead: see
 [foldrun's models](#foldruns-models) below.
 
 **Going into minus.** Ordinarily an empty balance starts no run. The
-platform can allow an account to run below zero — to a floor, or with none —
-for a customer on invoice terms. It shows on that account's Balance page
+platform can allow an organization to run below zero — to a floor, or with none —
+for a customer on invoice terms. It shows on that organization's Balance page
 and on the audit; it is a term, never a surprise.
 
-**Charges an account does not pay.** The platform can waive any of the three
-meters for one account: model tokens, sandbox time, network. It is set per
-account by the platform, never as an install-wide rate, because a
+**Charges an organization does not pay.** The platform can waive any of the three
+meters for one organization: model tokens, sandbox time, network. It is set per
+organization by the platform, never as an install-wide rate, because a
 rate turned off globally would quietly stop charging every customer. The
 meters still run and the Usage page still shows everything measured; what
 changes is the bill. Every run still writes a ledger line — at zero when
 everything is waived — naming which legs were waived, so a statement that
 totals nothing has a reason printed on it rather than looking like a fault.
-It is for the accounts the platform runs itself, and for pilots and
+It is for the organizations the platform runs itself, and for pilots and
 partners whose compute is absorbed by arrangement.
 
 ## Plan limits
 
-Every team pays as it goes and holds the same figures: those of a team
-with no plan (`wallet`). A team still on a plan bought before 15 December
+Every organization pays as it goes and holds the same figures: those of an organization
+with no plan (`wallet`). An organization still on a plan bought before 15 December
 2026 keeps that plan's figures until it ends, then has these.
 
 The figures are the
 platform operator's, set in the console, and every surface reads the same
-ones: `foldrun account limits`, Billing → Plan, `GET /v1/team/limits`,
+ones: `foldrun organization limits`, Billing → Plan, `GET /v1/organization/limits`,
 and the public price list (`GET /v1/pricing`, each subscription's
 `limits`). Until the operator switches plan limits on, nothing here is
 limited and every figure reads "not set".
 
 | limit | what counts |
 |---|---|
-| **accounts you own** | accounts one person owns; counted when an account is handed to them (the largest plan among their accounts decides) |
-| **members** | people in the account, with invites still waiting counted when a new one is sent |
-| **projects** | projects in the account |
+| **organizations you own** | organizations one person owns; counted when an organization is handed to them (the largest plan among their organizations decides) |
+| **members** | people in the organization, with invites still waiting counted when a new one is sent |
+| **projects** | projects in the organization |
 | **API keys** | live keys made on purpose (dashboard, `foldrun keys create`, gateway and A2A keys); a `foldrun login` key is your sign-in on one computer and is never counted, and rotating a key is never refused |
-| **scheduled flows** | flows with `trigger: schedule` across the account's projects |
+| **scheduled flows** | flows with `trigger: schedule` across the organization's projects |
 | **shortest schedule** | the closest two fires of one schedule may be, in minutes |
 | **publish over A2A** | whether flows may be published to outside agents |
-| **runs at once** | runs of the account that hold a slot together; one past it waits in the queue for one of the account's own to finish, never refused |
+| **runs at once** | runs of the organization that hold a slot together; one past it waits in the queue for one of the organization's own to finish, never refused |
 | **cloud koder sessions at once** | cloud koder turns running together (a turn on a snapshot of your folder, a session's own turn, or a cloud job sent with no folder); one past it waits in the queue the same way. Each turn is also a run, so runs at once holds it too |
 | **cloud browsers at once** | cloud browser calls with no run behind them (`web_browse` on `/v1/messages`, `POST /v1/browse`, koder's cloud browser) running together; one past it waits for a browser inside its start allowance, and up to two more may wait in line behind them. A browser a run opens is that run's |
-| **vCPU and memory at once** | what all the account's running sandboxes (and code jobs) hold together, by the size each was given; an agent past it [waits for room](#waiting-for-room), never fails |
+| **vCPU and memory at once** | what all the organization's running sandboxes (and code jobs) hold together, by the size each was given; an agent past it [waits for room](#waiting-for-room), never fails |
 | **vCPU and memory in one sandbox** | the most one sandbox may hold; an agent asking for more fails at once, naming the plan, since waiting could never make room |
 | **one run, active at most** | how long one run may be active, from when a worker first picks it up; time it spends parked — waiting for an approval, a `wait:`, or room to start once it has given its place back — is not counted; an agent that waits with its sandbox open (asking you while it works) is. Past it the run is stopped as if you had stopped it: its running agents' sandboxes end, nothing after it starts, and it is settled like any stopped run. The figure is fixed when the run first starts |
-| **API rate** | how many times the base rate the account's keys and people may call the API: the base is 300 reads and 60 writes a minute for one key or person, and three times that for the whole account; a Pro account at 3× has 900 and 180 per key. Past it, `429` with `Retry-After`, never a refusal of the work itself. API keys → API and `foldrun api version` show the minute's numbers |
+| **API rate** | how many times the base rate the organization's keys and people may call the API: the base is 300 reads and 60 writes a minute for one key or person, and three times that for the whole organization; a Pro organization at 3× has 900 and 180 per key. Past it, `429` with `Retry-After`, never a refusal of the work itself. API keys → API and `foldrun api version` show the minute's numbers |
 | **storage included** | the GB of stored files the plan includes (none with no plan); what is stored past it is charged by the GB-month, as [storage](#what-a-credit-buys) says, and nothing is refused |
-| **fast queue lane** | whether the account's runs take the fast lane (`high`) when slots are short, three turns to a normal lane's two ([the queue lane](#four-caps)); nothing is refused either way |
-| **end customers** | the [end customers](runs#end-customers) the account has named on runs and gateway calls, or an admin added, and not forgotten. Every id is recorded first; for a record-only period nothing is refused, so the customers you serve are all recorded (register ones that have not called lately with `foldrun customers add`). After it, only a **new** id past the figure is refused; one already recorded never is, whatever the count. An admin frees a place by forgetting one (`foldrun customers forget`, API keys → Customers) |
+| **fast queue lane** | whether the organization's runs take the fast lane (`high`) when slots are short, three turns to a normal lane's two ([the queue lane](#four-caps)); nothing is refused either way |
+| **end customers** | the [end customers](runs#end-customers) the organization has named on runs and gateway calls, or an admin added, and not forgotten. Every id is recorded first; for a record-only period nothing is refused, so the customers you serve are all recorded (register ones that have not called lately with `foldrun customers add`). After it, only a **new** id past the figure is refused; one already recorded never is, whatever the count. An admin frees a place by forgetting one (`foldrun customers forget`, API keys → Customers) |
 | **run history and backups kept** | how long the plan keeps run history and backups **at least**. Shown only: nothing is deleted because of the plan, and the platform keeps them as long as its own window (90 days on foldrun's hosted platform) |
 | **audit log kept** | how long the plan keeps the audit log **at least**. Shown only, the same way (365 days on foldrun's hosted platform) |
 | **Fable models** | Whether subscription credit covers eligible Fable messages through the login pool. Other Fable calls use credits. The gateway omits Fable from `GET /v1/models` when the plan excludes it. |
 
-An account with no plan (wallet only) has the smallest figures. A plan
+An organization with no plan (wallet only) has the smallest figures. A plan
 whose renewal is being retried (up to three days past its period) keeps its
 figures until the retry ends.
 
 When something would go past a limit it is refused with `402` and
 `code: "plan_limit"`, saying the limit, the plan's figure, how many the
-account holds and the smallest plan for sale that would allow it:
+organization holds and the smallest plan for sale that would allow it:
 
 ```json
-{ "error": { "type": "billing_error", "message": "Move up to a larger plan, or remove one you no longer use (run `foldrun account limits`): the Starter plan includes 5 API keys and the account has 5 — Pro includes 20: https://…",
+{ "error": { "type": "billing_error", "message": "Move up to a larger plan, or remove one you no longer use (run `foldrun organization limits`): the Starter plan includes 5 API keys and the account has 5 — Pro includes 20: https://…",
   "code": "plan_limit",
   "planLimit": { "limit": "api_keys", "plan": "starter", "allowed": 5, "current": 5,
                  "upgrade": { "plan": "pro", "allowed": 20, "url": "https://…/dashboard/billing/plans" } } } }
@@ -450,7 +452,7 @@ account holds and the smallest plan for sale that would allow it:
 
 **Moving down past a limit takes nothing away.** Everything stays readable
 and keeps working: keys, members, projects. Only something new past the
-limit is refused until the account is under it. Scheduled flows past the
+limit is refused until the organization is under it. Scheduled flows past the
 count are the exception that must choose: the first ones in project, then
 flow, order keep firing and the rest wait (their trigger log says why);
 fires closer than the shortest schedule are skipped, never made up later.
@@ -462,23 +464,23 @@ before the move takes the new plan's when it starts.
 **End customers are recorded before they are counted.** The record-only
 period starts once foldrun has checked every server records them, and
 lasts as long as the operator set (proposed 30 days); Billing → Plan,
-`foldrun account limits` and the end customers row of `GET
-/v1/team/limits` (`phase`: `record-only` or `enforced`, `recordingFrom`,
+`foldrun organization limits` and the end customers row of `GET
+/v1/organization/limits` (`phase`: `record-only` or `enforced`, `recordingFrom`,
 `enforcedFrom`) say where it stands. Past it, a run start or gateway call
-naming a new id when the account is full is refused `402 plan_limit` with
+naming a new id when the organization is full is refused `402 plan_limit` with
 the plan that has room; the refusal does not say how many customers the
-account has (a key held to some projects never learns it), and
+organization has (a key held to some projects never learns it), and
 `foldrun customers tracked` (an admin's) lists them. Moving down takes no
 customer away. An `Idempotency-Key` retry after an upgrade, a forget or an
 add is taken again, never answered with the old refusal.
 
 **The "at once" limits make work wait, never fail.** Past runs, cloud
 koder sessions or browsers at once, nothing is refused: the new one keeps
-its place in line and starts when one of the account's own finishes (a
+its place in line and starts when one of the organization's own finishes (a
 browser call still ends `timeout` if none frees inside its start
 allowance). After a move down, everything already running finishes. A
-figure the platform operator placed on one account by hand holds it
-instead of the plan's, and the account's own `concurrency:` may lower its
+figure the platform operator placed on one organization by hand holds it
+instead of the plan's, and the organization's own `concurrency:` may lower its
 runs at once, never raise them. Moving up lets runs already waiting start
 within about half a minute.
 
@@ -502,11 +504,11 @@ given, for as long as it held it.
 | **storage** | per GB-month, the files you keep between runs **over your plan's allowance**, accrued daily. Only the GB above what your plan includes are charged (the subscription: what `/v1/pricing` lists for your size — Starter 2 GB, Pro 5, Max 25, and with [plan limits](#plan-limits) on, none with no plan; the old platform plans: Free 2 GB, Starter 10, Pro 100, Scale 1 TB). It counts your projects' files and your run history, as they are now; a GB is 2^30 bytes |
 | **traffic in** | per GB (10^9 bytes) a sandbox receives from the internet, at its own price. Model calls and platform tools are never traffic. Not charged until a price is set |
 | **traffic out** | per GB (10^9 bytes) a sandbox sends to the internet, at its own price. Model calls and platform tools are never traffic. Not charged until a price is set |
-| **search and browser pods** | an account's search engine and its browser run as pods of their own. Each is charged like an agent's sandbox: the vCPU and GiB it holds, for the seconds it lives (idle time included, until it is let go), at the same vCPU and RAM rates; the traffic it moves is not charged. A search pod holds 0.25 vCPU and 0.75 GiB and a browser pod 1 vCPU, 3 GiB and 4 GiB of disk by default; the platform's operator sets these sizes, so the size shown is the one in force. Each pod's requests equal its limits, so you are charged for exactly what is reserved for it, at the size the pod was made with. |
+| **search and browser pods** | an organization's search engine and its browser run as pods of their own. Each is charged like an agent's sandbox: the vCPU and GiB it holds, for the seconds it lives (idle time included, until it is let go), at the same vCPU and RAM rates; the traffic it moves is not charged. A search pod holds 0.25 vCPU and 0.75 GiB and a browser pod 1 vCPU, 3 GiB and 4 GiB of disk by default; the platform's operator sets these sizes, so the size shown is the one in force. Each pod's requests equal its limits, so you are charged for exactly what is reserved for it, at the size the pod was made with. |
 | **warm builds** | when you deploy, your project's environments (the packages an agent declares) are built ahead of its first run, in a short pod. **You pay for it**, because it is the work the first agent would otherwise have done in its own sandbox: a small sandbox's vCPU and RAM, with the disk of the largest agent that uses the environment (a `size: heavy` agent's build gets a heavy sandbox's disk, so it fits), for the seconds it ran from when it was placed on a machine; what it downloads is not charged. Waiting for room is not charged. It is bounded (one build at a time, ten minutes at most) and shown as its own line, so it is never hidden in another |
 
 The rates are on the Usage page's **Rates** tab, in `foldrun usage rates`,
-in `GET /v1/team/usage/rates` and, for anyone, in the public
+in `GET /v1/organization/usage/rates` and, for anyone, in the public
 `GET /v1/pricing`. They are the rates charging uses, read when you look.
 In **Usage → Rates**, look for the **Fast** row for a model's fast price.
 **Usage → Tokens** labels fast calls **Fast**. Open **Usage → Batches** to
@@ -527,11 +529,11 @@ cost from what the last one consumed.
 
 ### foldrun's models
 
-An account on [foldrun's models](providers.md#foldruns-models) pays for each
+An organization on [foldrun's models](providers.md#foldruns-models) pays for each
 model call at **foldrun's price list** — per million input, output,
 cache-read and cache-write tokens, per model — times the margin in force.
 Settings → Models shows the list as you pay it, and so does
-`foldrun account model prices`. A model not on it is refused. Every Claude
+`foldrun organization model prices`. A model not on it is refused. Every Claude
 model Anthropic serves to all customers is on it, older versions included
 (Fable, Opus, Sonnet and Haiku), at Anthropic's list prices; a dated
 snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
@@ -556,15 +558,15 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
   models: N calls (provider model, …)" — one per run, or per eval grade,
   draft or assistant conversation. The run's own charge (sandbox time,
   network) is a separate line, as before.
-- **A daily cap** per account (UTC), in what you pay. Before each call the
+- **A daily cap** per organization (UTC), in what you pay. Before each call the
   gateway reserves its estimate against the cap, so twenty calls at once
   cannot all pass it; one past it is refused until the next day.
-- **The wallet pays for it.** A call starts only while the account's
+- **The wallet pays for it.** A call starts only while the organization's
   available credits cover the hold. Included monthly credits are spent before top-ups.
 - **A run that has started finishes.** A run already using foldrun's models
   may go a little past a zero balance to end (up to
   `models.supply.finish_grace_usd`, $1 a run by default); a new run, or a new
-  call from an account not already in one, is refused at zero.
+  call from an organization not already in one, is refused at zero.
 - **Your own key costs no credits.** The Usage page's Tokens tab lists those
   calls at 0 credits so you can still see what was used.
 
@@ -646,13 +648,13 @@ Providers on the OpenAI format (`provider:` with `format: openai` or
 `responses`) cache on their own side; the share they report comes back as
 `cacheRead` too. Where the endpoint routes its cache by a key (OpenAI,
 Mistral), every request of an agent carries the same `prompt_cache_key`,
-one per agent and account, so its requests land where its prefix is. Other
+one per agent and organization, so its requests land where its prefix is. Other
 endpoints get the layered prompt and nothing else; a self-hosted model
 (vLLM, Ollama) caches prefixes in its own memory and benefits the same way.
 
 ## What each desk costs
 
-The Usage page's per-workspace tables are rolled up from the run records,
+The Usage page's per-project tables are rolled up from the run records,
 which is right for counts of agents and pod seconds and wrong for money over
 time: run records are pruned, so a desk's cost history disappears exactly
 when it becomes interesting, and a record holds what a run consumed rather
@@ -668,7 +670,7 @@ The Usage page shows both, by week, with the change between the last two
 **complete** periods so a partial week never reads as a collapse. Charges
 written before attribution existed appear as a remainder rather than being
 quietly dropped: a breakdown that does not add up is worse than one that
-admits what it cannot place. `GET /v1/team/usage/history?days=` is the same
+admits what it cannot place. `GET /v1/organization/usage/history?days=` is the same
 thing as JSON.
 
 Inside one run, each agent has its own money too (4 Dec 2026): on the run's
@@ -696,7 +698,7 @@ avatar, with eight tabs:
 | **Invoices** | a tax invoice for every card payment — each top-up, and the old platform plans' fees — hosted by Stripe, and a statement for every month; `foldrun billing invoices` lists the invoices and receipts in a terminal |
 | **Payment** | the saved card and the auto top-up rule, with defaults derived from the burn |
 | **Details** | who the invoices are made out to: legal name, ABN, address and the invoice email |
-| **Spend limits** | the account's cap and each project's — over a day, a week or a month — as bars with the warning marks drawn where they fire, editable in place; `foldrun usage budget` shows the same standing in a terminal |
+| **Spend limits** | the organization's cap and each project's — over a day, a week or a month — as bars with the warning marks drawn where they fire, editable in place; `foldrun usage budget` shows the same standing in a terminal |
 
 The balance also sits in the header of every page, tinted by runway, and a
 banner appears across the dashboard when the balance is under a week's cover
@@ -707,7 +709,7 @@ reason. The old `/dashboard/wallet` address redirects here.
 Adding credit is the owner's to do. Anyone else sees why the button is not
 there, and who to ask, rather than a button that fails.
 
-**Tax invoices.** Every payment is invoiced to the account's one Stripe
+**Tax invoices.** Every payment is invoiced to the organization's one Stripe
 customer, made on the first payment and carrying what Details holds — the
 legal name, the invoice email, the address, and the ABN as the customer's
 tax id (checked against the ABN rule before it is kept). A top-up's
@@ -726,11 +728,11 @@ Settings → Billing → Customer portal. The subscription itself is paid from
 the balance, not billed by Stripe.
 
 **Your data, and leaving.** Settings → Your data gives the owner one JSON
-file with the account's projects, members, an index of every run and the
-whole ledger (`GET /v1/team/export`). The same place holds **Close
-account**: type the account's name and it is suspended at once — no new
+file with the organization's projects, members, an index of every run and the
+whole ledger (`GET /v1/organization/export`). The same place holds **Close
+organization**: type the organization's name and it is suspended at once — no new
 runs, schedules stop firing, its gateway keys are refused and the agents
-already running can no longer call a model, a tool or the network — while the platform team settles the last
+already running can no longer call a model, a tool or the network — while the platform operator settles the last
 invoice and any refund. Nothing is deleted by the request itself; people can
 still sign in and take the copy.
 
@@ -746,14 +748,14 @@ table with that as a constraint, not a promise.
 
 People who pay with an Iranian (Shetab) card top up at
 [foldrun.ir](https://foldrun.ir) in Toman, through Zarinpal. It is the same
-wallet: the payment adds dollars of credit to the account, exactly like a
+wallet: the payment adds dollars of credit to the organization, exactly like a
 card top-up here — it does not buy a plan. Billing → Balance (and
 `foldrun billing wallet`) links to foldrun.ir's charge page with the
-account filled in, wherever foldrun.ir is selling.
+organization filled in, wherever foldrun.ir is selling.
 
-1. On foldrun.ir the customer types the account's sign-in email (any
-   member's) or its account id, and an amount in dollars ($5–$500).
-   foldrun.ir shows the account masked (`o•••r@a•••e.co · ac••`) and the
+1. On foldrun.ir the customer types the organization's sign-in email (any
+   member's) or its organization id, and an amount in dollars ($5–$500).
+   foldrun.ir shows the organization masked (`o•••r@a•••e.co · ac••`) and the
    price in Toman at today's rate.
 2. Confirming opens an order here with that Toman figure locked for 30
    minutes, and sends the customer to Zarinpal to pay it.
@@ -761,13 +763,13 @@ account filled in, wherever foldrun.ir is selling.
    top-up (`zarinpal:<receipt> order:<id>` on the statement) — once,
    however many times the confirmation arrives. A payment that clears after
    the 30 minutes, or after the customer pressed back, is still credited —
-   within a day of the order; later than that the platform team credits it
+   within a day of the order; later than that the platform operator credits it
    by hand (Zarinpal returns a payment nobody verified within 72 hours).
 
-No account yet? When the address typed has no foldrun account, foldrun.ir
+No organization yet? When the address typed has no foldrun organization, foldrun.ir
 offers to make one: foldrun (not foldrun.ir) mails that address a sign-up
 link. Opening it shows foldrun's own sign-up page with the address filled in
-— choose an account name and a password — and the account starts with the
+— choose an organization name and a password — and the organization starts with the
 address already confirmed. It works even while sign-up is otherwise closed,
 for that one address, for seven days. Then foldrun sends the person back to
 foldrun.ir's charge page with the address filled in, to pay. foldrun.ir never
@@ -807,12 +809,12 @@ An auto top-up is a bare charge with no Stripe Tax and no tax invoice.
 
 **Refunds.** A refunded top-up takes off the credits it added — the charge's
 own amount caps it, scaled to the pre-tax share when the charge carried tax — and the balance is **not** floored at zero: credit
-refunded after it was spent leaves the account in the red, and admission
+refunded after it was spent leaves the organization in the red, and admission
 refuses the next run until it is topped up. A refund of any other charge
 (an old platform plan's fee) does not touch the wallet.
 
 **Chargebacks.** The disputed amount comes off when the dispute opens (the
-card network already has the money). The account is found through the
+card network already has the money). The organization is found through the
 disputed charge — its metadata, its payment's, then the saved customer. Won
 (or an inquiry closed without a chargeback): the same amount goes back on,
 once. Lost: it stays off. As with refunds, a dispute on any other charge
@@ -842,21 +844,21 @@ is `<public url>/v1/billing/stripe`, sending exactly:
 | `charge.dispute.created` | a chargeback's amount comes off |
 | `charge.dispute.closed` | won: it goes back on; lost: it stays off |
 
-Every delivery is logged — the event, the account, what was done or the
+Every delivery is logged — the event, the organization, what was done or the
 error, and a hash of the payload. Since 28 Oct 2026 the event itself is
 kept too, for the types above only, up to 256 KB, set when it first
 arrives and emptied after **180 days**: Stripe keeps events for 30, and a
 replay after that needs a copy. It carries what Stripe sends (names,
 emails, addresses, a card's last four digits — never a full card number),
-so it is never shown to the account. The platform can replay an event
+so it is never shown to the organization. The platform can replay an event
 through the same handler — Stripe's copy while Stripe has it, the kept
 copy after; every write it makes is keyed once, so a replay of an event
 that was handled changes nothing.
 
 ## Plan gates
 
-Two more limits come with the team rather than the wallet: how many
-projects an account may create (beyond it, creation refuses with `402`;
+Two more limits come with the organization rather than the wallet: how many
+projects an organization may create (beyond it, creation refuses with `402`;
 with plan limits switched on, the [plan's project count](#plan-limits)),
 and how many runs may execute in parallel (beyond it, runs **wait** — they
 are never refused, because a queued run is work that will happen and a

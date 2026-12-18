@@ -44,9 +44,12 @@ test("the key goes in on stdin once and never into an argument, an output or an 
   const set = f.calls.filter((c) => c.args[0] === "secrets" && c.args[1] === "set");
   assert.equal(set.length, 1);
   assert.equal(set[0].input, `${KEY}\n`);
+  const create = f.calls.find((call) => call.args[0] === "projects");
+  assert.deepEqual(create?.args, ["projects", "new", set[0].args.at(-1), "--platform"]);
+  assert.deepEqual(set[0].args.slice(0, -1), ["secrets", "set", "STEEL_API_KEY", "--organization", "--projects"]);
   assert.ok(!f.calls.some((c) => c.args.join(" ").includes(KEY)), "no argument holds the key");
   assert.ok(!JSON.stringify(r).includes(KEY) && !said.join("\n").includes(KEY), "nothing printed or saved holds the key");
-  assert.deepEqual(f.calls.at(-1)?.args.slice(0, 3), ["secrets", "rm", "STEEL_API_KEY"], "removed last");
+  assert.deepEqual(f.calls.at(-1)?.args, ["secrets", "rm", "STEEL_API_KEY", "--organization", "--yes"], "removed last");
   const kept = fakeCli(PASS);
   await qualify({ vendors: ["steel"], env: { STEEL_API_KEY: KEY }, cli: kept.cli, keepSecrets: true });
   assert.ok(!kept.calls.some((c) => c.args[1] === "rm"), "--keep-secrets leaves it");

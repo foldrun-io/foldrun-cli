@@ -18,8 +18,8 @@ test("allowedHostsFlag: a comma or space list; none or empty is []; bare is refu
 });
 
 // The platform's OpenAPI document, as one that takes allowedHosts on a start (or not) lists it.
-const FLOW = "/v1/projects/{workspace}/flows/{flow}/run";
-const AGENT = "/v1/projects/{workspace}/agents/{agent}/run";
+const FLOW = "/v1/projects/{project}/flows/{flow}/run";
+const AGENT = "/v1/projects/{project}/agents/{agent}/run";
 const openapi = (routes: string[]) => () => ({
   paths: Object.fromEntries([FLOW, AGENT].map((r) => [r, { post: { requestBody: { content: { "application/json": { schema: { type: "object", properties: { task: { type: "string" }, ...(routes.includes(r) ? { allowedHosts: { type: "array" } } : {}) } } } } } } }])),
 });

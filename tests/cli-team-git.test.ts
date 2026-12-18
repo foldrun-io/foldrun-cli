@@ -1,4 +1,4 @@
-// `foldrun team git` and `foldrun workspace repo` (FOL-767): the team's
+// `foldrun organization git` and `foldrun project repo` (FOL-767): the team's
 // GitHub / GitLab connections and a project's linked repository, against a
 // fake platform.
 //
@@ -23,31 +23,31 @@ test("team git lists the connections, connect prints the address, disconnect ask
     "GET /v1/repos/connections/rc_aaaaaaaaaaaa/repos": (_b, q) => ({ repos: [{ id: "1", name: `acme/${q.get("q") || "app"}`, private: true, defaultBranch: "main" }] }),
   });
   try {
-    const list = await at(s.url, "team", "git");
+    const list = await at(s.url, "organization", "git");
     assert.equal(list.code, 0, list.out);
     assert.match(list.out, /GitHub\s+acme\s+rc_aaaaaaaaaaaa/);
     assert.match(list.out, /GitLab\s+tanuki \(git\.example\.test\)/);
     assert.match(list.out, /suspended on GitHub/);
 
-    const gh = await at(s.url, "team", "git", "connect", "github", "--existing");
+    const gh = await at(s.url, "organization", "git", "connect", "github", "--existing");
     assert.equal(gh.code, 0, gh.out);
     assert.match(gh.out, /https:\/\/github\.com\/apps\/foldrun\/installations\/new\?state=s/);
     const posted = s.seen.filter((x) => x.method === "POST").map((x) => JSON.parse(x.body));
     assert.deepEqual(posted, [{ provider: "github", existing: true }]);
-    const bad = await at(s.url, "team", "git", "connect", "bitbucket");
+    const bad = await at(s.url, "organization", "git", "connect", "bitbucket");
     assert.notEqual(bad.code, 0);
-    const glExisting = await at(s.url, "team", "git", "connect", "gitlab", "--existing");
+    const glExisting = await at(s.url, "organization", "git", "connect", "gitlab", "--existing");
     assert.notEqual(glExisting.code, 0, "--existing is GitHub's");
 
-    const gone = await at(s.url, "team", "git", "disconnect", "rc_aaaaaaaaaaaa", "--yes");
+    const gone = await at(s.url, "organization", "git", "disconnect", "rc_aaaaaaaaaaaa", "--yes");
     assert.equal(gone.code, 0, gone.out);
     assert.match(gone.out, /disconnected GitHub acme/);
     assert.match(gone.out, /unlinked site/);
-    const unknown = await at(s.url, "team", "git", "disconnect", "rc_zzzzzzzzzzzz", "--yes");
+    const unknown = await at(s.url, "organization", "git", "disconnect", "rc_zzzzzzzzzzzz", "--yes");
     assert.notEqual(unknown.code, 0);
     assert.equal(s.seen.filter((x) => x.method === "DELETE").length, 1, "only the known one was deleted");
 
-    const repos = await at(s.url, "team", "git", "repos", "rc_aaaaaaaaaaaa", "web");
+    const repos = await at(s.url, "organization", "git", "repos", "rc_aaaaaaaaaaaa", "web");
     assert.equal(repos.code, 0, repos.out);
     assert.match(repos.out, /acme\/web/);
     assert.match(repos.out, /private · default main/);
@@ -68,18 +68,18 @@ test("workspace repo shows, links (with --branch) and unlinks a project's reposi
     "DELETE /v1/projects/site/repo": () => ({ ok: true, unlinked: true }),
   });
   try {
-    const none = await at(s.url, "workspace", "repo", "--to", "site");
+    const none = await at(s.url, "project", "repo", "--to", "site");
     assert.equal(none.code, 0, none.out);
     assert.match(none.out, /no repository linked to site/);
-    const made = await at(s.url, "workspace", "repo", "link", "rc_aaaaaaaaaaaa", "acme/site", "--branch", "release", "--to", "site");
+    const made = await at(s.url, "project", "repo", "link", "rc_aaaaaaaaaaaa", "acme/site", "--branch", "release", "--to", "site");
     assert.equal(made.code, 0, made.out);
     assert.match(made.out, /linked site → acme\/site branch release/);
     assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "PUT")!.body), { connectionId: "rc_aaaaaaaaaaaa", repo: "acme/site", branch: "release" });
-    const shown = await at(s.url, "workspace", "repo", "--to", "site");
+    const shown = await at(s.url, "project", "repo", "--to", "site");
     assert.match(shown.out, /GitHub\s+acme\/site\s+branch release/);
-    const missing = await at(s.url, "workspace", "repo", "link", "rc_aaaaaaaaaaaa", "--to", "site");
+    const missing = await at(s.url, "project", "repo", "link", "rc_aaaaaaaaaaaa", "--to", "site");
     assert.notEqual(missing.code, 0);
-    const un = await at(s.url, "workspace", "repo", "unlink", "--to", "site");
+    const un = await at(s.url, "project", "repo", "unlink", "--to", "site");
     assert.equal(un.code, 0, un.out);
     assert.match(un.out, /unlinked site/);
   } finally {

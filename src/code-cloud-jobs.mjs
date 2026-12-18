@@ -217,7 +217,7 @@ export function cloudJobsInput(input, cloud) {
 }
 
 /**
- * The account's room on the platform as GET /v1/team/usage/compute
+ * The account's room on the platform as GET /v1/organization/usage/compute
  * answers it, in a line for the agent: what is held and by how many steps,
  * what waits, and that more wait their turn rather than fail. "" when it
  * could not be read.
@@ -231,7 +231,7 @@ export function cloudRoomText(d) {
   const vcpu = Number(used.vcpu) || 0;
   const cap = typeof pool.vcpu === "number" && pool.vcpu > 0 ? pool.vcpu : null;
   const waiting = Array.isArray(d.waiting) ? d.waiting.length : 0;
-  const parts = [`${steps} step${steps === 1 ? "" : "s"} running on the account${cap !== null ? `, holding ${vcpu} of its ${cap} vCPU` : ""}`];
+  const parts = [`${steps} step${steps === 1 ? "" : "s"} running on the organization${cap !== null ? `, holding ${vcpu} of its ${cap} vCPU` : ""}`];
   const largest = perAgentLimit(pool, "Vcpu");
   if (cap !== null && typeof largest === "number" && largest > 0) {
     const free = Math.max(0, Math.floor((cap - vcpu) / largest));

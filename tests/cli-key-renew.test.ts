@@ -37,8 +37,8 @@ test("under 14 days left: the next command rotates the key from itself and store
     "/v1/projects": () => WORKSPACES,
   });
   const dir = home(s.url);
-  const first = await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } });
-  const second = await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } });
+  const first = await cli(["projects"], { env: { FOLDRUN_HOME: dir } });
+  const second = await cli(["projects"], { env: { FOLDRUN_HOME: dir } });
   s.close();
   assert.equal(first.code, 0, first.out);
   assert.match(first.out, /renewed this machine's sign-in as "acme" — it now lasts until \d{4}-\d{2}-\d{2}/);
@@ -58,8 +58,8 @@ test("under 14 days left: the next command rotates the key from itself and store
 test("plenty of time left: nothing is rotated, and the end is remembered", async () => {
   const s = await serve({ "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(80) }), "/v1/projects": () => WORKSPACES });
   const dir = home(s.url);
-  assert.equal((await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } })).code, 0);
-  assert.equal((await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } })).code, 0);
+  assert.equal((await cli(["projects"], { env: { FOLDRUN_HOME: dir } })).code, 0);
+  assert.equal((await cli(["projects"], { env: { FOLDRUN_HOME: dir } })).code, 0);
   s.close();
   assert.equal(calls(s, "/v1/keys").length, 0);
   assert.equal(calls(s, "/v1/me").length, 1);
@@ -70,8 +70,8 @@ test("plenty of time left: nothing is rotated, and the end is remembered", async
 test("a key that does not renew (an older platform, a person's key) is never rotated, and asked about at most daily", async () => {
   const s = await serve({ "/v1/me": () => me({ expiresAt: inDays(3) }), "/v1/projects": () => WORKSPACES });
   const dir = home(s.url);
-  assert.equal((await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } })).code, 0);
-  assert.equal((await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } })).code, 0);
+  assert.equal((await cli(["projects"], { env: { FOLDRUN_HOME: dir } })).code, 0);
+  assert.equal((await cli(["projects"], { env: { FOLDRUN_HOME: dir } })).code, 0);
   s.close();
   assert.equal(calls(s, "/v1/keys").length, 0);
   assert.equal(calls(s, "/v1/me").length, 1);
@@ -82,9 +82,9 @@ test("--token, FOLDRUN_TOKEN and a key stored with `login --token` are never ren
   const s = await serve({ "/v1/me": () => me({ origin: "cli-login", expiresAt: inDays(1) }), "/v1/projects": () => WORKSPACES });
   const dir = home(s.url);
   const handed = home(s.url, { minted: false });
-  assert.equal((await cli(["workspaces", "--token", "mda_ci"], { env: { FOLDRUN_HOME: dir } })).code, 0);
-  assert.equal((await cli(["workspaces"], { env: { FOLDRUN_HOME: dir, FOLDRUN_TOKEN: "mda_ci", FOLDRUN_URL: s.url } })).code, 0);
-  assert.equal((await cli(["workspaces"], { env: { FOLDRUN_HOME: handed } })).code, 0);
+  assert.equal((await cli(["projects", "--token", "mda_ci"], { env: { FOLDRUN_HOME: dir } })).code, 0);
+  assert.equal((await cli(["projects"], { env: { FOLDRUN_HOME: dir, FOLDRUN_TOKEN: "mda_ci", FOLDRUN_URL: s.url } })).code, 0);
+  assert.equal((await cli(["projects"], { env: { FOLDRUN_HOME: handed } })).code, 0);
   s.close();
   assert.equal(calls(s, "/v1/me").length, 0);
   assert.equal(calls(s, "/v1/keys").length, 0);
@@ -98,7 +98,7 @@ test("a rotation the platform refuses leaves the old key and the command alone",
     "/v1/projects": () => WORKSPACES,
   });
   const dir = home(s.url);
-  const r = await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } });
+  const r = await cli(["projects"], { env: { FOLDRUN_HOME: dir } });
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /blog-desk/);
@@ -113,7 +113,7 @@ test("a credentials file this CLI cannot write: nothing is rotated, so the new k
   });
   const dir = home(s.url);
   fs.chmodSync(path.join(dir, "credentials.json"), 0o444);
-  const r = await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } });
+  const r = await cli(["projects"], { env: { FOLDRUN_HOME: dir } });
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(calls(s, "/v1/keys/k1/rotate").length, 0, "rotating would end the stored key minutes later");
@@ -129,7 +129,7 @@ test("a writable credentials file in a folder this CLI cannot write: nothing is 
   const dir = home(s.url);
   fs.chmodSync(dir, 0o555);
   t.after(() => fs.chmodSync(dir, 0o700));
-  const r = await cli(["workspaces"], { env: { FOLDRUN_HOME: dir } });
+  const r = await cli(["projects"], { env: { FOLDRUN_HOME: dir } });
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(calls(s, "/v1/keys/k1/rotate").length, 0, "the new key could not be saved");

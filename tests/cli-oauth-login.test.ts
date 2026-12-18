@@ -67,9 +67,11 @@ test("the token call is Claude Code's JSON, and its answer is a sign-in to store
     return new Response(JSON.stringify({ access_token: "fr_key", token_type: "Bearer", email: "ana@x.test", account: { email_address: "ana@x.test", team: "acme", role: "admin" } }), { status: 200 });
   };
   const got = await exchange(post, { code: "c", verifier: "v", redirectUri: "http://localhost:5/callback", state: "s" });
-  assert.deepEqual(got, { token: "fr_key", email: "ana@x.test", account: "acme", role: "admin" });
+  assert.deepEqual(got, { token: "fr_key", email: "ana@x.test", organization: "acme", role: "admin" });
   assert.equal(sent.p, "/v1/signin/token");
   assert.deepEqual(sent.body, { grant_type: "authorization_code", code: "c", redirect_uri: "http://localhost:5/callback", client_id: CLIENT_ID, code_verifier: "v", state: "s" });
+  const current = async () => Response.json({ access_token: "fr_key", organization: { organization: "acme", email_address: "ana@x.test", role: "admin" } });
+  assert.deepEqual(await exchange(current, { code: "c", verifier: "v", redirectUri: "r", state: "s" }), got);
   const noTeam = async () => new Response(JSON.stringify({ access_token: "fr_x", token_type: "Bearer", account: {} }), { status: 200 });
   await assert.rejects(exchange(noTeam, { code: "c", verifier: "v", redirectUri: "r", state: "s" }));
   const empty = async () => new Response(JSON.stringify({ access_token: "", token_type: "Bearer" }), { status: 200 });
@@ -119,4 +121,30 @@ test("on Windows the whole address reaches the browser as one argument (no cmd, 
   } finally {
     if (was) Object.defineProperty(process, "platform", was);
   }
+});
+
+test("token sign-in saves the verified API address when /v1/me names the organization", async (t) => {
+  const { run } = await import("../src/commands.mjs");
+  const { listProfiles } = await import("../src/credentials.mjs");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-login-organization-"));
+  const old = process.env.FOLDRUN_HOME;
+  process.env.FOLDRUN_HOME = dir;
+  t.after(() => {
+    if (old === undefined) delete process.env.FOLDRUN_HOME;
+    else process.env.FOLDRUN_HOME = old;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const app = "https://app.split.example.test", api = "https://api.split.example.test";
+  t.mock.method(globalThis, "fetch", async (input: URL | string) => {
+    const url = new URL(input);
+    assert.ok([api, app].includes(url.origin));
+    if (url.pathname === "/v1/version") return Response.json({ urls: { app, api } });
+    assert.equal(url.pathname, "/v1/me");
+    return Response.json({ organization: "acme", role: "admin", actor: { email: "ana@example.test" } });
+  });
+  assert.equal(await run("login", [], { url: app, token: "fixture" }, process.cwd(), null), 0);
+  assert.deepEqual(listProfiles().map((profile) => [profile.url, profile.app]), [[api, app]]);
 });

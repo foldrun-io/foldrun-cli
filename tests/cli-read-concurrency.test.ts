@@ -53,9 +53,9 @@ async function slowPlatform(files: Map<string, Map<string, string>>) {
         const rel = url.searchParams.get("path");
         return send(rel ? { path: rel, content: own.get(rel) ?? "" } : { files: [...own.keys()] });
       }
-      if (["/v1/knowledge", "/v1/tools", "/v1/hooks", "/v1/memory", "/v1/team/skills"].includes(url.pathname)) return send({ entries: [] });
-      if (url.pathname === "/v1/team/defaults") return send({ defaults: { timezone: "UTC" } });
-      if (url.pathname === "/v1/team/pause") return send({ paused: false, account: null, workspaces: {} });
+      if (["/v1/organization/knowledge", "/v1/organization/tools", "/v1/organization/hooks", "/v1/organization/memory", "/v1/organization/skills"].includes(url.pathname)) return send({ entries: [] });
+      if (url.pathname === "/v1/organization/defaults") return send({ defaults: { timezone: "UTC" } });
+      if (url.pathname === "/v1/organization/pause") return send({ paused: false, account: null, workspaces: {} });
       if (url.pathname === "/v1/status") return send({ status: "operational", description: "all systems operational", incidents: [] });
       res.statusCode = 404;
       return send({ error: "not found" });
@@ -98,7 +98,7 @@ test("pull reads a project's files together, and writes every one of them intact
     const r = await foldrunAsync(here, "pull", "--url", p.url, "--token", "k");
     const took = p.span();
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    for (const [ws, own] of files) for (const [rel, text] of own) assert.equal(fs.readFileSync(path.join(here, "workspaces", ws, rel), "utf8"), text, `${ws}/${rel}`);
+    for (const [ws, own] of files) for (const [rel, text] of own) assert.equal(fs.readFileSync(path.join(here, "projects", ws, rel), "utf8"), text, `${ws}/${rel}`);
     assert.ok(p.peak() > 1, `requests went out one at a time (peak ${p.peak()})`);
     assert.ok(p.peak() <= 16, `more than two projects' worth of readers at once (peak ${p.peak()})`);
     // 34 reads one after another take 34 × 60 ms at least. Measured at the
@@ -116,7 +116,7 @@ test("status reads every project at once and reports the same difference", async
   const here = folder();
   try {
     assert.equal((await foldrunAsync(here, "pull", "--url", p.url, "--token", "k")).status, 0);
-    fs.writeFileSync(path.join(here, "workspaces/desk/agents/a3/agent.md"), "---\nname: a3\n---\nmine\n");
+    fs.writeFileSync(path.join(here, "projects/desk/agents/a3/agent.md"), "---\nname: a3\n---\nmine\n");
     p.reset();
     const r = await foldrunAsync(here, "status", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -129,11 +129,11 @@ test("status reads every project at once and reports the same difference", async
   }
 });
 
-test("account asks for its defaults and its pause mark together", async () => {
+test("organization asks for its defaults and its pause mark together", async () => {
   const p = await slowPlatform(new Map());
   const here = folder();
   try {
-    const r = await foldrunAsync(here, "account", "--url", p.url, "--token", "k");
+    const r = await foldrunAsync(here, "organization", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /paused\s+no/);
     assert.equal(p.peak(), 2, `the pause mark waited for the defaults (peak ${p.peak()})`);

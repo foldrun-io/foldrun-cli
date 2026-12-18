@@ -22,7 +22,7 @@ test("budgetFlag: preserves the amount for ceiling validation and forwards expli
 
 // The platform's OpenAPI document, as one that holds a run's budget (or not) lists a flow start.
 const openapi = (withBudget: boolean) => () => ({
-  paths: { "/v1/projects/{workspace}/flows/{flow}/run": { post: { requestBody: { content: { "application/json": { schema: { type: "object", properties: { task: { type: "string" }, caps: { type: "object" }, ...(withBudget ? { budget: { type: "number" } } : {}) } } } } } } } },
+  paths: { "/v1/projects/{project}/flows/{flow}/run": { post: { requestBody: { content: { "application/json": { schema: { type: "object", properties: { task: { type: "string" }, caps: { type: "object" }, ...(withBudget ? { budget: { type: "number" } } : {}) } } } } } } } },
 });
 
 test("invoke honours a lower budget and surfaces the ceiling on attempts to raise or remove it", async () => {
@@ -168,7 +168,7 @@ test("an upgraded OpenAPI response cannot vouch for an older replica's start", a
 
 test("a capped eval refuses an older start replica without retrying on an older version", async (t) => {
   const versions: (string | null)[] = [];
-  const route = "/v1/projects/{workspace}/evals/{evalName}/run";
+  const route = "/v1/projects/{project}/evals/{evalName}/run";
   const doc = { paths: { [route]: { post: { requestBody: { content: { "application/json": {
     schema: { properties: { budget: { type: "number" }, caps: { type: "object" } } },
   } } } } } } };

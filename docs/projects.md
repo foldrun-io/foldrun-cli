@@ -1,15 +1,15 @@
 # Projects
 
 A project is a folder, and the folder is the unit of everything: it is what
-you edit, deploy, permission, budget and back up. An account holds several —
+you edit, deploy, permission, budget and back up. An organization holds several —
 one per job, in practice — and they share nothing unless it is put in the
-account's library on purpose.
+organization's library on purpose.
 
 ## The layout
 
 ```
 my-desk/
-  AGENTS.md            context every agent here sees, and the workspace's defaults
+  AGENTS.md            context every agent here sees, and the project's defaults
   agents/<name>/       one folder per role
     agent.md           frontmatter, then the prompt
     knowledge/         given to this agent only
@@ -19,7 +19,7 @@ my-desk/
   tools/<name>.md      what may be called — an API, a script, an MCP server
   skills/<name>/       a capability, in the open Agent Skills format
   evals/<name>.md      tests
-  knowledge/           given to every agent in the workspace
+  knowledge/           given to every agent in the project
   memory/              what they learned, shared
   state/               what the next run needs from this one
   storage/             files a person reads or downloads
@@ -27,31 +27,38 @@ my-desk/
 
 Every one of those is optional except `AGENTS.md` and at least one agent.
 
-## The account around it
+<span id="the-account-around-it"></span>
 
-On the platform a project never stands alone: it lives under an account,
-beside the account's own `AGENTS.md` and the library every project there
+## The organization around it
+
+On the platform a project never stands alone: it lives under an organization,
+beside the organization's own `AGENTS.md` and the library every project there
 shares.
 
 ```
-my-account/
-  AGENTS.md            config and context every workspace here inherits
+my-organization/
+  AGENTS.md            config and context every project here inherits
   library/             tools, skills, knowledge, memory — shared
-  workspaces/
+  projects/
     my-desk/           the tree above
     ads-desk/
 ```
 
-`foldrun init` makes exactly that on a laptop, and `foldrun new <name>` adds
-another project to it, so the folder you edit is the folder that runs. See
-[the CLI reference](cli#the-shape-of-a-folder) for the commands that act on the
-whole account, including `check`, `deploy`, `pull`, `status` and `workspaces`.
-Team admins with access to every project can sync the team's `AGENTS.md`
-through account deploy and pull, edit it in Settings or use the
-[team file API](api#account).
+`foldrun init` creates this layout, and `foldrun new <name>` adds a project.
+See [the CLI reference](cli#the-shape-of-a-folder) for commands that act on the
+whole organization: `check`, `deploy`, `pull`, `status`, and `projects`.
+Organization admins with access to every project can edit the organization's
+`AGENTS.md` under Organization, sync it with `deploy` and `pull`, or use the
+[organization file API](api#organization).
 
-A single folder with `agents/` and `flows/` at its root is still a project
-and still works everywhere; `foldrun init --flat` makes one.
+Existing repositories with `workspaces/<name>/` still work. If the root
+contains both `projects/` and `workspaces/`, Foldrun asks you to consolidate
+into one directory before continuing. In agent paths, use
+`project/storage/…`. `foldrun check` recommends it for older paths such as
+`../../storage/…` and `workspace/storage/…`. Both older paths still resolve.
+
+Use `foldrun init --flat` to create a single project with `agents/` and
+`flows/` at its root.
 
 ## A new project starts blank
 
@@ -61,7 +68,7 @@ it to delete: an `AGENTS.md` (plus, on a laptop, the `.gitignore` that keeps
 its secret key out of git and a `CLAUDE.md` for your coding tool). No example
 agents, no flow. `foldrun new <name> --starter` and `starter: true` still make
 the example researcher, writer and `publish` flow; `foldrun init` makes it for
-an account's first project, which the getting-started guide runs.
+an organization's first project, which the getting-started guide runs.
 
 A project with no agents yet deploys; `check` and the deploy say so as a
 warning. A flow that names an agent the project lacks is still an error.
@@ -70,10 +77,10 @@ warning. A flow that names an agent the project lacks is still an error.
 
 The agents worth having in a new project are often ones already written in
 another: **Import agent** on the Agents page (and in the empty state of a blank
-project) lists every agent in the account's other projects you can read,
+project) lists every agent in the organization's other projects you can read,
 and copies the one you pick. From a terminal, `foldrun agent import
-<workspace>/<agent>` does it between projects of an account folder, or on the
-platform with `--to <workspace>`; the route is `POST
+<project>/<agent>` does it between projects of an organization folder, or on the
+platform with `--to <project>`; the route is `POST
 /v1/projects/<ws>/agents/import` with `{ from, agent, as? }`.
 
 Local agent import copies the directory, so migrate the source before copying it. Platform import returns 409 if the source agent declares `scripts:` (even an empty list) or has a private `scripts/` file other than `.gitkeep`. Convert its grants, move the remaining helpers into tools or skills and redeploy the source project before retrying.
@@ -89,10 +96,10 @@ other.
 
 ### Export and import
 
-Agent import works inside one account. To move a desk to another account or
+Agent import works inside one organization. To move a desk to another organization or
 installation — or to hand someone a flow — export it as a `.zip`:
 
-- **A workspace:** Settings → **Export and import** → **Export project**.
+- **A project:** Settings → **Export and import** → **Export project**.
 - **A flow:** **Export** on its card on the Flows page. The package holds the
   flow, every flow it runs in place (`[[flow:…]]`), every agent those flows name (with
   `on-fail:`, `delegate:` and the colleagues those agents consult or delegate to),
@@ -121,7 +128,7 @@ see a preview, with nothing written yet:
 - what it adds;
 - what is already identical;
 - which files it would **replace** (only with a tick);
-- what it needs that this account lacks: secrets, library tools and skills,
+- what it needs that this organization lacks: secrets, library tools and skills,
   scripts, agents and flows it names.
 
 An import never deletes anything, and it is all or nothing: a file it cannot
@@ -131,17 +138,17 @@ restore what it replaced. A project package imported under a new name makes
 that project. A `.zip` of a project folder made by hand (a Mac's
 Compress included) imports the same way.
 
-From a terminal: `foldrun export [workspace] [--flow <name> | --agent <name>]`
-and `foldrun import <file.zip> --to <workspace> [--dry-run] [--overwrite]`.
+From a terminal: `foldrun export [project] [--flow <name> | --agent <name>]`
+and `foldrun import <file.zip> --to <project> [--dry-run] [--overwrite]`.
 The routes are `GET /v1/projects/<ws>/export` and
 `POST /v1/projects/<ws>/import` (`?dryRun=1`, `?overwrite=1`).
 
 ## `AGENTS.md` — context and defaults
 
-The shared header has four fields. `name` defaults to the project or team
+The shared header has four fields. `name` defaults to the project or organization
 name, and `foldrun check` warns if a declared name differs. `description`
 says what it does and when to use it. If the project’s `AGENTS.md` omits
-`owner`, it inherits the owner from the team’s `AGENTS.md`. The team file
+`owner`, it inherits the owner from the organization’s `AGENTS.md`. The organization file
 has no higher owner to inherit. Agents and other project files without an
 owner inherit the project’s effective owner. `metadata` is a YAML map of
 your own keys. File views and API responses can show it, and the runner ignores it.
@@ -150,8 +157,8 @@ The body is prose every agent in the project sees before its own prompt.
 Put the things that are true of the whole desk there: the business, the
 standing rules, what the reader is like.
 
-The frontmatter sets the project's defaults. Use the same keys in the team
-`AGENTS.md` at the account root to set team defaults.
+The frontmatter sets the project's defaults. Use the same keys in the organization’s
+root `AGENTS.md` to set organization defaults.
 
 | Field | What it sets |
 | --- | --- |
@@ -163,7 +170,7 @@ The frontmatter sets the project's defaults. Use the same keys in the team
 ---
 timezone: Australia/Sydney
 owner: ops@example.com         # who answers for every agent and flow here that names no owner of its own
-budget: 60                     # a cap in USD for this workspace — per month; or 60/day, 60/week; unset is no limit
+budget: 60                     # a cap in USD for this project — per month; or 60/day, 60/week; unset is no limit
 notify:
   email: ops@example.com
   events: [failed, awaiting-approval, completed]
@@ -175,10 +182,10 @@ provider:                      # see Providers
 
 `owner:` names the person accountable for the project's agents and flows.
 Each agent and flow may name its own; one that does not takes the
-project's, and a project that does not takes the account's.
+project's, and a project that does not takes the organization's.
 
 `telemetry:` sends each finished run to an OpenTelemetry collector as one
-trace; a project's block replaces the account's whole. See
+trace; a project's block replaces the organization's whole. See
 [Runs](runs#sending-the-trace-to-your-own-tracing).
 
 The frontmatter may also group these defaults by the job they do —
@@ -187,9 +194,9 @@ The frontmatter may also group these defaults by the job they do —
 same keys at the top. See [The four jobs](four-jobs) for which key goes where.
 
 `network_enforce: true` refuses a site off an agent's [`network:`](network)
-list instead of only naming it in the trace. The account's `true` holds for
+list instead of only naming it in the trace. The organization's `true` holds for
 every project; a project can add it for itself but not drop the
-account's. See [Network](network#report-only-then-refuse).
+organization's. See [Network](network#report-only-then-refuse).
 
 `capture:` says what runs record of each tool call: `full` (the default —
 its input and output, secrets masked) or `metadata` (its name, size and time
@@ -198,7 +205,7 @@ only). See [Runs](runs#what-a-run-records).
 ### Settings order
 
 1. **Model and effort use the closest value set.** For each field, check the
-   agent, flow, project `AGENTS.md`, then team `AGENTS.md`. If all four
+   agent, flow, project `AGENTS.md`, then organization `AGENTS.md`. If all four
    leave it unset, the runtime uses its default. See
    [The four jobs](four-jobs#where-each-job-shows) for how other settings combine.
 2. **Caps — the tightest wins.** A closer scope can lower a cap, and the
@@ -206,10 +213,10 @@ only). See [Runs](runs#what-a-run-records).
 3. **Hooks and instructions accumulate.** The bodies of both `AGENTS.md`
    files apply alongside the flow and agent instructions. Step hooks
    (`tool.before`, `tool.after`, `agent.before`, `agent.after`) come from
-   the team, project and agent, in that order. A flow can enable delivery
+   the organization, project and agent, in that order. A flow can enable delivery
    hooks, start hooks and the platform hooks that support flow scope.
    Repeated references to the same hook run it once.
-   If the team sets `hooks: [audit]` for its hook in `library/hooks/audit`
+   If the organization sets `hooks: [audit]` for its hook in `library/hooks/audit`
    and the project defines a hook in `hooks/audit`, Foldrun refuses runs and deploys
    for that project until the name conflict is resolved. See
    [Turning one on](hooks#turning-one-on).
@@ -224,8 +231,8 @@ delegate work through `subagents:`. Foldrun ignores an imported skill's
 The closest one set wins.
 
 ```
-agent frontmatter → flow frontmatter → workspace AGENTS.md →
-account AGENTS.md → FOLDRUN_TIMEZONE → UTC
+agent frontmatter → flow frontmatter → project AGENTS.md →
+organization AGENTS.md → FOLDRUN_TIMEZONE → UTC
 ```
 
 Whichever level wins sets `TZ`, the date in the agent's prompt, and
@@ -241,9 +248,9 @@ to the next level with one line in the trace rather than failing the agent.
 ## Pausing runs — the kill switch
 
 When something is going wrong — an agent posting what it should not, a
-loop spending money — pause the project, or the whole account, from its
-Settings → Policies → Pause runs, `foldrun workspace pause` / `foldrun account pause`, or
-the API (`POST /v1/projects/<ws>/pause`, `POST /v1/team/pause`).
+loop spending money — pause the project, or the whole organization, from its
+Settings → Policies → Pause runs, `foldrun project pause` / `foldrun organization pause`, or
+the API (`POST /v1/projects/<ws>/pause`, `POST /v1/organization/pause`).
 
 While paused, nothing new starts: a schedule's fire, a webhook delivery, a
 chained flow, a person's Run and a rerun are all refused, and the
@@ -254,26 +261,28 @@ the pause and has not begun waits until the resume. Add `--stop` (or tick
 queued and parked ones — as well; without it, a run already under way
 finishes.
 
-The account's pause holds every project, and only the account's resume
-lifts it; a project paused on its own stays paused when the account
-resumes. The account's pause holds its gateway keys too: a coding agent
+The organization's pause holds every project, and only the organization's resume
+lifts it; a project paused on its own stays paused when the organization
+resumes. The organization's pause holds its gateway keys too: a coding agent
 on `ANTHROPIC_BASE_URL` is refused with 423 until the resume. Who paused and why is on the page, on every dashboard page while
-the account is paused, and in the audit log (`workspace.paused`,
-`account.resumed`, …). A scheduled fire inside a pause is not reported as a
+the organization is paused, and in the audit log (`project.paused`,
+`organization.resumed`, …). A scheduled fire inside a pause is not reported as a
 missed schedule. The pause is the platform's record, not a file, so a
 deploy never lifts it.
 
-## The account library
+<span id="the-account-library"></span>
 
-`<account>/library/` holds tools, skills, knowledge and memory shared by every
+## The organization library
+
+`<organization>/library/` holds tools, skills, knowledge and memory shared by every
 project. Resolution is nearest-wins: an agent's own file beats the
 project's, which beats the library's. So a shared integration — the tool
 that clones your website, the skill that explains how — is defined once, and
 a project that needs a different version shadows it by defining the same
 name locally.
 
-From inside a run the library is read-only, reached as `account/…`
-(`account/knowledge/prices.md`). The team's shared pages in the dashboard (Knowledge, Memory and the rest, in the team sidebar) list,
+From inside a run the library is read-only, reached as `organization/…`
+(`account/knowledge/prices.md`). The organization's shared pages in the dashboard (Knowledge, Memory and the rest, in the organization sidebar) list,
 for every shared file, which agents use it and where a nearer copy overrides
 it — that list is the blast radius of changing it.
 
@@ -289,11 +298,12 @@ Three directories look alike and are not:
 
 The test is not "is it important", it is **who reads it next**. A value
 regenerated every run is `storage/`; a value accumulated across runs is
-`state/`. From an agent, write `workspace/storage/x.md` and
-`workspace/state/x.md` — the older `../../storage/x.md` is the same place. See [Storage and sharing](storage-and-sharing).
+`state/`. From an agent, write `project/storage/x.md` and
+`project/state/x.md`. The older `workspace/storage/x.md` and
+`../../storage/x.md` still resolve to the same file. See [Storage and sharing](storage-and-sharing).
 
 In the dashboard, a project's state files are under **Data → State** in its
-sidebar, where you read, fix and make them. **Data → State** in the team
+sidebar, where you read, fix and make them. **Data → State** in the organization
 sidebar lists every project's together, with the project beside each file; a
 file opens in its own project. A member limited to some projects sees only
 theirs. From the CLI, `foldrun source ls state --to <project>` lists one
@@ -320,5 +330,5 @@ A deploy while a run is in flight is refused, saying which runs hold it; a
 run parked at an approval gate counts as in flight. See [Deploying](deploying).
 
 Trying a change to a live desk without touching it is a second project —
-`foldrun deploy --to <workspace>-try`. Branch previews come back with the
+`foldrun deploy --to <project>-try`. Branch previews come back with the
 GitHub and GitLab app.

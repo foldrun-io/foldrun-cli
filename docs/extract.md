@@ -59,7 +59,7 @@ scan or a quiet recording. `confidence` (OCR) says how sure it was.
 | The text | at most 8 MB; past it the text is cut and `truncated: true` says so |
 | A DOCX, PPTX, XLSX or EPUB | at most 10,000 parts, an 8 MB table of parts and 1 GB unpacked, checked from the file's bytes before it is opened; past one, `413`. A damaged zip, or one with a part it cannot read, is `422` |
 | An EPUB | a chapter over 16 MB unpacked is `413`; past 64 MB read in all, reading stops and `warnings` says so. Its parts must be stored or deflated, as the EPUB standard requires |
-| How fast | 20 extractions a minute per key or person, 3 running at once per account — past either, `429` with `Retry-After` |
+| How fast | 20 extractions a minute per key or person, 3 running at once per organization — past either, `429` with `Retry-After` |
 
 A short file comes back in a few seconds. A long recording takes minutes:
 every call waits up to `wait` seconds (default 50, at most 60) and otherwise
@@ -67,11 +67,11 @@ answers `202` with a job to poll.
 
 ## The same file twice
 
-The text of a file is kept as the account's own, by the file's content hash
+The text of a file is kept as the organization's own, by the file's content hash
 and the options it was read with. The same file again — from another path,
 another person, another run — comes back at once with `cached: true`, and no
 work is done. Different options (`lang`, `ocr`, `engine`) are a separate
-reading. One account's texts are never shared with, or visible to, another.
+reading. One organization's texts are never shared with, or visible to, another.
 
 ## What it costs
 

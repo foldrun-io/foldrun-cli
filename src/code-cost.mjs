@@ -7,7 +7,7 @@
 // A turn in the cloud has its cost on the run record. A turn on this
 // computer is metered at foldrun's gateway by the key, not by the turn, so
 // its cost here is worked out: its token counts at the prices the platform
-// lists (GET /v1/team/usage/rates). That figure is marked as an estimate
+// lists (GET /v1/organization/usage/rates). That figure is marked as an estimate
 // wherever it is shown.
 
 import crypto from "node:crypto";
@@ -228,9 +228,9 @@ export function meteredRows(used, o, how = {}) {
 function payerOfSupply(/** @type {any} */ x, /** @type {any} */ step) {
   if (x?.supply === "own") return "your own model key";
   if (x?.meteredAtDoor === true || x?.supply === "foldrun") return "foldrun's models, metered at the gateway";
-  if (x?.supply === "operator") return "the account's credits";
+  if (x?.supply === "operator") return "the organization's credits";
   // A record from before the field: by the step's credential.
-  return String(step?.credential ?? "").startsWith("provider:") ? "your own model key" : "the account's credits";
+  return String(step?.credential ?? "").startsWith("provider:") ? "your own model key" : "the organization's credits";
 }
 
 /** Who paid for a step: each attempt by its own supply where the attempts say, else the step's. @returns {string[]} */
@@ -250,7 +250,7 @@ export function cloudRow(/** @type {{ kind: "cloud" | "cloud-agent", turn: numbe
   /** @type {string[]} */
   const models = [];
   /** @type {CostRow} */
-  const row = { kind: o.kind, turn: o.turn, calls: 0, read: 0, cacheRead: 0, cacheWrite: 0, output: 0, costUsd: 0, paidBy: payers.length ? payers.join(" + ") : "the account's credits", at: new Date().toISOString() };
+  const row = { kind: o.kind, turn: o.turn, calls: 0, read: 0, cacheRead: 0, cacheWrite: 0, output: 0, costUsd: 0, paidBy: payers.length ? payers.join(" + ") : "the organization's credits", at: new Date().toISOString() };
   for (const s of steps) {
     row.costUsd = (row.costUsd ?? 0) + num(s?.costUsd);
     const calls = Array.isArray(s?.calls) ? s.calls : [];
@@ -424,7 +424,7 @@ export function overNote(/** @type {PromptCard | undefined} */ over, /** @type {
   return `over ${k} prompt tokens ${money(over.inputPerMTok)}/${money(over.outputPerMTok)}`;
 }
 
-/** The listed price of a model, from GET /v1/team/usage/rates (`catalogue.models.prices`). @returns {Price | null} */
+/** The listed price of a model, from GET /v1/organization/usage/rates (`catalogue.models.prices`). @returns {Price | null} */
 export function priceOf(/** @type {any} */ rates, /** @type {string | undefined} */ model) {
   const list = rates?.catalogue?.models?.prices;
   if (!Array.isArray(list) || !model) return null;
@@ -501,7 +501,7 @@ export function sessionStats(rows, rates) {
 
 /**
  * The platform's figures for a turn's rows (6 Dec 2026, owner: "platform shows the cost it needs to be pulled from
- * platform"): each call's charge and list price, from GET /v1/team/usage/calls, added to the row of its model —
+ * platform"): each call's charge and list price, from GET /v1/organization/usage/calls, added to the row of its model —
  * the same name first, then the same name without its date, or the one row when the turn had one. Only when every
  * call has ended and was priced exactly (none `open` or `estimated`), each finds its row, and the calls cover every
  * row's own count; else the rows are left as they were and keep the estimate (a call with no id — one through a
@@ -564,7 +564,7 @@ export function rowName(/** @type {CostRow} */ r) {
  * The session's rows ranked by what they cost, with totals and the one
  * biggest cause in a sentence.
  * @param {CostRow[]} rows
- * @param {any} [rates] GET /v1/team/usage/rates, when it could be read
+ * @param {any} [rates] GET /v1/organization/usage/rates, when it could be read
  */
 export function explainCost(rows, rates) {
   const priced = rows.map((r) => {

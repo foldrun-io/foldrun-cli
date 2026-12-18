@@ -172,16 +172,24 @@ function namesHoldManifest(names) {
 /** The folders core's package reader never takes for a wrapper (readPackage): a SKILL.md alone in one is a package's. */
 const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state"];
 
+const PROJECT_CONTAINERS = ["projects", "workspaces"];
+
+/** @param {string} file */
+function isProjectContainerPath(file) {
+  const slash = file.indexOf("/");
+  return slash > 0 && PROJECT_CONTAINERS.includes(file.slice(0, slash));
+}
+
 /** A project's own files at the top of a zip: what a hand-zipped project holds and a skill never does.
  *  @param {string[]} names */
 function namesHoldProject(names) {
   // By what only a project holds: an agent's agent.md, a flow, a project folder. A skill's own evals/ and
   // Codex's agents/openai.yaml are a skill's (Codex).
-  return names.some((p) => p === "AGENTS.md" || p === "project.md" || /^agents\/[^/]+\/agent\.md$/.test(p) || /^flows\/[^/]+\.md$/.test(p) || p.startsWith("workspaces/"));
+  return names.some((p) => p === "AGENTS.md" || p === "project.md" || /^agents\/[^/]+\/agent\.md$/.test(p) || /^flows\/[^/]+\.md$/.test(p) || isProjectContainerPath(p));
 }
 
 /** Folders a project or an account folder has of its own: a SKILL.md in one is that folder's file. */
-const PROJECT_FOLDERS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state", "library", "workspaces"];
+const PROJECT_FOLDERS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state", "library", ...PROJECT_CONTAINERS];
 
 
 /** A `.zip` holding one skill, by its names alone: SKILL.md at the top, or in
@@ -508,7 +516,7 @@ async function sourceOf(spec, o) {
         return [];
       }
     })();
-    const proj = ["AGENTS.md", "project.md"].some((n) => top.includes(n)) || (top.includes("workspaces") && lstat(path.join(abs, "workspaces"))?.isDirectory()) ||
+    const proj = ["AGENTS.md", "project.md"].some((n) => top.includes(n)) || PROJECT_CONTAINERS.some((n) => top.includes(n) && lstat(path.join(abs, n))?.isDirectory()) ||
       ["agents", "flows"].some((d) => {
         // Never read through a link: only a real folder is looked in, and only a real agent folder (Codex).
         if (!lstat(path.join(abs, d))?.isDirectory()) return false;
@@ -705,6 +713,7 @@ export async function skillUpload(src, left = []) {
       throw new Error(`${oneLine(err instanceof Error ? err.message : String(err))} — nothing was sent`);
     }
     const files = /** @type {Array<{ path: string, bytes: Buffer }>} */ (got.files);
+    if (files.some((f) => isProjectContainerPath(f.path))) throw new Error(ambiguous("the archive"));
     const env = files.find((f) => DOTENV.test(f.path));
     if (env) throw new Error(`it holds ${oneLine(env.path)} — an .env file may hold secrets: take it out (values go in the vault: foldrun secrets set NAME), or import the folder (its .env files stay here)`);
     return { attachments: hasAttachments(files), bytes: zipUp(files.map((f) => ({ path: got.folder ? `${got.folder}/${f.path}` : f.path, data: f.bytes }))) };
@@ -745,9 +754,9 @@ export async function skillFolderFiles(src) {
   }
   if (!same()) throw new Error(`${oneLine(src.dir)} changed while it was read — run the import again`);
   // Every way of naming a folder (a path, claude:, codex:, the list) gets the same check, on the files read (Codex).
-  // An AGENTS.md alone is a skill's own instructions file often enough: here only an agent, a flow or a
-  // workspaces/ folder says project (Codex).
-  if (read.files.some((/** @type {{ path: string }} */ f) => /^agents\/[^/]+\/agent\.md$/.test(f.path) || /^flows\/[^/]+\.md$/.test(f.path) || f.path.startsWith("workspaces/"))) throw new Error(`${oneLine(src.dir)} holds a SKILL.md and a project's own files (AGENTS.md, agents/, flows/ …), so whether it is a skill or a project cannot be told — nothing was sent; import the skill's own folder`);
+  // AGENTS.md may be the skill's own instructions. An agent, a flow, or a projects/ or
+  // legacy workspaces/ folder marks a project or organization export.
+  if (read.files.some((/** @type {{ path: string }} */ f) => /^agents\/[^/]+\/agent\.md$/.test(f.path) || /^flows\/[^/]+\.md$/.test(f.path) || isProjectContainerPath(f.path))) throw new Error(`${oneLine(src.dir)} holds a SKILL.md and a project's own files (AGENTS.md, agents/, flows/ …), so whether it is a skill or a project cannot be told — nothing was sent; import the skill's own folder`);
   // A name a zip cannot carry as it is (a backslash, a file's own character on this system, is a folder break
   // in a zip): refused, not sent under another layout.
   const top = path.basename(src.dir);

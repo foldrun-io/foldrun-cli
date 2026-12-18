@@ -971,7 +971,7 @@ export function browseHelp(args) {
 export function notHere(name, help) {
   if (/^Optional NAME of a secret/.test(help) || name === "captcha_solver") return `${name} uses a secret from foldrun's vault, which this computer does not have — browse in the cloud for it`;
   if (name === "identity") return "identity names an entry of an agent's web.browse identities, which a session on this computer does not have — pass the settings themselves";
-  if (name === "extensions") return "extensions load from a cloud workspace — not on this computer";
+  if (name === "extensions") return "extensions load from a cloud project — not on this computer";
   // A session of its own was a Chrome and a profile of its own here, signed out (FOL-580): there is one window.
   if (name === "session") return "session: on this computer there is one window, and every call shares it and its sign-ins — leave session out; for a page of its own open a tab, actions [{\"tab\": \"new\", \"label\": \"<name>\", \"url\": \"…\"}], and come back to it with [{\"tab\": \"<name>\"}]";
   // It would write this profile's cookies (HttpOnly too) to a plain file (Codex).
@@ -1021,8 +1021,8 @@ const BLOCK_CLOUD = {
   storage: "a vault secret's Web Storage — this computer has no vault; sign in in the window instead",
   state_key: "a vault secret — this computer has no vault",
   state: "a sign-in kept in a file — on this computer the window's profile keeps sign-ins",
-  init: "scripts from a cloud workspace run in every page",
-  extensions: "extensions from a cloud workspace",
+  init: "scripts from a cloud project run in every page",
+  extensions: "extensions from a cloud project",
   // The window here outlives each call, and its pages reach any host between calls and from tabs opened before:
   // a hold that cannot hold is refused, as the cloud tool refuses a live session under a network list (Codex).
   allowed_domains: "a hold to some sites, which the window kept open on this computer cannot keep between calls",
@@ -1297,7 +1297,7 @@ export async function browserCmd(positional, flags, deps) {
     let note = null;
     if (refresh) {
       try {
-        const body = await deps.remoteCall(url, { ...flags, quiet: true }, "/v1/team/gallery", {}, { seconds: 20 });
+        const body = await deps.remoteCall(url, { ...flags, quiet: true }, "/v1/organization/gallery", {}, { seconds: 20 });
         if (Array.isArray(body.tools) && body.tools.length) deps.writeGalleryCache(deps.galleryCacheDir(url), body.tools);
       } catch (err) {
         note = `could not refresh the browser program from ${new URL(url).host} (${deps.explain(err).split("\n")[0]})`;

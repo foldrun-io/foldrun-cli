@@ -5,18 +5,18 @@ a flow is a numbered list in a markdown file, and the CLI or the platform
 reads them. You can write a working project in an editor with no
 dependency installed.
 
-**Do I need an account to try it?** No. `npm install -g foldrun`, a model key,
+**Do I need an organization to try it?** No. `npm install -g foldrun`, a model key,
 and `foldrun init` gives you a project that runs on your machine. The
-account is for running it somewhere that is not your laptop, on a schedule,
-with a team.
+organization is for running it somewhere that is not your laptop, on a schedule,
+with an organization.
 
 **Which models does it use?** Whatever you point it at. `model:` names a
 model family — `fable`, `opus`, `sonnet`, `haiku` — and a bare family name is
 that family's latest; `opus-5.5` pins a version. Bring your own key for any provider that speaks the Anthropic or the
-Chat Completions API — once for the whole account in Settings → Models
-(`foldrun account model set`), or per project or agent with a `provider:`
+Chat Completions API — once for the whole organization in Settings → Models
+(`foldrun organization model set`), or per project or agent with a `provider:`
 block — and the platform bills you nothing for those tokens. On a hosted
-platform every account brings its own API key — Claude login tokens are not
+platform every organization brings its own API key — Claude login tokens are not
 accepted — or, on foldrun's own platform, chooses **foldrun's models**:
 Anthropic, OpenAI, Gemini, DeepSeek, Moonshot Kimi, Z.ai GLM, Alibaba Qwen, MiniMax or
 Xiaomi MiMo on foldrun's keys, billed in credits
@@ -32,7 +32,7 @@ only to the agent after a human gate. An agent with no tool that writes cannot
 write, whatever it is told.
 
 **What stops a runaway?** Three caps — per run, per project per month, per
-account per month — and the stop button, which destroys the sandbox. An
+organization per month — and the stop button, which destroys the sandbox. An
 agent with no `timeout:` runs until it finishes; that is deliberate, and the
 caps are the ceiling.
 

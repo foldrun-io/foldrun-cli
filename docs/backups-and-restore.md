@@ -6,7 +6,7 @@ different things:
 | | What it brings back | Who does it | How far back |
 |---|---|---|---|
 | **A project's history** | its agents, flows, knowledge, skills, tools — the markdown | you, from Settings → Backups, `foldrun restore` or the API | every change it ever had |
-| **A database dump before a migration** | the database: people, API keys, the ledger and every balance, the queue, the audit log | the platform team, when you ask | the last 10 deploys that changed the schema |
+| **A database dump before a migration** | the database: people, API keys, the ledger and every balance, the queue, the audit log | the platform operator, when you ask | the last 10 deploys that changed the schema |
 
 A revision containing loose scripts or an agent’s `scripts:` field fails restore validation. Recover the complete files from the live project source or a backup before migrating the programs and grants. History shows at most 262,144 characters of each before or after value and can silently truncate a longer program. For a text file missing from the live project, request a restore preview with its revision ID and `dryRun: true`. In its file diff, join the `text` of the `same` and `add` entries, in order, with newlines to recover the revision’s version.
 
@@ -47,7 +47,7 @@ is the pre-migration dump, if you want the same for yours: it needs `age` and
 ## Seeing your snapshots
 
 Settings → **Backups** and `foldrun backups` list the archives recorded for
-your account. With the nightly job gone, nothing new is added to that list:
+your organization. With the nightly job gone, nothing new is added to that list:
 it ends at the last nightly run, on 7 October 2026.
 
 ```sh
@@ -55,11 +55,11 @@ foldrun backups                          # the same, in the terminal
 ```
 
 ```http
-GET /v1/team/backups
+GET /v1/organization/backups
 ```
 
-An account sees only the archives it is in, and its own name as the only
-entry in `accounts`. Each record says `encrypted` and names the key it was
+An organization sees only the archives it is in, and its own name as the only
+entry in `organizations`. Each record says `encrypted` and names the key it was
 encrypted to by fingerprint (`recipient`, `sha256:` and 16 hex digits of the
 public key).
 
@@ -102,7 +102,7 @@ before it can be restored this way.
   a deploy is — the run would otherwise finish on agents its first agent never
   saw.
 - It needs the editor role or above, and is written to the audit log as
-  `workspace.restored`.
+  `project.restored`.
 
 ```http
 POST /v1/projects/<ws>/restore
@@ -116,17 +116,17 @@ preview first.
 
 ## Asking for a restore from a snapshot
 
-Run records, `state/`, storage and the account's records (people, keys,
+Run records, `state/`, storage and the organization's records (people, keys,
 balances) come back only from an archive: the database from a pre-migration
 dump, the rest only from the last full archive (7 October 2026). That restore
-replaces a volume and a database every account shares, and the key that opens the
+replaces a volume and a database every organization shares, and the key that opens the
 sealed half of the archive is deliberately not on the server, so it is done
-by the platform team rather than by a button.
+by the platform operator rather than by a button.
 
 Settings → Backups → **Request a restore**: what (run records, `state/`,
 storage, or everything), which project (or all), the time you want back,
 optionally the snapshot, and a note. The request is recorded, mailed to the
-platform team and written to the audit log (`backup.restore_requested`); the
+platform operator and written to the audit log (`backup.restore_requested`); the
 page lists your earlier requests. Asking needs the admin role and access to
 every project.
 
@@ -135,12 +135,12 @@ foldrun backups request --what runs --at "2026-09-28 14:00" --to sales --note "a
 ```
 
 ```http
-POST /v1/team/backups/requests
+POST /v1/organization/backups/requests
 { "what": "runs", "workspace": "sales", "target": "2026-09-28 14:00", "note": "…" }
 ```
 
-Nothing is restored automatically. The team restores the archive somewhere
-else first and copies back only your account's paths, so a restore for you
+Nothing is restored automatically. The organization restores the archive somewhere
+else first and copies back only your organization's paths, so a restore for you
 does not roll back anyone else.
 
 ## On AWS

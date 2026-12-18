@@ -101,7 +101,7 @@ test("before the request: account, cache prefix, deadline and the saved file dec
   const base = { now: 1000, lastAt: 0, ttlMs: 10 * MIN, model: "m", measureModel: "m", disk: held, held };
   assert.equal(idleReady(base), null);
   // 1: the account or its key slot changed
-  assert.equal(idleReady({ ...base, accountMoved: true }), "account changed");
+  assert.equal(idleReady({ ...base, accountMoved: true }), "organization changed");
   // 2: another terminal changed the saved conversation (hash of the JSON), or there is none saved
   assert.equal(idleReady({ ...base, disk: [...held, msg("user", "more")] }), "conversation changed elsewhere");
   assert.equal(idleReady({ ...base, disk: [] }), "conversation changed elsewhere");

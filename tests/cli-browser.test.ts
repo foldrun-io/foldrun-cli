@@ -95,7 +95,7 @@ const gallery = { tools: [{ name: "web", kind: "tools", title: "Web", descriptio
 
 test("browser mcp: initialize, list, and each tool call is one browse.mjs call with the right switches", async () => {
   const dir = home();
-  const s = await serve({ "/v1/team/gallery": () => gallery });
+  const s = await serve({ "/v1/organization/gallery": () => gallery });
   const msgs = [
     { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code\u001b[2J\nx", version: "1" } } },
     { jsonrpc: "2.0", method: "notifications/initialized" },
@@ -138,7 +138,7 @@ test("browser mcp: initialize, list, and each tool call is one browse.mjs call w
 
 test("browser mcp without Playwright says how to set it up instead of failing obscurely", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-browser-"));
-  const s = await serve({ "/v1/team/gallery": () => gallery });
+  const s = await serve({ "/v1/organization/gallery": () => gallery });
   const r = await cli(["browser", "mcp", "--url", s.url, "--token", "k"], {
     env: { FOLDRUN_HOME: dir },
     input: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "browser_read", arguments: {} } }) + "\n",
@@ -336,7 +336,7 @@ test("FOL-267: browser mcp also serves the cloud's full web tool, refused option
   const toolMd = '---\nname: web\ndescription: "browse: a real browser — JavaScript runs. Use it when fetch is empty. Start with fetch."\nargs:\n  action: "browse"\n  url: "(browse) The page to open"\n  mode: "(browse) What comes back"\n  proxy: "(browse) Optional NAME of a secret holding a proxy URL"\n---\n';
   const runMjs = 'const ARGS = { "browse": [ "url", "mode", "proxy" ] };\nconsole.log("PAGE " + process.argv.slice(2).join(" "));\n';
   const full = { tools: [{ ...gallery.tools[0], files: [...gallery.tools[0].files, { kind: "tools", file: "web/tool.md", content: toolMd }, { kind: "tools", file: "web/run.mjs", content: runMjs }] }] };
-  const s = await serve({ "/v1/team/gallery": () => full });
+  const s = await serve({ "/v1/organization/gallery": () => full });
   const msgs = [
     { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } },
     // Listed first, on a cold start: the list waits for the gallery, so web is in it (Codex).
@@ -391,14 +391,14 @@ test("FOL-267: the agent's web.browse block on this computer — kept, refused b
   assert.match(no({ settings: { engine: "firefox" } }), /firefox runs in the cloud/);
   assert.match(no({ settings: {}, rest: "browserbase" }), /names a browser vendor \(browserbase\)/);
   assert.match(no({ settings: {}, error: "web.browse.headless is true or false" }), /^this agent's web\.browse block: web\.browse\.headless/);
-  assert.match(no({ settings: { init: ["x.js"] } }), /init is scripts from a cloud workspace/);
+  assert.match(no({ settings: { init: ["x.js"] } }), /init is scripts from a cloud project/);
   assert.match(String(notHere("allowed_domains", "Domains")), /cannot keep/);
   assert.match(no({ settings: { allowed_domains: ["example.com"] } }), /allowed_domains is a hold to some sites, which the window kept open on this computer cannot keep/);
 });
 
 test("browser mcp: web_search and web_fetch run from this computer under the cloud's names, and refuse its own network", async () => {
   const dir = home();
-  const s = await serve({ "/v1/team/gallery": () => gallery });
+  const s = await serve({ "/v1/organization/gallery": () => gallery });
   const msgs = [
     { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } },
     { jsonrpc: "2.0", id: 2, method: "tools/list" },

@@ -15,8 +15,8 @@ tools/bounce-verify/       your code — tool.md plus the program it runs
 The shared header has four fields. `name` defaults to the file or folder
 name, and `foldrun check` warns if a declared name differs. `description`
 says what it does and when to use it. When `owner` is unset, a project file
-inherits the project’s owner, falling back to the team’s owner. A shared
-library file inherits the team’s owner. `metadata` is a YAML map of your own
+inherits the project’s owner, falling back to the organization’s owner. A shared
+library file inherits the organization’s owner. `metadata` is a YAML map of your own
 keys. File views and API responses can show it, and the runner ignores it.
 
 Check reports an error if a skill's `SKILL.md` or a `tool.md` lacks a non-blank
@@ -149,7 +149,7 @@ headers:
 
 | field | |
 |---|---|
-| `base` | the URL every call is relative to. `${FOLDRUN_API_URL}` is this install's own API (`base: ${FOLDRUN_API_URL}`), so a tool that reads the account's runs never names a host; a base naming it on an install that has no public address is reported unavailable |
+| `base` | the URL every call is relative to. `${FOLDRUN_API_URL}` is this install's own API (`base: ${FOLDRUN_API_URL}`), so a tool that reads the organization's runs never names a host; a base naming it on an install that has no public address is reported unavailable |
 | `methods` | the verb allowlist — a tool that declares none is read-only |
 | `headers` | `${SECRET}` placeholders, resolved host-side at call time |
 | `query` | query parameters appended to every call — for an API that carries its key in the query string; a `${SECRET}` is resolved host-side |
@@ -543,38 +543,38 @@ in a local server's `env:` is not filled.
 ## The library — define it once
 
 ```
-<account>/library/
+<organization>/library/
 ├── tools/<name>.md
 ├── skills/<name>/SKILL.md
 ├── knowledge/ · memory/
 ```
 
 Resolution is **nearest wins**: an agent's own beats its project's, which beats
-the account library. So a shared integration is defined once for the whole
-account and rotating its credential is a single edit — and a project can
+the organization library. So a shared integration is defined once for the whole
+organization and rotating its credential is a single edit — and a project can
 still shadow it by defining the same name locally.
 
-The team sidebar's shared pages (Tools, Hooks, Skills, Knowledge, Memory) list, for every shared file, which agents granted it and
+The organization sidebar's shared pages (Tools, Hooks, Skills, Knowledge, Memory) list, for every shared file, which agents granted it and
 where a nearer copy overrides it. That list is the blast radius of changing it.
 
 ## The gallery — platform-maintained tools and skills
 
-Every tool and skill the platform ships is **available in every account
+Every tool and skill the platform ships is **available in every organization
 from the start**. An agent grants a tool the way it grants anything —
 `tools: [web]` in its `agent.md` — and a skill by naming it,
 `skills: [modern-website]`; it runs, with nothing installed first. The
-gallery is a shelf beneath your account library, laid down on the box at
-boot, so a platform upgrade reaches every account at once.
+gallery is a shelf beneath your organization library, laid down on the box at
+boot, so a platform upgrade reaches every organization at once.
 
 **Installing** is still there, and it means something narrower now: it
-copies the tool or skill into your account library (or one project), and
+copies the tool or skill into your organization library (or one project), and
 your copy shadows the platform's by name. A copy you have **not edited**
 follows the gallery: every platform deploy brings it to the current
 version. A copy you **have** edited is yours and is never changed under
-you. The team's Tools and Skills pages mark each copy **gallery · current** or
+you. The organization's Tools and Skills pages mark each copy **gallery · current** or
 **gallery · differs**, with a one-click *update to gallery version* for an
 edited copy — it writes the current files through the revision log, so
-your version is one revision back. **New** on the team's Tools or Skills page offers each
+your version is one revision back. **New** on the organization's Tools or Skills page offers each
 gallery entry as a template to start your own from. Nothing from the
 gallery reaches an agent until its `agent.md` names it — a gallery skill is
 not one of the skills an agent with no `skills:` list inherits.
@@ -583,11 +583,11 @@ not one of the skills an agent with no `skills:` list inherits.
 `foldrun run` and `foldrun eval` fetch the gallery before they start and keep
 a copy under `~/.foldrun/gallery/<host>/`, so an agent granting `web`
 runs locally exactly as it does on a deploy, with the same lookup order: the
-project's copy, then the account library's, then the shelf. Offline, the
+project's copy, then the organization library's, then the shelf. Offline, the
 last copy is used and the run says so. `foldrun gallery` lists the shelf and
-marks which entries your account keeps its own copy of, `foldrun gallery pull`
+marks which entries your organization keeps its own copy of, `foldrun gallery pull`
 refreshes the copy by hand, and `foldrun gallery upgrade <name>` is the
-team page's *update to gallery version*. A browser tool also needs
+organization page's *update to gallery version*. A browser tool also needs
 Playwright on the laptop (`npm i -g playwright@1.63.0`, then `npx playwright
 install chromium`); `web action=browse` finds it globally, Homebrew's included, or
 in the project, and says how to install it when it is missing.
@@ -655,7 +655,7 @@ reaches `context7.com` only (`network: [context7.com]` in its definition).
 
 Outside a run, the same look-up is the `docs_read` server tool on
 `/v1/messages` and `POST /v1/docs`, run by foldrun on its own Context7
-account ([Using the API](api-usage#server-tool-a-librarys-current-docs)).
+organization ([Using the API](api-usage#server-tool-a-librarys-current-docs)).
 There `library: "foldrun"` reads foldrun's own docs instead, free;
 `foldrun code` offers it to the model on turns on this computer.
 
@@ -670,7 +670,7 @@ command in a fresh foldrun sandbox with no network, charged at the compute
 prices ([Using the API](api-usage#server-tool-code-in-a-cloud-sandbox)). In
 a run, an agent's own `code` grant is unchanged. `foldrun code` on this
 computer offers `code_run` to the model when web is in the cloud and the
-account has it (on for every account unless the operator turned it off); `disallowedTools: [code_run]` (or `[code]`) leaves it out.
+organization has it (on for every organization unless the operator turned it off); `disallowedTools: [code_run]` (or `[code]`) leaves it out.
 
 ### Video — `video`
 
@@ -701,7 +701,7 @@ give the agent `size: large`.
 **Remotion's licence.** Remotion is source-available, not open source: free
 for individuals and companies of up to three people; a company of four or
 more needs a [Remotion Company License](https://www.remotion.pro/license).
-The account whose agents render is the licensee. foldrun runs the code, it
+The organization whose agents render is the licensee. foldrun runs the code, it
 does not license Remotion to you.
 
 ## Reaching the web
@@ -712,9 +712,9 @@ answers it:
 
 | action | in → out | foldrun's own |
 |---|---|---|
-| `search` | a query → numbered titles, URLs, snippets | the account's own engine (SearXNG) — free |
+| `search` | a query → numbered titles, URLs, snippets | the organization's own engine (SearXNG) — free |
 | `fetch` | a URL (or up to 20) → **the page itself**, not a summary | one plain HTTP request — tokens only |
-| `browse` | a URL, and actions → what a person would see; JavaScript runs | the account's browser pod |
+| `browse` | a URL, and actions → what a person would see; JavaScript runs | the organization's browser pod |
 | `crawl` | a site → its pages, one file each under `outputs/crawl/` | plain HTTP, same site, robots.txt honoured |
 | `map` | a site → every URL on it | its sitemaps, else the links on its pages |
 | `extract` | a page → JSON | selectors (`fields=`, `each=`), or the page's own JSON-LD and OpenGraph |
@@ -883,7 +883,7 @@ None of the actions hardcodes a country. `web action=search` asks the engine in 
 agent's `language:` — and for its region when the tag carries one, as
 `en-AU` or `pt-BR` — `web action=browse` reports it as the page's locale, and
 `web action=fetch` sends it as `Accept-Language`. The value cascades from the agent
-to its project to the account, and is English when nobody set it; see
+to its project to the organization, and is English when nobody set it; see
 [`language:`](agents#language--the-language-this-agent-works-in). A
 country the tag does not carry comes from
 [`region:`](agents#region--the-country-this-agent-works-for) — `language: en`
@@ -966,7 +966,7 @@ is read as `example.com`, its subdomains included, and one with a path
 (`example.com/blog`) is refused. `time_range=` goes to every API
 that can filter by date; Parallel, Jina and DataForSEO cannot, and a call
 that asks them for one is refused with that reason rather than answered
-for every date. `engines=`, `categories=` and `page=` are the account's
+for every date. `engines=`, `categories=` and `page=` are the organization's
 own engine's, and an API agent that passes them is told so.
 
 ```yaml
@@ -992,7 +992,7 @@ Two kinds of name, and they run in different places:
 
 | `web.search:` | kind | whose index | where it runs |
 |---|---|---|---|
-| *unset* | ours | the account's own engine | in the run's sandbox |
+| *unset* | ours | the organization's own engine | in the run's sandbox |
 | `brave` | search API, your key | Brave — ~40B pages, ~100M refreshed a day; the index Claude searches | **our tool, in the sandbox** |
 | `exa` | search API, your key | Exa — its own semantic index, by meaning | our tool |
 | `parallel` | search API, your key | Parallel — its own closed index; $1 / 1k, 5,000 a month free | our tool |
@@ -1188,7 +1188,7 @@ to run in the same call as `cookies`, or in a session those cookies seeded:
 challenge gets that page back as the output — in any engine, unless the
 call names a `captcha` secret.
 
-**Captcha, on your own account.** `captcha: "CAPSOLVER_KEY"` names a secret
+**Captcha, on your own organization.** `captcha: "CAPSOLVER_KEY"` names a secret
 holding your solver's API key (`captcha_solver` picks `capsolver`, the
 default, `2captcha` or `anticaptcha` — the three speak one protocol). With
 it, a reCAPTCHA v2, hCaptcha or Turnstile widget on the page is read for
@@ -1203,11 +1203,11 @@ key. Not covered, and said so rather than implied: reCAPTCHA v3 (no
 widget, the site scores the session), Cloudflare's full-page managed
 challenge, Arkose, GeeTest — those come back as the page they are. Tested
 against a stand-in solver and stand-in widgets in real Chromium, not yet
-against a real solver account.
+against a real solver organization.
 
 ### Browsing somewhere else
 
-`web action=browse` renders in the account's own browser pod. Name a vendor and the
+`web action=browse` renders in the organization's own browser pod. Name a vendor and the
 same tool — every mode, every action — connects over CDP to a browser on
 their machines instead. For the pages that refuse ours: a residential pool,
 built-in unblocking, a different reputation.
@@ -1219,7 +1219,7 @@ web:
 
 | `web.browse:` | what it is | key |
 |---|---|---|
-| *unset* | the account's own pod, whichever engine the block or the call asks for | — |
+| *unset* | the organization's own pod, whichever engine the block or the call asks for | — |
 | `browserbase` | hosted Chromium with stealth; a session is opened for the call | `BROWSERBASE_API_KEY` |
 | `steel` | hosted Chromium, open-source core; a session per call | `STEEL_API_KEY` |
 | `hyperbrowser` | hosted Chromium with built-in unblocking; a session per call | `HYPERBROWSER_API_KEY` |
@@ -1283,7 +1283,7 @@ and a Hyperbrowser one stopped, when the call ends — a Steel session left
 alone runs, and bills, to its timeout.
 
 A vendor that cannot be reached is not fatal: the tool says which one
-refused and renders in the agent's sandbox, as it does when the account pod is away.
+refused and renders in the agent's sandbox, as it does when the organization pod is away.
 Browserless is SSPL-licensed — its cloud is a plain vendor, but the free
 self-hosted path is out for a paid service. Apify is not on this list: it is
 an actor marketplace, not a browser endpoint.
@@ -1320,7 +1320,7 @@ exactly as it always did.
 | `auth` | the NAME of a secret holding `user:pass` for HTTP basic auth |
 | `captcha` | the NAME of a secret holding your captcha solver's API key; off by default; passes reCAPTCHA v2 / hCaptcha / Turnstile widgets, the next action submits |
 | `captcha_solver` | `capsolver` (default), `2captcha` or `anticaptcha` |
-| `proxy` | the NAME of a secret holding a proxy URL, `http://user:pass@host:port` — every engine honours it for plain and TLS pages, and a missing secret is refused by name. Chromium also sends its own start-up traffic through it — a time check, an update check, an accounts ping, ~10 small requests per launch — which a metered proxy will bill; Firefox and WebKit do not |
+| `proxy` | the NAME of a secret holding a proxy URL, `http://user:pass@host:port` — every engine honours it for plain and TLS pages, and a missing secret is refused by name. Chromium also sends its own start-up traffic through it — a time check, an update check, an organizations ping, ~10 small requests per launch — which a metered proxy will bill; Firefox and WebKit do not |
 | `video` | `"true"` or a `.webm` path — records every tab |
 | `trace` | `"true"` or a `.zip` path — a Playwright trace for trace.playwright.dev |
 | `dialogs` | `accept` or `dismiss` (default) for alert, confirm and prompt |
@@ -1602,7 +1602,7 @@ differently or breaks without a window, and for watching or recording a
 run; it is slower and heavier, so leave it unset otherwise. There is no
 per-call argument for it.
 
-Where there is no screen, a virtual one is supplied: the account's browser
+Where there is no screen, a virtual one is supplied: the organization's browser
 pod starts Xvfb (`:99`) at boot, and an in-sandbox browser on Linux starts its
 own for the call and stops it after. On a Mac, or a Linux desktop, the window
 opens on your screen. The run log says `browser: with a window (headless:
@@ -1652,7 +1652,7 @@ is the caller's own decision and is used as given.
 
 `web: {browse: browserbase}` still means exactly what it did, so no file needs
 changing. A block may sit on the agent, the project's `AGENTS.md` or the
-account's; the nearest one wins and replaces the others whole. **A call
+organization's; the nearest one wins and replaces the others whole. **A call
 argument beats the file** — `browser=`, `user_agent=`, `device=`, `locale=`,
 `timezone=` — so the block is a default. The exceptions are what the agent
 may do rather than how it looks: `allowed_domains:` and `deny:` are locks
@@ -1718,7 +1718,7 @@ optional: leave it out (or pass the same URL) to act on the page as it
 stands; a different URL navigates the live page. `session` names which live
 page (default `live`). `live=end` on a call closes it; one idle for 15
 minutes closes itself, and the agent's sandbox ending closes it too. Live
-sessions run in the agent's sandbox rather than the account's browser pod, are
+sessions run in the agent's sandbox rather than the organization's browser pod, are
 Chromium-only (`chrome`/`chromium`), and do not support `video`, `har`,
 `auth` or `device` (they say so and carry on). `live` also works per call. Note Google does not distribute arbitrary old Chrome versions, so
 pinning an exact old Chrome means supplying that build yourself; the three
@@ -1768,7 +1768,7 @@ labelled as the site's. It is a label, not a wall.
 `init:` runs project scripts in every page before the page's own — a
 stub for an analytics call, a polyfill. `extensions:` loads unpacked Chrome
 extensions from the project; the browser then runs in the agent's sandbox rather than
-the account's pod, in Chromium (branded Chrome no longer loads them).
+the organization's pod, in Chromium (branded Chrome no longer loads them).
 `webgpu: true` and `ignore_https_errors: true` do what they say. `state_key:`
 names a secret whose value encrypts the `state=` login at rest with
 AES-256-GCM, so a session cookie in `state/` is not a login anyone who can
@@ -1964,38 +1964,38 @@ On a cluster, a browsing agent's browser is chosen in this order
 | held to its `network:` list | Chromium inside its own run pod, walled to the egress proxy |
 | not held, with `FOLDRUN_BROWSE_SERVICE=1` | a [browse-service pod](network#the-browse-service) of its own, deleted with the agent |
 | names a vendor (`web: {browse: browserbase}`) | the vendor's browser; no pod of ours |
-| anything else | the account's browser pods, below |
+| anything else | the organization's browser pods, below |
 
 Locally — the CLI, a compose install — Chromium launches inside the agent's sandbox,
 and always did. A `foldrun code` session on your computer browses in a cloud browser by
 default, or with `/where web here` in a visible Google Chrome window, with the
 same tool and arguments
-([browser](browser#in-foldrun-code-on-this-computer) has what holds where). Otherwise, on a cluster, it runs in **the account's own browser pods**:
+([browser](browser#in-foldrun-code-on-this-computer) has what holds where). Otherwise, on a cluster, it runs in **the organization's own browser pods**:
 Playwright servers on the runner image (Playwright pinned to an exact
 version, 1.63.0, in `run-container.ts` — the numbered snapshot needs 1.59
 or later, and a floating `@1` would move the pods and the tool under a
 working desk on any rebuild), in the run namespace, the first
-started the moment an agent in the account grants `web action=browse`, another added
+started the moment an agent in the organization grants `web action=browse`, another added
 for every two agents browsing at once (`FOLDRUN_BROWSER_STEPS_PER_POD`, up to
 `FOLDRUN_BROWSER_MAX_PODS`, four), kept while calls keep coming, and
 deleted after fifteen minutes unused (`FOLDRUN_BROWSER_IDLE_MS`): a pod
-beyond what the account currently needs idles out first, the last one
-goes when the account stops, and nothing is deleted while any of the
-account's agents is running, so a call in flight is never cut by a pod
+beyond what the organization currently needs idles out first, the last one
+goes when the organization stops, and nothing is deleted while any of the
+organization's agents is running, so a call in flight is never cut by a pod
 going away under it.
 The agent is handed its address as `FOLDRUN_BROWSER_WS`; every call connects
 and gets a browser launched for it alone, with the same flags the in-sandbox
-launch uses, so two runs never share cookies and two accounts never share a
+launch uses, so two runs never share cookies and two organizations never share a
 pod. Those flags cross only because the pod's server runs as
 `playwright run-server --unsafe`: without it Playwright keeps `headless` and
 `proxy` from a client's launch options and silently drops `args`, which is
 what happened until 28 Sep 2026 (`--no-sandbox`, `--disable-dev-shm-usage`,
 `--disable-gpu` and the AutomationControlled switch never reached a pod
-browser). The pod is the account's own and only its run pods can reach it,
-so accepting a client's flags there is safe. The pod's seconds and bytes are the account's compute and network on
+browser). The pod is the organization's own and only its run pods can reach it,
+so accepting a client's flags there is safe. The pod's seconds and bytes are the organization's compute and network on
 the ledger, as one `browser <pod>` line when it is reaped — the search
-pod's lifecycle, for the browser. An account that does not browse pays for
-no browser; nothing account-level is always on.
+pod's lifecycle, for the browser. An organization that does not browse pays for
+no browser; nothing organization-level is always on.
 
 Every engine is served the same way: `browser=firefox` and `browser=webkit`
 are launched in that same pod, so where a page renders never depends on which
@@ -2015,7 +2015,7 @@ page renders.
 ### Slim images and a lost pod
 
 An agent needs the full runner image (browsers, about 1.7 GB to pull) only
-when a browser runs inside it. When the account's browser pod serves the
+when a browser runs inside it. When the organization's browser pod serves the
 agent, nothing does — so an agent whose only reason for the full image is that
 it browses runs on the **slim** image (about 0.3 GB) and every browse call
 renders in the pod. The run page shows `slim · browser pod` beside the agent;
@@ -2107,31 +2107,33 @@ drove would fetch the world on its behalf; refusing the address keeps its
 browser under that policy, so a `web action=browse` call on a test run fails closed
 like any other outward call, and the run log says so.
 
-The pool is one Service and one plain NetworkPolicy pair per account: this
-account's run pods may reach this account's browsers on their port and nothing else may;
+The pool is one Service and one plain NetworkPolicy pair per organization: this
+organization's run pods may reach this organization's browsers on their port and nothing else may;
 the pod itself reaches the internet and DNS and never the cluster, the LAN
 or the metadata endpoint — the same egress shape as a run pod. Search pods
 are built from the same module (`account-pod.ts` in the platform), so the
 rule is written once.
 
-## Search — the account's own engine
+<span id="search--the-accounts-own-engine"></span>
 
-`web action=search` is a gallery tool that asks the account's search engine, a
+## Search — the organization's own engine
+
+`web action=search` is a gallery tool that asks the organization's search engine, a
 SearXNG that federates the public engines and merges what they return. On a
-cluster it is **the account's own pool of pods**: the first started when an
+cluster it is **the organization's own pool of pods**: the first started when an
 agent that grants `web action=search` is about to run, another for every eight
 agents searching at once (`FOLDRUN_SEARCH_STEPS_PER_POD`, up to
 `FOLDRUN_SEARCH_MAX_PODS`, three), kept while agents keep using them, and
 deleted after fifteen minutes unused, surplus first. It asks SearXNG's
 default engines plus Yandex and Naver: measured from the platform's own
 address, several of the defaults refuse it, and those two answered every
-query with relevant results. An account's queries share a process
-with no one else's, an account that hammers search suspends only its own
-engines, and the pod's seconds and bytes are that account's compute and
+query with relevant results. An organization's queries share a process
+with no one else's, an organization that hammers search suspends only its own
+engines, and the pod's seconds and bytes are that organization's compute and
 network on the ledger. An agent that does not grant `web action=search` starts
 nothing. There is no shared engine behind it any more: should the cluster
-refuse the account its pod, the agent **fails** with one line saying so
-rather than searching through a process every account once shared. The
+refuse the organization its pod, the agent **fails** with one line saying so
+rather than searching through a process every organization once shared. The
 [browser](#where-the-browser-runs) has the same lifecycle.
 
 What this does not change: every pod leaves the cluster from the node's
@@ -2139,7 +2141,9 @@ address, so the public engines' per-address limits stay shared. Search
 here is for finding a page to read — a directory, a firm's site, a primary
 source — not for tracking rankings, which is a paid SERP API's job.
 
-### Tuning the account's own engine
+<span id="tuning-the-accounts-own-engine"></span>
+
+### Tuning the organization's own engine
 
 `web.search:` takes a block of SearXNG settings in place of a name — the
 way `web.browse:` takes the browser's. Each is a default for every call the
@@ -2315,7 +2319,7 @@ Values are whole numbers, 1 or more; to withhold a tool, leave it out of
   the model kept calling — it is stuck*. A model told "no" that often is not
   going to stop by itself.
 - **The lowest configured value wins for each key.** Limits can come from the
-  account or project `AGENTS.md`, the flow, the agent, its flow line, or the launch.
+  organization or project `AGENTS.md`, the flow, the agent, its flow line, or the launch.
   If the project sets `web.search: 10` and the flow line asks for
   `web.search: 40`, the step can make 10 searches. Platform defaults apply
   to keys with no configured value.
@@ -2355,7 +2359,7 @@ folder, then report the verdict in one sentence.
 | `name` | defaults to the folder’s name. A different name produces a check warning |
 | `description` | **required**: what it does and when to use it. The model chooses skills by their descriptions |
 | `when` | run tags: the skill is loaded only on runs carrying one of them |
-| `owner` | the person accountable for the skill. Project skills inherit the project’s owner, then the team’s. Shared library skills inherit the team’s owner |
+| `owner` | the person accountable for the skill. Project skills inherit the project’s owner, then the organization’s. Shared library skills inherit the organization’s owner |
 | `metadata` | an optional map of your own keys, shown in file views and returned with the skill’s header. The runner ignores it |
 | `license`, `compatibility` | the Agent Skills format’s optional fields, kept with the skill |
 | `disable-model-invocation` | Claude Code's: `true` means only a person starts the skill (`/<skill>` in koder). It is never offered to a model, not even one whose `skills:` names it |
@@ -2422,7 +2426,7 @@ a task matches. So an agent can carry many skills for a few tokens each — whic
 is the reason to move a procedure out of `agent.md` in the first place.
 
 Skills are discovered in the agent's own `skills/`, the project's `skills/`
-and the account library — the same on your computer and on the platform. A
+and the organization library — the same on your computer and on the platform. A
 run does not read `.agents/skills/` (Codex and the other Agent Skills tools)
 or `.claude/skills/` (Claude Code): those are coding tools' folders, which a
 deploy does not carry, and `foldrun check` says to move a skill it finds only
@@ -2466,7 +2470,7 @@ apply to some runs rather than all, and does more than one agent need it?
 
 A skill you already have elsewhere — in Claude Code (`~/.claude/skills`),
 in Codex (`~/.codex/skills`, `~/.agents/skills`), a `.skill` or `.zip`
-file, or a plain folder — comes into a project or the account library in
+file, or a plain folder — comes into a project or the organization library in
 one step, from the dashboard (**Import skill** on a project's Skills page
 or on Library → Skills), the CLI (`foldrun import claude:<name>`,
 `codex:<name>`, a folder or a file) or koder (`/setup skills import`).
@@ -2509,15 +2513,15 @@ credential** — the vault stores the refresh recipe (`token_url`, `client_id`,
 `client_secret`, `refresh_token`) and the host exchanges it for a live access
 token immediately before every use, cached until near expiry.
 
-Resolution is nearest-wins across the project and account vaults, and the run
+Resolution is nearest-wins across the project and organization vaults, and the run
 log says which store each one came from — a project quietly falling back to
-an account credential is the kind of thing you want to see rather than infer.
+an organization credential is the kind of thing you want to see rather than infer.
 
 ### Connecting a provider
 
 Two ways in, one rule. An OAuth app has to know its redirect URL in advance,
 so register these on every app you make for foldrun and every developer on
-the team is covered:
+the organization is covered:
 
 | | redirect URL to register |
 |---|---|

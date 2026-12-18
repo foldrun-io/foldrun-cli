@@ -40,6 +40,8 @@ test("every verb run() takes is a koder verb, and no other word is", () => {
   // Top-level cases only: four spaces in, as run()'s switch is written.
   const cases = new Set([...body.matchAll(/^ {4}case "([a-z0-9-]+)":/gm)].map((m) => m[1]));
   assert.ok(cases.has("deploy") && cases.has("code") && cases.size > 80, `read ${cases.size} cases`);
+  const terminology = ["account", "accounts", "organization", "profiles", "project", "projects", "team", "workspace", "workspaces"];
+  assert.deepEqual(terminology.filter((verb) => cases.has(verb)), ["organization", "profiles", "project", "projects"]);
   const want = new Set([...cases, "update", "help"]);
   assert.deepEqual([...PLATFORM_VERBS].sort(), [...want].sort());
 });

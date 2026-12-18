@@ -78,7 +78,7 @@ test("check identifies the file that tried to raise a call cap and the file that
   }
 });
 
-test("a cap warning keeps the same fingerprint in different account checkouts", () => {
+test("a cap warning keeps the same fingerprint in different organization checkouts", () => {
   const workspaces = [desk({ scout: "limits: {calls: 12}\n" }), desk({ scout: "limits: {calls: 12}\n" })];
   try {
     const fingerprints = workspaces.map(ws => {
@@ -86,7 +86,7 @@ test("a cap warning keeps the same fingerprint in different account checkouts", 
       const result = foldrun("check", ws, "--local", "--json");
       assert.equal(result.status, 0, result.stdout + result.stderr);
       const finding = JSON.parse(result.stdout).findings.find((f: { rule: string }) => f.rule === "config/cap-raised");
-      assert.match(finding?.message ?? "", /team AGENTS\.md sets the ceiling to 7/);
+      assert.match(finding?.message ?? "", /organization AGENTS\.md sets the ceiling to 7/);
       assert.ok(finding?.fingerprint);
       return finding.fingerprint;
     });

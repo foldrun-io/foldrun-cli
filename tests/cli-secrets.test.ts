@@ -36,7 +36,7 @@ test("secrets set --project lands under the folder's name, --account under the a
     assert.ok(!fs.existsSync(path.join(ws, ".foldrun/default/workspaces/workspace")), "no literal 'workspace' store");
 
     // The boolean flag no longer swallows the value that follows it.
-    const acct = foldrun("secrets", "set", "SHARED", "--account", "--value", "acct", "--project", ws, "--local");
+    const acct = foldrun("secrets", "set", "SHARED", "--organization", "--value", "acct", "--project", ws, "--local");
     assert.equal(acct.status, 0, acct.stdout + acct.stderr);
     assert.ok(fs.existsSync(path.join(ws, ".foldrun/default/secrets.json")), "account store");
 

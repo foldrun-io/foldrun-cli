@@ -58,7 +58,7 @@ What a call cannot do on this computer is refused by name, never dropped:
 | — | `identity` (an agent's `web.browse` identities), `extensions`, `state`, vendor browsers |
 | — | `allowed_domains`: the window stays open between calls, so a hold to some sites cannot be kept there |
 
-The agent's `web.browse` block (else its project's, else the account's) means
+The agent's `web.browse` block (else its project's, else the organization's) means
 the same here as in the cloud, read by the same code. `deny`, `boundaries`,
 `webgpu`, `ignore_https_errors`, `cookie_domain` and `storage_origin` apply.
 A block that names what cannot run here (a vendor, an engine other than

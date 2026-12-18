@@ -14,10 +14,10 @@ platform's filesystem, not the vault, not another project. When the agent's
 work ends, its files copy back through a filter, and the sandbox is gone.
 
 Startup is under a second warm, so this is not the latency it sounds like;
-it is the boundary that lets one account's agent and another's share a
+it is the boundary that lets one organization's agent and another's share a
 machine.
 
-What a sandbox keeps from one agent's work to the next is the account's
+What a sandbox keeps from one agent's work to the next is the organization's
 runtime cache: the environments its `runtime:` declares, built once and
 reused. Agents write it, so nothing in it is trusted by the part of a
 sandbox's start-up that runs as root. That part never holds the agent's
@@ -27,7 +27,7 @@ pointing into the cache would otherwise steer what root runs. The agent's
 variables are read by the agent user's own shell, after the drop; root gets
 only the proxy's, to install `runtime: system:` packages before that drop,
 and touches the cache only as the agent user. The package
-snapshots it restores carry a seal made with a key per account that no agent
+snapshots it restores carry a seal made with a key per organization that no agent
 ever holds; a snapshot that does not match its seal is not restored, and even
 a sealed one can only write package files where packages go
 ([system packages](agents#where-it-runs)).
@@ -36,13 +36,13 @@ a sealed one can only write package files where packages go
 
 A run pod may reach DNS, the egress proxy where its credentials are filled
 in, and — for an agent whose [network](network) is `open` — the public
-internet and its own account's search and browser pods; nothing else. An
+internet and its own organization's search and browser pods; nothing else. An
 agent that is `trusted` or `none` (the default for one that does not read
 the web) reaches the internet only through the egress proxy, which holds
 its list of sites per connection; where it is enforced
-(`network_enforce: true` in the account's or project's `AGENTS.md`, or
+(`network_enforce: true` in the organization's or project's `AGENTS.md`, or
 `FOLDRUN_NETWORK_ENFORCE=1` on the install) its pod has no other route, and no way to the
-account's browser or search pods. An agent that browses is held the same way where the
+organization's browser or search pods. An agent that browses is held the same way where the
 install sets `FOLDRUN_BROWSE_ENFORCE=1`: its browser runs inside that walled pod
 ([Browsing](network#browsing)); elsewhere a browsing agent is not held to its list.
 (The [browse service](network#the-browse-service), where an install runs it, sends
@@ -51,7 +51,7 @@ the browser only: the agent's other programs, and the calls the service does not
 serve, still reach sites directly.) The policy denies every private range (RFC1918) and the
 cloud metadata endpoint — the address that, on a cloud host, hands out the
 machine's own credentials. It cannot reach the platform's API, its
-database, its object store, or another account's pods. Project files
+database, its object store, or another organization's pods. Project files
 come and go through presigned URLs, so no bucket credential is ever in a
 pod. A [test run](runs#test-runs) is denied the internet and the browser
 pod as well, at the network, so an outward call from a script fails closed
@@ -72,11 +72,11 @@ about the platform.
 ## What the file tools allow
 
 An agent's built-in Read, Write, Edit, Glob and Grep are confined to its
-workspace: its own folder, the project's shared directories, and the
-account library read-only. A path outside — an invented `/tmp/…`, an
+project: its own folder, the project's shared directories, and the
+organization library read-only. A path outside — an invented `/tmp/…`, an
 absolute path, a directory a tool cloned outside the project — is refused
 with a message naming the path the agent probably meant. Three more things
-stay off limits inside the workspace: the secrets file, the run journal,
+stay off limits inside the project: the secrets file, the run journal,
 and the generated index of a knowledge bundle.
 
 Refusals are counted per agent and shown on the run page. Each one is a
@@ -109,8 +109,8 @@ trace — unless the secret is [bound to sites](secrets#bound-to-sites): a bound
 secret never enters a sandbox, because the proxy fills it for those sites
 whatever program sent the request.
 
-At rest, each account has its own encryption key; the account keys are
-wrapped by one root key the platform holds. A stolen copy of an account's
+At rest, each organization has its own encryption key; the organization keys are
+wrapped by one root key the platform holds. A stolen copy of an organization's
 secrets opens nothing without it.
 
 The egress proxy can run without that root key
@@ -195,13 +195,13 @@ Your run's record — its prompts, replies, files, tool arguments and errors —
 is yours, in your project, and goes where you send it (`telemetry:` to your
 own OpenTelemetry collector, `notify:` to your webhook). The platform's own
 logs and metrics are a different thing: they go to our own operations store
-(in a bucket only it can read; the platform team reads it to see what happened
-to an account — a refused sign-in, a refused key or call, a failure), and they
+(in a bucket only it can read; the platform operator reads it to see what happened
+to an organization — a refused sign-in, a refused key or call, a failure), and they
 never carry your content.
 
 | Carries | Never carries |
 |---|---|
-| ids: account, member, API key (its id, never the key), request, run, job, task, lease, pod | prompts, replies, an agent's output |
+| ids: organization, member, API key (its id, never the key), request, run, job, task, lease, pod | prompts, replies, an agent's output |
 | the names of your projects, flows, agents and evals | file names or contents, knowledge, memory |
 | counts, durations, bytes, dollars, HTTP status | tool or script arguments and results |
 | an error's class (`timeout`, `oom`, `disk_full`, `model_error`, `network_error`, `policy_denied`, `user_code_error`, `not_found`, `cancelled`, `platform_error`), its type, its errno or SQLSTATE, and where in **our** code it happened | an error's message or stack text, a model process's stderr, a query or its values |
@@ -235,7 +235,7 @@ and its error class. The figures the run record already has, and nothing
 from its content — no prompt, reply, file or error text. It is what our run
 SLOs (success rate, queue wait, pod-ready-to-first-output) are computed
 from, and it goes with the run history (`runs.retention_days`) and with the
-account. Its trace — the same funnel, one span per stage — goes to our
+organization. Its trace — the same funnel, one span per stage — goes to our
 collector under the same rule as a log line: fixed span names, the fields
 above in their shapes, an error as its class; the collector drops any span
 that is not exactly that. It is not your `telemetry:` export, which sends
@@ -263,7 +263,7 @@ an install that sets neither keeps everything, as before 5 Nov 2026.
 | Your files | `storage/`, `knowledge/`, `memory/`, `state/`, your agents and flows | until you delete them | you (`foldrun storage rm`, a deploy that drops a file) |
 | **Audit log** — security evidence | sign-ins and refusals, keys, roles, invites, secrets set or deleted (by name, never a value), deploys, exports, support access, the operator's own actions | **365 days** on the hosted platform (`audit.retention_days`; unset: kept) | the daily pass |
 | The ledger | what each run and pod session was charged | for good — a financial record | never |
-| A run's wide event | its funnel's timestamps, image, size, model, figures, cost and error class — metadata, never content | with run records (`runs.retention_days`) | the daily pass; closing the account |
+| A run's wide event | its funnel's timestamps, image, size, model, figures, cost and error class — metadata, never content | with run records (`runs.retention_days`) | the daily pass; closing the organization |
 | The platform's own logs and metrics | ids, counts, classes — never your content ([above](#what-our-telemetry-carries)) | 30 days | the operations store |
 
 Every period counts from when the record was written (a run: when it
@@ -272,20 +272,20 @@ run whose charge has not yet been recorded is kept until it is. `0` keeps a
 record for ever. An install without a database keeps its audit log in a
 file, numbered by line, and does not prune it.
 
-Closing the account (Settings → General → Close this account) suspends it at once and tells the
-platform team, who settle the last invoice and delete the account's data:
+Closing the organization (Organization → General → Close organization) suspends it at once and tells the
+platform operator, who settle the last invoice and delete the organization's data:
 its records, files, keys and sessions. Nothing is charged after the close:
 a plan stops renewing at once, and a renewal charge already on its way to
 the card when you close finishes first, then the close takes effect. When
-the account is deleted its plan ends before anything else goes, so a
-deleted account never renews or accrues. The ledger and the audit entry that
+the organization is deleted its plan ends before anything else goes, so a
+deleted organization never renews or accrues. The ledger and the audit entry that
 says it was deleted are kept. Backups are their own matter:
 [what they hold](backups-and-restore).
 
-On a self-hosted install without a database the same delete also removes the account's keys, people,
-links, invites and sign-in codes from the install's own files, and retires its name: no new account is
+On a self-hosted install without a database the same delete also removes the organization's keys, people,
+links, invites and sign-in codes from the install's own files, and retires its name: no new organization is
 given that name again on the install, so a link, key or sign-in asked for before the delete can never
-land in a later account of the same name. An install that has deleted an account stays set up even with no
+land in a later organization of the same name. An install that has deleted an organization stays set up even with no
 person left: its first-sign-up page and setup key do not open again (start over with a new data folder).
 
 When a run fails because a platform security control stopped it, the run
@@ -296,20 +296,20 @@ and is kept with it.
 ## People
 
 Four roles, least privilege by route, one owner. See
-[Team and access](team-and-access). Sessions are revocable; API keys carry a
+[Organization and access](organization-and-access). Sessions are revocable; API keys carry a
 role, can be given an end and rotated, show when they were last used, and
-cannot act as a named person. The account's
-[audit log](team-and-access#audit-log) records who did what — secrets by
+cannot act as a named person. The organization's
+[audit log](organization-and-access#audit-log) records who did what — secrets by
 name only — for the owner and admins to read or export. Support can view an
-account only [read-only, for thirty minutes, with a reason the customer
-reads](team-and-access#support-access).
+organization only [read-only, for thirty minutes, with a reason the customer
+reads](organization-and-access#support-access).
 
 Signing in, in particular:
 
 - until a login has confirmed its email address, it can sign in and look
   around but cannot make anything that would outlast a password reset: no
   API keys (including the one `foldrun login` makes), no two-factor sign-in,
-  no connected apps (MCP OAuth or machine clients), no team invites, no
+  no connected apps (MCP OAuth or machine clients), no organization invites, no
   public file links and no webhook URLs, through the API or on a dashboard
   page (it sees that links and hooks exist, not their tokens). Files an
   agent publishes under `storage/public` are the project's, not a person's:
@@ -321,7 +321,7 @@ Signing in, in particular:
   invites, and app approvals not yet exchanged — and a second factor it
   enrolled is removed. Any reset also voids an app approval made with the
   old password that has not been exchanged yet. Whether an address
-  must be confirmed is the install's setting, never an account's: always on
+  must be confirmed is the install's setting, never an organization's: always on
   foldrun's hosted platform, on any install with its own mail sender, and
   where `FOLDRUN_REQUIRE_EMAIL_CONFIRMATION=1`; a self-hosted install that
   cannot send mail can never confirm anyone, so there nothing is held back.
@@ -335,10 +335,10 @@ Signing in, in particular:
   leaves the first signer's session and password in place;
 - sign-in codes, reset links, address confirmations, invites and security
   notices always go out through the platform's own mail sender, never an
-  account's own: each carries a secret that signs someone in, and the
-  account's mail provider must not be able to read a member's. On the hosted
+  organization's own: each carries a secret that signs someone in, and the
+  organization's mail provider must not be able to read a member's. On the hosted
   platform it fails closed when its own sender is missing; only a
-  self-hosted install with no sender of its own uses the account's;
+  self-hosted install with no sender of its own uses the organization's;
 - a password reset or change, two-factor sign-in turned on or off, and a new
   API key each send a notice to the person's address;
 - signing out ends the session on the server, not just in the browser;
@@ -346,23 +346,23 @@ Signing in, in particular:
   on, signs out every other browser;
 - a two-factor code works once; replacing a second factor means turning it
   off first, which needs the password and a code;
-- wrong passwords are counted per account and per caller: someone failing
+- wrong passwords are counted per organization and per caller: someone failing
   as you locks out only their own address, never yours; a guesser spread
-  over many addresses meets a ceiling for the account, and you are mailed
+  over many addresses meets a ceiling for the organization, and you are mailed
   when it is reached (this needs `FOLDRUN_TRUST_PROXY`, so callers can be
-  told apart — without it the count is per account, from anyone);
+  told apart — without it the count is per organization, from anyone);
 - the sign-in page also offers an emailed code in place of the password. It
   is a six-digit code, kept only as a keyed hash, good for five minutes and
   once, and it works only in the browser that asked for it. Three wrong
   guesses spend that code; a hundred wrong in a row pause code sign-in for
   fifteen minutes (the password still works). Asking for a code answers the
   same for every address, so it cannot be used to find out who has an
-  account, and at most six codes an hour are mailed to one address from one
+  organization, and at most six codes an hour are mailed to one address from one
   caller (thirty across callers). Only an
   address already confirmed can use it, and signing in this way never
-  confirms an address: an account whose address is not confirmed yet is
+  confirms an address: an organization whose address is not confirmed yet is
   mailed the password-reset link instead of a code, and setting a password
-  there confirms it (and ends any other session on the account). The code replaces the password, not the second
+  there confirms it (and ends any other session on the organization). The code replaces the password, not the second
   factor: with two-factor sign-in on, you are still asked for that code.
   Profile → Sessions shows which way each session signed in;
 - signing in with GitHub or GitLab reads only the provider's verified
@@ -370,7 +370,7 @@ Signing in, in particular:
   once. An address that already has a login is linked only after you sign
   in once with the code mailed to it, in the same browser, so adding your
   address to someone else's GitHub account gets them nothing; the
-  two-factor code is still asked ([Team and access](team-and-access#signing-in-with-github-or-gitlab));
+  two-factor code is still asked ([Organization and access](organization-and-access#signing-in-with-github-or-gitlab));
 - a passkey signs you in with your device's own lock (fingerprint, face or
   PIN) and no address typed. Add one in Profile → Passkeys; each is made for
   the site you add it on (foldrun's and CloudAgent's dashboards each have
@@ -381,7 +381,7 @@ Signing in, in particular:
   once, lives five minutes, and is answered only from the browser that asked
   for it; a passkey whose counter goes back (a copied device) is refused.
   A password reset removes every passkey, as it unlinks GitHub and GitLab,
-  so one added by whoever had the account is gone; losing every passkey
+  so one added by whoever had the organization is gone; losing every passkey
   loses nothing: the emailed code still signs you in;
 - a mobile number signs in like the emailed code, with a code texted to it:
   the same six digits, five minutes, three tries, once, and only in the
@@ -397,8 +397,8 @@ Signing in, in particular:
   and the audit trail keep a masked number (`+98912***67`), never the whole
   one or a code. A password reset forgets the number, as it removes
   passkeys. Where the site texts codes, signing up asks for an email and a
-  mobile number, each proved by its own code, and no password; the team is
-  named from the address and renamed in team settings;
+  mobile number, each proved by its own code, and no password; the organization is
+  named from the address and renamed in organization settings;
 - a password reset mails at most three links an hour to one address (the
   links sent in place of a code count too), and
   one caller can use at most a small share of the install's hourly reset
@@ -416,7 +416,7 @@ Signing in, in particular:
 - changing your login address only mails the new address a link, and the
   move happens when that link is clicked; asking answers the same whether
   or not the address already has a login, so it cannot be used to find out
-  who has an account. An install that can send no mail refuses the change
+  who has an organization. An install that can send no mail refuses the change
   until mail is set up, rather than moving the login unconfirmed;
 - the sign-in forms refuse a request from another site, and `?next=` only
   ever leads to a page on the same site;
@@ -427,20 +427,20 @@ Signing in, in particular:
   ten minutes old can no longer be approved;
 - before the first sign-up, a self-hosted install's setup token guards key
   minting as it guards sign-up;
-- only the account's owner can set, rebind or remove the account's
+- only the organization's owner can set, rebind or remove the organization's
   `RESEND_API_KEY` and `EMAIL_FROM`, because that sender carries the
-  account's notifications (and, on a self-hosted install with no sender of
+  organization's notifications (and, on a self-hosted install with no sender of
   its own, everyone's reset links) — whether through the secrets API or an OAuth connect. The
   owner means the owner signed in, in the browser: no API key can, not even
   the one their own `foldrun login` made (since 5 November 2026), so a
-  leaked laptop key cannot repoint the reset mail and take the account;
+  leaked laptop key cannot repoint the reset mail and take the organization;
 - a key rotated by a caller that is no person (a key known only by its
   label) acts as nobody, never as the rotated key's owner;
 - a member or key limited to some projects cannot change what every
-  project shares — the library, the account's AGENTS.md defaults, its
+  project shares — the library, the organization's AGENTS.md defaults, its
   model provider, its OAuth apps, the API version pin — nor people who work
   outside its projects, and does not read the other projects' provider
-  blocks or charges, nor the account's billing details.
+  blocks or charges, nor the organization's billing details.
 
 Frontmatter is YAML only: a file opened with `---js` (which some parsers
 run as code) is refused.

@@ -25,9 +25,9 @@ test("koder joins another team's shared session with its own sign-in, sends ther
     "GET /v1/projects/other/agents": () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/me": (_b, _q, h) => ({ ...signIn(s.url), account: team(h) ? "acme" : "mine" }),
     "GET /v1/me/invites": () => ({ invites: [] }),
-    "GET /v1/team": () => ({ members: [] }),
-    "GET /v1/team/usage": USAGE,
-    "POST /v1/cli/team": (b) => ({ key: "fr_api_acme_new", team: JSON.parse(b).team, email: "bijan@example.com", role: "editor", workspaces: ["other"], expiresAt: null }),
+    "GET /v1/organization": () => ({ members: [] }),
+    "GET /v1/organization/usage": USAGE,
+    "POST /v1/cli/organization": (b) => ({ key: "fr_api_acme_new", organization: JSON.parse(b).organization, email: "bijan@example.com", role: "editor", workspaces: ["other"], expiresAt: null }),
     [`GET ${WS}/shared-agent`]: () => STATE([]),
     [`GET ${WS}/shared-agent/stream`]: () => stream((w) => w(ev("state", STATE([])))),
     "GET /v1/projects/other/shared-agent": (_b, _q, h) => (team(h) ? STATE([], null, 0, "other") : { __status: 403, body: { error: "not a member" } }),
@@ -55,7 +55,7 @@ test("koder joins another team's shared session with its own sign-in, sends ther
     at = await t.until(/Which shared session\?[\s\S]*mine\/desk[\s\S]*acme\/other/, at);
     await t.send("2");
     at = await t.until(/shared · acme\/other ❯ /, at);
-    assert.equal(s.seen.filter((x: any) => x.url === "/v1/cli/team").length, 1, "the second open reused the sign-in kept for acme");
+    assert.equal(s.seen.filter((x: any) => x.url === "/v1/cli/organization").length, 1, "the second open reused the sign-in kept for acme");
     const creds = JSON.parse(fs.readFileSync(path.join(home, "credentials.json"), "utf8"));
     assert.equal(creds.current, "mine");
     await t.leave();
@@ -75,8 +75,8 @@ test("koder started on a project it chose by itself that this sign-in may not op
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/me": () => ({ ...signIn(s.url), account: "acme" }),
-    "GET /v1/team": () => ({ members: [] }),
-    "GET /v1/team/usage": USAGE,
+    "GET /v1/organization": () => ({ members: [] }),
+    "GET /v1/organization/usage": USAGE,
   });
   // This folder was last used with a project of the team this sign-in was not given (another sign-in used it here).
   fs.writeFileSync(path.join(home, "credentials.json"), JSON.stringify({ current: "acme", profiles: { acme: { url: s.url, token: "fr_api_acme", account: "acme", email: "bijan@example.com", minted: true } } }), { mode: 0o600 });
@@ -105,9 +105,9 @@ test("koder started again in the folder reopens a joined team's session with tha
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     "GET /v1/me": (_b, _q, h) => ({ ...signIn(s.url), account: team(h) ? "acme" : "mine" }),
     "GET /v1/me/invites": () => ({ invites: [] }),
-    "GET /v1/team": () => ({ members: [] }),
-    "GET /v1/team/usage": USAGE,
-    "POST /v1/cli/team": (b) => ({ key: "fr_api_acme_new", team: JSON.parse(b).team, email: "bijan@example.com", role: "editor", workspaces: ["other"], expiresAt: null }),
+    "GET /v1/organization": () => ({ members: [] }),
+    "GET /v1/organization/usage": USAGE,
+    "POST /v1/cli/organization": (b) => ({ key: "fr_api_acme_new", organization: JSON.parse(b).organization, email: "bijan@example.com", role: "editor", workspaces: ["other"], expiresAt: null }),
     "GET /v1/projects/other/shared-agent": (_b, _q, h) => (team(h) ? STATE([], null, 0, "other") : (asOwn.push("read"), { __status: 404, body: { error: "no such project" } })),
     "GET /v1/projects/other/shared-agent/stream": (_b, _q, h) => (team(h) ? stream((w) => w(ev("state", STATE([], null, 0, "other")))) : (asOwn.push("stream"), { __status: 404, body: { error: "no such project" } })),
   });

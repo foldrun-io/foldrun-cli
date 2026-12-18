@@ -20,14 +20,14 @@ const bodies = (s: { seen: { method: string; body: string }[] }, method: string)
 
 test("account and workspace clear compute <figure> send just those figures as null", async () => {
   const s = await serve({
-    "PATCH /v1/team/defaults": () => ({ ok: true, defaults: {} }),
+    "PATCH /v1/organization/defaults": () => ({ ok: true, defaults: {} }),
     "PATCH /v1/projects/desk": () => ({ ok: true }),
     "/v1/projects/desk/source": () => ({ content: "---\nname: desk\n---\n" }),
   });
-  const one = await at(s.url, "account", "clear", "compute", "disk");
-  const two = await at(s.url, "workspace", "clear", "compute", "vcpu", "memory", "--to", "desk");
-  const all = await at(s.url, "account", "clear", "compute");
-  const bad = await at(s.url, "account", "clear", "compute", "gpus");
+  const one = await at(s.url, "organization", "clear", "compute", "disk");
+  const two = await at(s.url, "project", "clear", "compute", "vcpu", "memory", "--to", "desk");
+  const all = await at(s.url, "organization", "clear", "compute");
+  const bad = await at(s.url, "organization", "clear", "compute", "gpus");
   s.close();
   assert.equal(one.code, 0, one.out);
   assert.equal(two.code, 0, two.out);
@@ -52,7 +52,7 @@ test("flow compute --clear disk drops one figure on the platform and in the file
   const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: "/nonexistent/foldrun-home", NO_COLOR: "1" };
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-clears-")), "acme");
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, "init", root, "--project", "main"], { encoding: "utf8", env: ENV });
-  const ws = path.join(root, "workspaces/main");
+  const ws = path.join(root, "projects/main");
   fs.mkdirSync(path.join(ws, "flows"), { recursive: true });
   fs.writeFileSync(path.join(ws, "flows/daily.md"), "---\nname: daily\ncompute: { vcpu: 2, memory: 4Gi, disk: 20Gi }\n---\n\n1. [[writer]] — write\n");
   try {
@@ -78,15 +78,15 @@ test("flow compute --clear disk drops one figure on the platform and in the file
 test("account clear notify email keeps the URL and the events; clear notify url keeps the email", async () => {
   let notify: any = { url: "https://hooks.example.test/x", email: "ops@example.test", events: ["failed", "completed"] };
   const s = await serve({
-    "GET /v1/team/defaults": () => ({ defaults: { notify } }),
-    "PATCH /v1/team/defaults": (b: string) => ({ ok: true, defaults: { notify: JSON.parse(b).notify } }),
+    "GET /v1/organization/defaults": () => ({ defaults: { notify } }),
+    "PATCH /v1/organization/defaults": (b: string) => ({ ok: true, defaults: { notify: JSON.parse(b).notify } }),
   });
-  const email = await at(s.url, "account", "clear", "notify", "email");
-  const url = await at(s.url, "account", "clear", "notify", "url");
+  const email = await at(s.url, "organization", "clear", "notify", "email");
+  const url = await at(s.url, "organization", "clear", "notify", "url");
   notify = { email: "ops@example.test", events: ["failed"] };
-  const last = await at(s.url, "account", "clear", "notify", "email");
-  const none = await at(s.url, "account", "clear", "notify", "url");
-  const bad = await at(s.url, "account", "clear", "notify", "slack");
+  const last = await at(s.url, "organization", "clear", "notify", "email");
+  const none = await at(s.url, "organization", "clear", "notify", "url");
+  const bad = await at(s.url, "organization", "clear", "notify", "slack");
   s.close();
   assert.equal(email.code, 0, email.out);
   assert.equal(url.code, 0, url.out);
@@ -95,7 +95,7 @@ test("account clear notify email keeps the URL and the events; clear notify url 
     { notify: { email: "ops@example.test", events: ["failed", "completed"] } },
   ]);
   assert.notEqual(last.code, 0, "the last channel is not cleared by name");
-  assert.match(last.out, /only channel — `foldrun account clear notify` turns notify off/);
+  assert.match(last.out, /only channel — `foldrun organization clear notify` turns notify off/);
   assert.notEqual(none.code, 0);
   assert.match(none.out, /no webhook URL set here/);
   assert.notEqual(bad.code, 0);
@@ -107,7 +107,7 @@ test("workspace clear notify url reads the workspace's own block and keeps the e
     "/v1/projects/desk/source": () => ({ content: "---\nname: desk\nnotify:\n  url: https://hooks.example.test/y\n  email: desk@example.test\n  events: [failed]\n---\n" }),
     "PATCH /v1/projects/desk": () => ({ ok: true }),
   });
-  const r = await at(s.url, "workspace", "clear", "notify", "url", "--to", "desk");
+  const r = await at(s.url, "project", "clear", "notify", "url", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(bodies(s, "PATCH"), [{ notify: { email: "desk@example.test", events: ["failed"] } }]);
@@ -211,8 +211,8 @@ const series = (name: string, totalUsd: number, runs = 1, change: number | null 
 
 test("usage prints by flow and by agent, most charged first, capped by --limit", async () => {
   const s = await serve({
-    "/v1/team/usage": () => ({ tenant: "acme", totals: { runs: 3 }, workspaces: [] }),
-    "/v1/team/usage/history": () => ({
+    "/v1/organization/usage": () => ({ tenant: "acme", totals: { runs: 3 }, workspaces: [] }),
+    "/v1/organization/usage/history": () => ({
       from: "2026-09-10T00:00:00Z",
       to: "2026-11-05T00:00:00Z",
       bucket: "week",

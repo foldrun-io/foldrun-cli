@@ -6,8 +6,8 @@ them unchanged.
 | shape | for | what is yours |
 |---|---|---|
 | **your machine** | one person, no server — the foldrun CLI and runtime, free from npm | everything: the files, the runs, the model bill |
-| **your own server** | you or your organisation on one machine: the dashboard, schedules, sandboxes, gates, a vault and a team, with Docker Compose | everything, and the machine |
-| **the hosted platform** | a team that would rather not run anything | your projects and their records; we run the machines |
+| **your own server** | you or your organisation on one machine: the dashboard, schedules, sandboxes, gates, a vault and an organization, with Docker Compose | everything, and the machine |
+| **the hosted platform** | an organization that would rather not run anything | your projects and their records; we run the machines |
 
 foldrun is **source-available** under the Functional Source License 1.1
 (FSL-1.1-ALv2): the format, the runner, the checks, the CLI, the engine and
@@ -55,7 +55,7 @@ else it names, such as a secret's file, is your own configuration to
 protect, as is a key written to slip past these checks.
 
 `FOLDRUN_DATA_DIR` (a host folder instead of the data volume) holds the
-accounts and the vault, so it must be private: the installer makes it
+organizations and the vault, so it must be private: the installer makes it
 owner-only when it does not exist, refuses one that others can read or
 write, and keeps its real path (symlinks resolved) in `.env`.
 
@@ -70,15 +70,15 @@ installed unless you say so in advance with `FOLDRUN_INSTALL_DOCKER=yes`;
 `FOLDRUN_INSTALL_DOCKER=no` never asks. Without Homebrew on a Mac, install
 it or [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/)
 first. Then open the signup link it prints —
-`http://127.0.0.1:3900/signup?setup=…` (127.0.0.1, not `localhost`, which a browser may send to IPv6 where another user could be listening) — in a browser. The first account
+`http://127.0.0.1:3900/signup?setup=…` (127.0.0.1, not `localhost`, which a browser may send to IPv6 where another user could be listening) — in a browser. The first organization
 becomes the owner, and only that link can create it: anyone else using the
 same machine can reach `localhost` too, so the installer ties the owner to
 whoever ran it (the token is `FOLDRUN_SETUP_TOKEN` in `~/foldrun/.env`, and
 does nothing once the owner exists). With `FOLDRUN_BIND` set to one address
 the link uses that address; from another machine, open it through the
 tunnel the installer prints (`ssh -o ExitOnForwardFailure=yes -L …`), never
-over plain http. After the owner, the install takes new accounts only on an
-invite (Settings → Team) unless you open sign-up to strangers with
+over plain http. After the owner, the install takes new organizations only on an
+invite (Organization) unless you open sign-up to strangers with
 `FOLDRUN_OPEN_SIGNUP=1`; with it off, `/signup` says registration is closed
 and `GET /v1/signup` answers `{ "free": false, "paid": false, "plans": [] }`.
 Then sign the CLI in and deploy:
@@ -86,7 +86,7 @@ Then sign the CLI in and deploy:
 ```sh
 npm install -g foldrun
 foldrun login --url http://localhost:3900
-foldrun deploy                           # from your account folder
+foldrun deploy                           # from your organization folder
 ```
 
 To read the script before it runs (anything piped into a shell deserves it):
@@ -109,13 +109,13 @@ edit `~/foldrun/.env` and run `docker compose up -d` there.
 | variable | default | what |
 |---|---|---|
 | `FOLDRUN_PUBLIC_URL` | `http://localhost:3900` | the address people open. CLI sign-in, approve links, password resets and shares are made with it |
-| `FOLDRUN_BIND` | `127.0.0.1` | where the dashboard listens. The default is this machine only — reach it over an SSH tunnel or a reverse proxy. `0.0.0.0` opens it to the network: sign up straight away, because the first account becomes the owner |
+| `FOLDRUN_BIND` | `127.0.0.1` | where the dashboard listens. The default is this machine only — reach it over an SSH tunnel or a reverse proxy. `0.0.0.0` opens it to the network: sign up straight away, because the first organization becomes the owner |
 | `FOLDRUN_VERSION` | the current `stable` | a version to pin, `vYYYY.MM.DD.N`; `stable` unpins. Give it to the installer: in `.env` by hand it holds only with `FOLDRUN_PINNED=yes` beside it, or the next installer run moves it to `stable` |
-| `ANTHROPIC_API_KEY` | none | the install's model key: every account's agents run on it. An agent without it is refused with what to set |
-| `FOLDRUN_BYOK` | off | `1` lets each account bring its own model key (Settings → Models) or name a `provider:` in its files. Off, the default: every model call runs on the install's own credential above, and a `provider:` is refused ([`config/own-model-key`](checks.md#config-own-model-key)) |
+| `ANTHROPIC_API_KEY` | none | the install's model key: every organization's agents run on it. An agent without it is refused with what to set |
+| `FOLDRUN_BYOK` | off | `1` lets each organization bring its own model key (Settings → Models) or name a `provider:` in its files. Off, the default: every model call runs on the install's own credential above, and a `provider:` is refused ([`config/own-model-key`](checks.md#config-own-model-key)) |
 | `FOLDRUN_DIR` | `~/foldrun` | where the install lives (installer only) |
 | `FOLDRUN_DOCKER_SOCK` | `/var/run/docker.sock` | the Docker socket; rootless Docker is found by the installer |
-| `FOLDRUN_SETUP_TOKEN` | made once | the first account (the owner) is created only with this, through the printed `/signup?setup=…` link |
+| `FOLDRUN_SETUP_TOKEN` | made once | the first organization (the owner) is created only with this, through the printed `/signup?setup=…` link |
 | `FOLDRUN_INSTALL_DOCKER` | ask | `yes` installs or starts Docker without asking (for a script with no terminal); `no` never offers to |
 | `FOLDRUN_EGRESS_BIND` | `0.0.0.0` | the egress proxy's port 8090, which agents' sandboxes reach through `host.docker.internal`. On a server that faces a network, bind it to the Docker bridge (`172.17.0.1`); Docker-published ports skip host firewalls such as ufw |
 | `FOLDRUN_DATA_DIR` | a named volume | a host path for the data instead |
@@ -187,10 +187,10 @@ while one person could have written every agent, and says so once in its log
 you would execute yourself on this host."). It refuses to start, and refuses
 the change while running, when:
 
-- more than one account exists, or `FOLDRUN_MULTI_TENANT=1` (making a second
-  account is refused while it runs, a sign-up link included);
+- more than one organization exists, or `FOLDRUN_MULTI_TENANT=1` (making a second
+  organization is refused while it runs, a sign-up link included);
 - sign-up is open (`signup.open`), which is also refused while it runs;
-- the account list or the operator settings cannot be read;
+- the organization list or the operator settings cannot be read;
 - someone besides the owner may write agents (an editor or admin), unless the
   operator sets `runner.in_process_ack` (`FOLDRUN_IN_PROCESS_ACK=1`) to say
   they trust everyone who can write an agent as they trust themselves on this
@@ -242,13 +242,13 @@ What is different from the platform, and why:
 
 ```sh
 foldrun login
-foldrun deploy                           # this folder → a workspace with the same name
+foldrun deploy                           # this folder → a project with the same name
 ```
 
 Nothing about the folder changes. What the platform adds is the operating around it —
 [Scheduling](scheduling), [Runs](runs) in gVisor sandboxes,
 [Secrets](secrets) in a vault, [Notifications](notifications),
-[Budgets and billing](budgets-and-billing), [Team and access](team-and-access).
+[Budgets and billing](budgets-and-billing), [Organization and access](organization-and-access).
 
 ## Moving records into the database
 
@@ -300,9 +300,9 @@ process.
 
 ## Moving secrets into the database
 
-Each account's secrets, and each project's own, are a sealed `secrets.json`
+Each organization's secrets, and each project's own, are a sealed `secrets.json`
 on the data volume. With a database configured they can be rows in Postgres
-instead, one row per account or project (`vault_scopes`), holding the same
+instead, one row per organization or project (`vault_scopes`), holding the same
 sealed records: nothing in the database ever holds a value in the clear, and
 nothing below opens one except `verify --open`, in memory.
 

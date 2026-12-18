@@ -348,7 +348,7 @@ async function surfaces(env: Record<string, string>, platform: string, o: { doct
   for (const v of [...PLATFORM_VERBS].sort()) await add(`koder help ${v}`, KODER, ["help", v]);
   await add("koder code --help", KODER, ["code", "--help"]);
   await add("koder whoami (not signed in)", KODER, ["whoami"]);
-  await add("koder accounts (none)", KODER, ["accounts"]);
+  await add("koder profiles (none)", KODER, ["profiles"]);
   // doctor names this computer's own paths (node, the checkout): read for its words, not in the snapshot.
   if (o.doctor !== false) await add("koder doctor", KODER, ["doctor", "--url", platform]);
   await add("koder login --token (refused)", KODER, ["login", "--url", platform, "--token", "fr_api_" + "0".repeat(48)]);
@@ -413,7 +413,7 @@ test("flow pattern help matches the surfaces snapshot without a platform", async
 });
 
 // FOL-777 (owner, 9 Dec 2026, recording CloudAgent's tutorial): lines koder writes itself outside the surfaces
-// above still said foldrun on a CloudAgent computer — the sign-in's model line and "`foldrun accounts` lists
+// above still said foldrun on a CloudAgent computer — the sign-in's model line and "`foldrun profiles` lists
 // them" (a computer with no saved site learns its brand only from the sign-in), `keys create --gateway`'s
 // `foldrun keys ls`, the update notice's `npm i -g foldrun@latest`, and the setup script's spend line
 // ("usage not available (200)": the gateway's own "CloudAgent · …" line was not read as its own).
@@ -448,10 +448,10 @@ test("FOL-777: a CloudAgent sign-in, gateway key, update notice and spend line s
     assert.equal(signIn.code, 0, signIn.out);
     assert.equal(readSavedSite({ FOLDRUN_HOME: home })?.brand, "cloudagent");
     assert.match(signIn.out, /this sign-in also calls CloudAgent's models .* — koder uses it as is/);
-    assert.match(signIn.out, /`koder accounts` lists them, `koder use \S+` switches/);
+    assert.match(signIn.out, /`koder profiles` lists them, `koder use \S+` switches/);
     // What the server answered is shown as it is (an address that reads like foldrun's support stays).
     assert.match(signIn.out, /as hello@foldrun\.io \(cademo, owner\)/);
-    const key = await run(KODER, ["keys", "create", "laptop", "--gateway", "--account", "--claude-code", "--url", p.url], { ...env, FOLDRUN_FORCE_TTY: "1", FOLDRUN_NO_UPDATE_NOTICE: "" });
+    const key = await run(KODER, ["keys", "create", "laptop", "--gateway", "--organization", "--claude-code", "--url", p.url], { ...env, FOLDRUN_FORCE_TTY: "1", FOLDRUN_NO_UPDATE_NOTICE: "" });
     assert.equal(key.code, 0, key.out);
     assert.match(key.out, /`koder keys ls` shows it; `koder keys revoke k1` ends it/);
     // npm's copy (a checkout here): koder's own update, which says itself when it cannot; a site's install: its installer.
@@ -462,10 +462,10 @@ test("FOL-777: a CloudAgent sign-in, gateway key, update notice and spend line s
     fs.mkdirSync(onlyFoldrun);
     fs.writeFileSync(path.join(onlyFoldrun, "foldrun"), `#!/bin/sh\nexec node "${path.join(ROOT, "bin", "foldrun.mjs")}" "$@"\n`, { mode: 0o755 });
     const again = await run(KODER, ["login", "--url", p.url, "--token", "fr_api_" + "2".repeat(48)], { ...env, PATH: [onlyFoldrun, "/usr/bin", "/bin"].join(path.delimiter) });
-    assert.match(again.out, /`foldrun accounts` lists them, `foldrun use \S+` switches/);
+    assert.match(again.out, /`foldrun profiles` lists them, `foldrun use \S+` switches/);
     assert.match(again.out, / — foldrun code uses it as is/);
     assert.match(signIn.out, / — koder uses it as is/);
-    assert.match(signIn.out, /`koder accounts` lists them, `koder use \S+` switches/);
+    assert.match(signIn.out, /`koder profiles` lists them, `koder use \S+` switches/);
     // The sign-in itself says no update notice (its brand may come only from its last answer).
     assert.doesNotMatch(signIn.out, /is out/);
     const spend = await run(KODER, ["gateway", "status-line", "--cache", "0"], { ...env, ANTHROPIC_BASE_URL: p.url, ANTHROPIC_AUTH_TOKEN: "fr_gw_ca", ANTHROPIC_API_KEY: "" });
@@ -493,7 +493,7 @@ test("FOL-777: the coding session's own lines the owner saw go through the sessi
     "foldrun code can make it — blank, with a coder agent",
     "foldrun code can add one",
     "the agent works in this folder on your foldrun plan",
-    "this account has no active foldrun subscription",
+    "this organization has no active foldrun subscription",
     "your home folder holds foldrun's sign-in",
     "to go on later: foldrun code --continue",
     "is out — a major version, which may change what worked",
