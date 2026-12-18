@@ -1,4 +1,4 @@
-// The CLI asks for API 2026-12-24 and reads its answers in that shape and in
+// The CLI asks for API 2026-12-27 and reads its answers in that shape and in
 // the older ones a platform may still answer in. The shapes below are what
 // production answered on 16 Dec 2026 for each version (GET …/runs,
 // …/usage/compute, /v1/schedule, a 404, an unknown Foldrun-Version).
@@ -8,13 +8,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { serve, at, failing } from "./fake-platform.ts";
-import { API_VERSION, OLDEST_API_VERSION, fallbackVersion } from "../src/commands.mjs";
+import { API_VERSION, OLDEST_API_VERSION, fallbackVersion, run as runCommand } from "../src/commands.mjs";
 import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, startedCount } from "../src/api-shapes.mjs";
 
 const envelope = (type: string, message: string, extra: Record<string, unknown> = {}) => ({ type: "error", error: { type, message, ...extra } });
 
 test("the CLI pins the API version that carries organization fields", () => {
-  assert.equal(API_VERSION, "2026-12-24");
+  assert.equal(API_VERSION, "2026-12-27");
   assert.ok(OLDEST_API_VERSION < API_VERSION);
 });
 
@@ -83,10 +83,30 @@ test("an older platform is asked in the newest version it knows that the CLI sti
   assert.equal(fallbackVersion([]), null);
 });
 
-const row = { workspace: "shorts", flow: "daily-short", schedule: "0 22 * * *", timezone: "Asia/Tehran", valid: true, upcoming: [] };
+const row = { flow: "daily-short", schedule: "0 22 * * *", timezone: "Asia/Tehran", valid: true, upcoming: [] };
+
+test("schedule selects the project using either response name", async (t) => {
+  const seen: (string | null)[] = [];
+  t.mock.method(globalThis, "fetch", async (input: URL | string, init?: RequestInit) => {
+    const target = new URL(input);
+    assert.equal(target.pathname, "/v1/schedule");
+    const pin = new Headers(init?.headers).get("Foldrun-Version");
+    seen.push(pin);
+    if (target.host === "new-schedule.example.test") return Response.json({ scheduled: [{ ...row, project: "shorts", agents: 3 }] });
+    if (pin === "2026-12-26") return Response.json({ scheduled: [{ ...row, workspace: "shorts", agents: 3 }] });
+    return Response.json(envelope("invalid_request_error", "unknown API version", { code: "unknown_api_version", known: ["2026-12-26"] }), { status: 400 });
+  });
+  const output = t.mock.method(console, "log", () => {});
+  for (const host of ["new-schedule", "old-schedule"]) {
+    assert.equal(await runCommand("schedule", [], { url: `https://${host}.example.test`, token: "fixture", to: "shorts" }, process.cwd(), null), 0);
+    assert.match(output.mock.calls.map(({ arguments: args }) => args.join(" ")).join("\n"), /shorts.*daily-short/);
+    output.mock.resetCalls();
+  }
+  assert.deepEqual(seen, [API_VERSION, API_VERSION, "2026-12-26"]);
+});
 
 test("today's platform: the schedule's count of agents is read from `agents`", async () => {
-  const s = await serve({ "/v1/schedule": () => ({ scheduled: [{ ...row, agents: 3 }] }) });
+  const s = await serve({ "/v1/schedule": () => ({ scheduled: [{ ...row, project: "shorts", agents: 3 }] }) });
   const r = await at(s.url, "schedule");
   s.close();
   assert.equal(r.code, 0, r.out);
@@ -99,7 +119,7 @@ test("a platform that does not know API_VERSION yet: asked once more in its newe
   const s = await serve({
     "/v1/schedule": (_b, _q, h) =>
       h["foldrun-version"] === older
-        ? { scheduled: [{ ...row, steps: 2 }] }
+        ? { scheduled: [{ ...row, workspace: "shorts", steps: 2 }] }
         : failing(400, envelope("invalid_request_error", `unknown API version ${h["foldrun-version"]} — this server knows 2026-10-01, ${older}`, { code: "unknown_api_version", known: ["2026-10-01", older] })),
   });
   const r = await at(s.url, "schedule");

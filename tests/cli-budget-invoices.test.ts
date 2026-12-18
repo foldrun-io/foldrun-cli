@@ -48,6 +48,24 @@ test("usage budget --to <ws>: that workspace alone; one the key cannot open is s
   assert.match(none.out, /no project "nope" among the ones this credential may open/);
 });
 
+test("usage budget --to --json preserves the platform's collection and rows", async (t) => {
+  const projects = BUDGET.workspaces.map(({ workspace, ...budget }) => ({ project: workspace, ...budget }));
+  let response: typeof BUDGET | { organization: typeof BUDGET.organization; projects: typeof projects } = BUDGET;
+  t.mock.method(globalThis, "fetch", async (input: URL | string) => {
+    assert.equal(new URL(input).pathname, "/v1/organization/usage/budget");
+    return Response.json(response);
+  });
+  const lines: string[] = [];
+  t.mock.method(console, "log", (...parts: string[]) => lines.push(parts.join(" ")));
+  const run = () => runCommand("usage", ["budget"], { url: "https://budget.example.test", token: "fixture", to: "blog", json: true }, process.cwd(), null);
+  assert.equal(await run(), 0);
+  assert.deepEqual(json(lines.join("\n")), { workspaces: [BUDGET.workspaces[1]] });
+  response = { organization: BUDGET.organization, projects };
+  lines.length = 0;
+  assert.equal(await run(), 0);
+  assert.deepEqual(json(lines.join("\n")), { projects: [projects[1]] });
+});
+
 test("usage budget for a scoped key: the account's figure is hidden, and why", async () => {
   const s = await serve({ "/v1/organization/usage/budget": () => ({ organization: null, organizationHidden: true, workspaces: [BUDGET.workspaces[1]] }) });
   const r = await at(s.url, "usage", "budget");

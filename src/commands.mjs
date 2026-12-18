@@ -3217,8 +3217,7 @@ const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder fr
  * Bump it — and fix what changed — when the CLI is updated to a newer one.
  */
 const ORGANIZATION_API = "2026-12-24";
-const ORGANIZATION_CONNECTIONS_API = "2026-12-26";
-export const API_VERSION = ORGANIZATION_API;
+export const API_VERSION = "2026-12-27";
 
 /** The oldest version whose shapes this CLI still reads (api-shapes.mjs): a
  *  platform that answers only older ones is refused, not half-read. */
@@ -3409,10 +3408,9 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
   const method = (init.method ?? "GET").toUpperCase();
   const needsAttachments = method === "GET" && await attachmentRead(target);
-  const organizationConnections = method === "GET" && target.pathname === "/v1/organization/connections";
   const headers = {
     "user-agent": USER_AGENT,
-    "foldrun-version": organizationConnections ? ORGANIZATION_CONNECTIONS_API : needsAttachments ? ATTACHMENTS_API : versionFor(target.origin),
+    "foldrun-version": needsAttachments ? ATTACHMENTS_API : versionFor(target.origin),
     ...(WRITE_METHODS.has(method) ? { "idempotency-key": crypto.randomUUID() } : {}),
     ...(token ? { authorization: `Bearer ${token}` } : {}),
     ...(init.headers ?? {}),
@@ -6546,7 +6544,7 @@ async function secretWorkspacesCmd(args, flags, url, layout) {
     const entries = url ? (await remoteCall(url, flags, "/v1/secrets")).secrets : (await core()).listSecrets("default");
     const hit = entries.find((s) => s.name === name && s.scope === "account");
     if (!hit) throw new Error(`no secret ${name} in the organization — this limits an organization secret; a project's own is that project's already`);
-    console.log(`\n  ${describe(hit.workspaces)}${hit.workspaces ? "" : c.dim(` — limit it: foldrun secrets projects ${name} <project> …`)}\n`);
+    console.log(`\n  ${describe((hit.projects ?? hit.workspaces))}${(hit.projects ?? hit.workspaces) ? "" : c.dim(` — limit it: foldrun secrets projects ${name} <project> …`)}\n`);
     return 0;
   }
   const workspaces = flags.all === true ? null : flags.none === true ? [] : named;
@@ -6559,9 +6557,8 @@ async function secretWorkspacesCmd(args, flags, url, layout) {
     if (!v) throw new Error("--if-projects takes the list you read: names (a,b), all (every project) or none");
     guard.ifWorkspaces = v === "all" ? null : v === "none" ? [] : v.split(",").map((x) => x.trim()).filter(Boolean);
   }
-  const stored = url
-    ? (await remoteCall(url, flags, "/v1/secrets", { method: "PATCH", body: JSON.stringify({ name, workspaces, ...guard }) })).workspaces
-    : await localSetWorkspaces(name, workspaces, layout, guard);
+  const response = url ? await remoteCall(url, flags, "/v1/secrets", { method: "PATCH", body: JSON.stringify({ name, workspaces, ...guard }) }) : null;
+  const stored = response ? response.projects ?? response.workspaces : await localSetWorkspaces(name, workspaces, layout, guard);
   console.log(`\n  ${c.green("✓")} ${describe(stored)}\n`);
   return 0;
 }
@@ -6646,7 +6643,7 @@ async function secretsCmd(positional, flags, layout) {
     console.log();
     for (const s of entries) {
       console.log(
-        `  ${c.bold(s.name)}  ${c.dim(`${s.scope}${s.shadowed ? " · shadowed" : ""} · ${s.updatedAt ?? ""}${s.sites?.length ? ` · sent only to ${s.sites.join(", ")}` : ""}${Array.isArray(s.workspaces) ? ` · ${s.workspaces.length ? `only in ${s.workspaces.join(", ")}` : "in no project"}` : ""}`)}`,
+        `  ${c.bold(s.name)}  ${c.dim(`${s.scope}${s.shadowed ? " · shadowed" : ""} · ${s.updatedAt ?? ""}${s.sites?.length ? ` · sent only to ${s.sites.join(", ")}` : ""}${Array.isArray((s.projects ?? s.workspaces)) ? ` · ${(s.projects ?? s.workspaces).length ? `only in ${(s.projects ?? s.workspaces).join(", ")}` : "in no project"}` : ""}`)}`,
       );
       // The platform says what the far end answered last time; this
       // machine's vault keeps no such record, so nothing is shown there.
@@ -6667,7 +6664,7 @@ async function secretsCmd(positional, flags, layout) {
     }
     console.log();
     for (const s of connections) {
-      const where = s.workspace ? `project ${s.workspace}` : "account";
+      const where = (s.project ?? s.workspace) ? `project ${(s.project ?? s.workspace)}` : "account";
       const state =
         s.status === "ok" ? c.green(`ok${s.daysLeft !== null ? ` · ${s.daysLeft} days left` : ""}`)
         : s.status === "expiring" ? c.amber(`expires in ${s.daysLeft} days`)
@@ -6675,7 +6672,7 @@ async function secretsCmd(positional, flags, layout) {
         : c.red(`${s.status}${s.lastError ? ` — ${s.lastError}` : ""}`);
       console.log(`  ${c.bold(s.name)}  ${c.dim(where)}  ${state}`);
       if (s.status !== "ok" && s.status !== "no-client") {
-        console.log(`    ${c.dim(`reconnect: foldrun connect ${s.name}${s.workspace ? ` --to ${s.workspace}` : ""}   or ${s.reconnectUrl}`)}`);
+        console.log(`    ${c.dim(`reconnect: foldrun connect ${s.name}${(s.project ?? s.workspace) ? ` --to ${(s.project ?? s.workspace)}` : ""}   or ${s.reconnectUrl}`)}`);
       }
     }
     console.log();
@@ -7437,7 +7434,7 @@ async function connect(positional, flags) {
     }
     if (started?.url) {
       const before = (await remoteCall(url, flags, "/v1/oauth/connections")).connections
-        .find((s) => s.name === name && (s.workspace ?? undefined) === workspaceName)?.connectedAt ?? null;
+        .find((s) => s.name === name && ((s.project ?? s.workspace) ?? undefined) === workspaceName)?.connectedAt ?? null;
       console.log(`\n  Reusing the saved ${c.bold(started.client)} client — nothing to type.`);
       console.log(`  ${c.dim(`consent returns to ${started.redirectUri} (it must be registered on the app)`)}`);
       const opened = flags["no-browser"] === true ? false : await openInBrowser(started.url);
@@ -7449,7 +7446,7 @@ async function connect(positional, flags) {
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 3000));
         const row = (await remoteCall(url, flags, "/v1/oauth/connections")).connections
-          .find((s) => s.name === name && (s.workspace ?? undefined) === workspaceName);
+          .find((s) => s.name === name && ((s.project ?? s.workspace) ?? undefined) === workspaceName);
         if (row?.connectedAt && row.connectedAt !== before) {
           console.log(`\n  ${c.green("✓")} ${name} reconnected on ${url}${workspaceName ? ` · ${workspaceName}` : " · organization"}\n`);
           return 0;
@@ -8161,6 +8158,7 @@ async function whoami(flags) {
   const url = remoteUrl(flags);
   if (!url) throw new Error(NOT_SIGNED_IN);
   const me = await remoteCall(url, flags, "/v1/me");
+  const projects = me.projects ?? me.workspaces ?? null;
   const who = me.actor.kind === "user" ? me.actor.email : `API key ${me.actor.prefix ?? ""}… ${c.dim(`"${me.actor.label ?? ""}"${me.actor.createdBy ? ` by ${me.actor.createdBy}` : ""}`)}`;
   console.log(`\n  ${c.bold(who)}`);
   const app = appFor(url, flags);
@@ -8169,7 +8167,7 @@ async function whoami(flags) {
     ...(app !== normaliseUrl(url) ? [["dashboard", app]] : []),
     ["organization", `${me.organization ?? me.account}${me.owner ? c.dim(`  (owner ${me.owner})`) : ""}`],
     ["role", me.role],
-    ["projects", me.workspaces === null ? "all" : me.workspaces.join(", ") || "none"],
+    ["projects", projects === null ? "all" : projects.join(", ") || "none"],
   ];
   const width = Math.max(...rows.map(([label]) => label.length));
   for (const [label, value] of rows) console.log(`  ${label.padEnd(width)}  ${value}`);
@@ -8670,14 +8668,15 @@ async function keysCmd(positional, flags) {
     console.log("");
     const day = (iso) => (iso ? iso.slice(0, 10) : "");
     for (const k of keys) {
+      const projects = k.projects ?? k.workspaces;
       // A deploy key opened the platform's own git, gone since 17 Oct 2026.
       const what = k.scope
         ? "deploy key · opens nothing since the platform's git went — revoke it"
         : k.purpose === "gateway"
           ? ["Claude Code key (older kind)", gatewayLine(k.gateway)].filter(Boolean).join(" · ")
         : k.purpose === "a2a"
-          ? `A2A · ${k.a2a?.workspace ?? "?"} · ${(k.a2a?.flows ?? []).join(",")}${k.a2a?.maxTasks ? ` · up to ${k.a2a.maxTasks} open` : ""}`
-          : `${k.role ?? "admin"} · ${k.workspaces ? k.workspaces.join(",") || "no projects" : "all projects"}${k.gateway ? ` · models: ${gatewayLine(k.gateway)}` : ""}`;
+          ? `A2A · ${(k.a2a?.project ?? k.a2a?.workspace) ?? "?"} · ${(k.a2a?.flows ?? []).join(",")}${k.a2a?.maxTasks ? ` · up to ${k.a2a.maxTasks} open` : ""}`
+          : `${k.role ?? "admin"} · ${projects ? projects.join(",") || "no projects" : "all projects"}${k.gateway ? ` · models: ${gatewayLine(k.gateway)}` : ""}`;
       const expired = !k.revokedAt && k.expiresAt && Date.parse(k.expiresAt) <= Date.now();
       const state = k.revokedAt ? c.red("revoked") : expired ? c.red("expired") : c.green("live");
       // A key `foldrun login` minted lasts 90 days and renews itself while
@@ -8752,6 +8751,7 @@ async function keysCmd(positional, flags) {
     // Check the settings before issuing a key, then re-read before writing.
     if (configureClaude) preflightClaudeSettings();
     const made = await remoteCall(url, flags, "/v1/keys", { method: "POST", body: JSON.stringify(body) });
+    const madeProjects = made.projects !== undefined ? made.projects : made.workspaces;
     // Asked for model access, told nothing of it: a platform from before
     // one key made a platform key — revoked, never handed out as more.
     if (body.modelAccess && !made?.modelAccess) {
@@ -8759,13 +8759,13 @@ async function keysCmd(positional, flags) {
       throw new Error(`the platform made ${made.id} without model access — it was revoked; this platform does not give API keys model access yet`);
     }
     if (configureClaude && (made.role !== body.role ||
-        (Array.isArray(body.workspaces) && (!Array.isArray(made.workspaces) || made.workspaces.some((name) => !body.workspaces.includes(name)))))) {
+        (Array.isArray(body.workspaces) && (!Array.isArray(madeProjects) || madeProjects.some((name) => !body.workspaces.includes(name)))))) {
       const revoked = await remoteCall(url, flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: made.id }) })
         .then(() => true, () => false);
       throw new Error(`the platform made ${made.id} with unexpected permissions; ${revoked ? "the key was revoked" : "revoke it with keys revoke " + made.id}. Claude Code's settings were not written.`);
     }
     // Asked to scope it, told it is not scoped: never hand that key out.
-    if (Array.isArray(body.workspaces) && made.workspaces === null) {
+    if (Array.isArray(body.workspaces) && madeProjects === null) {
       await remoteCall(url, flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: made.id }) }).catch(() => {});
       throw new Error(`the platform made ${made.id} for every project, not ${body.workspaces.join(",")} — it was revoked; this platform cannot scope a key`);
     }
@@ -8962,7 +8962,7 @@ async function keysCreateA2a(url, label, flags) {
   if (typeof flags.expires === "string") body.expires = flags.expires;
   const made = await remoteCall(url, flags, "/v1/keys", { method: "POST", body: JSON.stringify(body) });
   console.log(
-    `\n  ${c.green("✓")} ${c.bold(label)}  ${c.dim(made.id)}  ${c.dim(`A2A · ${made.workspace ?? flags.to} · ${(made.flows ?? flows).join(", ")} · up to ${made.maxTasks ?? body.maxTasks ?? 10} open`)}${made.expiresAt ? c.dim(`  expires ${made.expiresAt.slice(0, 10)}`) : ""}\n`,
+    `\n  ${c.green("✓")} ${c.bold(label)}  ${c.dim(made.id)}  ${c.dim(`A2A · ${(made.project ?? made.workspace) ?? flags.to} · ${(made.flows ?? flows).join(", ")} · up to ${made.maxTasks ?? body.maxTasks ?? 10} open`)}${made.expiresAt ? c.dim(`  expires ${made.expiresAt.slice(0, 10)}`) : ""}\n`,
   );
   if (made.key == null) return lostSecret(made.id);
   console.log(`  ${made.key}\n`);
@@ -9929,7 +9929,7 @@ async function auditCmd(positional, flags) {
     const d = e.detail ?? {};
     const about = e.action.startsWith("support.")
       ? `support viewed your organization: ${d.reason ?? ""}`
-      : [d.label, d.name, d.workspace, d.prefix ? `${d.prefix}…` : null, d.role, d.reason].filter((x) => typeof x === "string" && x).join(" · ") || e.subject || "";
+      : [d.label, d.name, d.project ?? d.workspace, d.prefix ? `${d.prefix}…` : null, d.role, d.reason].filter((x) => typeof x === "string" && x).join(" · ") || e.subject || "";
     const mark = e.action.startsWith("support.") ? c.amber("!") : /refused|revoked|deleted|removed|disabled/.test(e.action) ? c.red("·") : c.dim("·");
     console.log(`  ${mark} ${c.dim(when(e.at))}  ${pad(e.action, 22)}  ${pad(firstLine(e.actor, 28), 28)}  ${firstLine(about, 70)}`);
   }
@@ -10220,8 +10220,8 @@ async function remoteLibrary(url, flags, kinds) {
 
 /** The workspaces the platform holds, by name. */
 async function remoteWorkspaceNames(url, flags) {
-  const { workspaces } = await remoteCall(url, flags, "/v1/projects");
-  return (workspaces ?? []).map((w) => w.name).filter(Boolean).sort();
+  const projects = await remoteCall(url, flags, "/v1/projects");
+  return (projects.projects ?? projects.workspaces ?? []).map((w) => w.name).filter(Boolean).sort();
 }
 
 /**
@@ -11455,7 +11455,8 @@ function secretMark(f) {
 }
 
 async function storageLsAll(url, prefix, flags) {
-  const { workspaces = [] } = await remoteCall(url, flags, "/v1/projects");
+  const listing = await remoteCall(url, flags, "/v1/projects");
+  const workspaces = listing.projects ?? listing.workspaces ?? [];
   const inPrefix = (f) => (prefix ? f.path === prefix || f.path.startsWith(prefix.replace(/\/*$/, "/")) : true);
   const desks = await Promise.all(
     workspaces.map(async (w) => {
@@ -12063,7 +12064,7 @@ function printTriggerDeliveries(deliveries, limit) {
 async function scheduleCmd(flags) {
   const url = platformFor(flags, "schedule");
   const { scheduled = [] } = await remoteCall(url, flags, "/v1/schedule");
-  const rows = typeof flags.to === "string" ? scheduled.filter((r) => r.workspace === flags.to) : scheduled;
+  const rows = typeof flags.to === "string" ? scheduled.filter((r) => (r.project ?? r.workspace) === flags.to) : scheduled;
 
   if (!rows.length) {
     console.log(`\n  ${c.dim(`nothing is scheduled${flags.to ? ` in ${flags.to}` : ""} — a flow fires on a clock when its frontmatter says trigger: schedule`)}\n`);
@@ -12073,7 +12074,7 @@ async function scheduleCmd(flags) {
   // Soonest first: the question is almost always "what happens next".
   rows.sort((a, b) => ((a.upcoming?.[0] ?? "9") < (b.upcoming?.[0] ?? "9") ? -1 : 1));
   const w = {
-    workspace: Math.max(...rows.map((r) => r.workspace.length)),
+    workspace: Math.max(...rows.map((r) => (r.project ?? r.workspace ?? "").length)),
     flow: Math.max(...rows.map((r) => r.flow.length)),
     schedule: Math.max(...rows.map((r) => r.schedule.length)),
   };
@@ -12082,7 +12083,7 @@ async function scheduleCmd(flags) {
   for (const r of rows) {
     const next = (r.upcoming ?? [])[0];
     console.log(
-      `  ${r.valid ? c.green("✓") : c.red("✗")} ${pad(r.workspace, w.workspace)}  ${c.bold(pad(r.flow, w.flow))}  ${pad(r.schedule, w.schedule)}  ` +
+      `  ${r.valid ? c.green("✓") : c.red("✗")} ${pad(r.project ?? r.workspace ?? "", w.workspace)}  ${c.bold(pad(r.flow, w.flow))}  ${pad(r.schedule, w.schedule)}  ` +
         `${c.dim(`${r.timezone} · ${agentCount(r)} step${agentCount(r) === 1 ? "" : "s"}`)}`,
     );
     if (!r.valid) {
@@ -12423,7 +12424,7 @@ async function billingCmd(flags) {
     const usd = Number(e.usd ?? 0);
     // What it was FOR: a run says which flow in which workspace, an
     // adjustment carries its own note, a top-up is itself.
-    const about = e.flow ? `${e.workspace}/${e.flow}${e.runId ? c.dim(` ${e.runId}`) : ""}` : (e.note ?? "");
+    const about = e.flow ? `${(e.project ?? e.workspace)}/${e.flow}${e.runId ? c.dim(` ${e.runId}`) : ""}` : (e.note ?? "");
     console.log(
       `  ${usd < 0 ? c.red("−") : usd > 0 ? c.green("+") : c.dim("·")} ${c.dim(pad(when(e.t), w.when))}  ${pad(e.kind ?? "", w.kind)}  ` +
         `${pad(row(usd), w.usd)}  ${firstLine(about, 70)}`,
@@ -12601,7 +12602,7 @@ async function jobValue(url, flags, key, workspace, view) {
   const v = view ?? (await jobsOf(url, flags, workspace));
   for (const j of v.jobs) {
     const f = j.fields.find((x) => x.key === key);
-    if (f) return workspace ? f.workspace : (f.organization ?? f.account);
+    if (f) return workspace ? (f.project ?? f.workspace) : (f.organization ?? f.account);
   }
   return null;
 }
@@ -12692,7 +12693,7 @@ async function jobsCmd(flags) {
         console.log(`    ${pad(f.key, w)}  ${account ?? c.dim("unset")}`);
         continue;
       }
-      const here = shortValue(f.workspace);
+      const here = shortValue((f.project ?? f.workspace));
       const how = f.combine ? c.dim(`  · ${f.combine}`) : "";
       console.log(`    ${pad(f.key, w)}  ${here ?? c.dim("unset")}${c.dim(`  organization: ${account ?? "unset"}`)}${how}`);
     }
@@ -12728,7 +12729,7 @@ async function pauseCmd(flags, verb, what, { post, del }) {
     const r = await del();
     const still = r.paused;
     // An account resume leaves a workspace paused on its own paused.
-    const own = Object.keys(r.workspaces ?? {});
+    const own = Object.keys((r.projects ?? r.workspaces) ?? {});
     const held = still
       ? c.amber(` — but still held: ${["organization", "account"].includes(still.scope) ? "the organization" : "this project"} is paused (${pauseLine(still)})`)
       : own.length
@@ -12748,7 +12749,7 @@ async function pauseCmd(flags, verb, what, { post, del }) {
   if (stop) console.log(`  ${c.dim(`${r.stopped?.length ?? 0} run(s) stopped`)}`);
   // A stop that failed is a run that may still be going: named, and the
   // exit says so, rather than assumed to have finished on its own.
-  for (const f of r.failed ?? []) console.log(`  ${c.red("✗")} ${f.workspace}/${f.runId} not stopped — ${f.error}`);
+  for (const f of r.failed ?? []) console.log(`  ${c.red("✗")} ${(f.project ?? f.workspace)}/${f.runId} not stopped — ${f.error}`);
   console.log();
   return r.failed?.length ? 1 : 0;
 }
@@ -12780,7 +12781,7 @@ async function organizationCmd(positional, flags) {
     const { defaults } = await remoteCall(url, flags, "/v1/organization/defaults");
     printDefaults(defaults ?? {});
     const halt = await pausing;
-    const own = Object.keys(halt?.workspaces ?? {});
+    const own = Object.keys((halt?.projects ?? halt?.workspaces) ?? {});
     const mark = halt?.organization ?? halt?.account;
     if (halt) console.log(`  paused       ${mark ? c.red(pauseLine(mark)) : c.dim("no")}${own.length ? c.dim(` · on their own: ${own.join(", ")}`) : ""}`);
     console.log(`\n  ${c.dim("foldrun organization set timezone Australia/Sydney · set notify email you@example.com · set budget 60/month · clear budget · members · invite · invites · role · access · remove · git")}\n`);
@@ -13051,11 +13052,11 @@ async function answerCmd(positional, flags) {
     text = q.options[n - 1];
   }
   if (!text) throw new Error(`what is the answer? \`foldrun answer ${runId} "…"\`${q.options?.length ? " or --option <n>" : ""}`);
-  const res = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(q.workspace)}/runs/${encodeURIComponent(runId)}/answer`, {
+  const res = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent((q.project ?? q.workspace))}/runs/${encodeURIComponent(runId)}/answer`, {
     method: "POST",
     body: JSON.stringify({ question: q.id, answer: text }),
   });
-  console.log(`\n  ${c.green("✓")} answered ${c.bold(q.agent)} ${c.dim(`in ${q.workspace} · ${runId}`)}: ${res.answer ?? text}\n`);
+  console.log(`\n  ${c.green("✓")} answered ${c.bold(q.agent)} ${c.dim(`in ${(q.project ?? q.workspace)} · ${runId}`)}: ${res.answer ?? text}\n`);
   return 0;
 }
 
@@ -14843,7 +14844,7 @@ async function insightsCmd(flags) {
   console.log();
   for (const i of insights) {
     const cost = i.credits ? ` · about ${i.credits.toLocaleString()} credits` : "";
-    console.log(`  ${c.amber("◆")} ${c.bold(i.title)}  ${c.dim(`${i.workspace} · ${ranOf(i)} step${ranOf(i) === 1 ? "" : "s"}${cost}`)}`);
+    console.log(`  ${c.amber("◆")} ${c.bold(i.title)}  ${c.dim(`${(i.project ?? i.workspace)} · ${ranOf(i)} step${ranOf(i) === 1 ? "" : "s"}${cost}`)}`);
     for (const line of wrap(i.why, 84)) console.log(`      ${c.dim(line)}`);
     for (const [k, line] of wrap(i.fix, 80).entries()) console.log(`      ${k === 0 ? "→ " : "  "}${line}`);
     console.log(`      ${c.dim(i.evidence.map((e) => `${e.runId}#${atOf(e)}`).join("  "))}`);
@@ -14864,7 +14865,7 @@ function issueDoctor(issue) {
   const run = (issue.runs ?? []).find((r) => !r.missed);
   if (!run || issue.kind === "missed") return null;
   const ended = issue.kind === "blocked" ? "end BLOCKED" : issue.kind === "bad" ? "end BAD" : "fail";
-  return { workspace: run.workspace, runId: run.id, prompt: `Doctor: why did run ${run.id} ${ended}, and how do I fix it?` };
+  return { workspace: (run.project ?? run.workspace), runId: run.id, prompt: `Doctor: why did run ${run.id} ${ended}, and how do I fix it?` };
 }
 
 /** `foldrun issues` (FOL-54 step 3): what went wrong, grouped, open until a
@@ -15064,8 +15065,9 @@ async function mcpConnectionsCmd(flags) {
   console.log(`\n  ${c.bold("Apps connected over OAuth")} ${c.dim(view.everyone ? "· everyone's" : "· yours")}`);
   if (!rows.length) console.log(`\n  ${c.dim("none — claude.ai connects itself when you add this platform's /v1/mcp as a custom connector")}`);
   for (const r of rows) {
+    const projects = r.projects ?? r.workspaces;
     const used = r.lastUsedAt ? `last used ${String(r.lastUsedAt).slice(0, 16).replace("T", " ")}` : "not used yet";
-    console.log(`\n  ${c.bold(r.client)} ${c.dim(`· ${r.machine ? "machine client" : r.redirectHost} · ${connectionWhat(r)} · ${r.workspaces ? r.workspaces.join(", ") : "all projects"}`)}${r.revokedAt ? c.red(" · disconnected") : ""}`);
+    console.log(`\n  ${c.bold(r.client)} ${c.dim(`· ${r.machine ? "machine client" : r.redirectHost} · ${connectionWhat(r)} · ${projects ? projects.join(", ") : "all projects"}`)}${r.revokedAt ? c.red(" · disconnected") : ""}`);
     console.log(`    ${c.dim(`${r.id} · ${r.person} · connected ${String(r.createdAt).slice(0, 16).replace("T", " ")} · ${used}`)}`);
   }
   console.log("");
@@ -15090,10 +15092,11 @@ async function mcpConnectionCmd(id, flags) {
     return 0;
   }
   const when = (t) => (t ? String(t).slice(0, 16).replace("T", " ") : "never");
+  const projects = r.projects ?? r.workspaces;
   const rows = [
     ["signed in to", r.resource === "api" ? "the REST API (/v1)" : "/v1/mcp"],
     ["scopes", (r.scopes ?? []).join(" ") || "none"],
-    ["projects", r.workspaces ? r.workspaces.join(", ") || "none" : "all projects"],
+    ["projects", projects ? projects.join(", ") || "none" : "all projects"],
     ["approved by", r.person],
     ["acts as", `${r.role} at most — the lower of the approver's role and what its scopes need`],
     ["answers go to", r.machine ? "machine client" : r.redirectHost],
@@ -15155,7 +15158,7 @@ async function inboxCmd(positional, flags) {
   const BUCKET = { mine: "for you", started: "yours", organization: "organization", team: "organization" };
   for (const i of items) {
     const dot = i.read ? " " : c.amber("•");
-    console.log(`\n  ${dot} ${c.bold(i.title)} ${c.dim(`· ${i.kind} · ${BUCKET[i.bucket] ?? i.bucket} · ${i.workspace} · ${String(i.at).slice(0, 16).replace("T", " ")}`)}`);
+    console.log(`\n  ${dot} ${c.bold(i.title)} ${c.dim(`· ${i.kind} · ${BUCKET[i.bucket] ?? i.bucket} · ${(i.project ?? i.workspace)} · ${String(i.at).slice(0, 16).replace("T", " ")}`)}`);
     if (i.detail) console.log(`    ${i.detail}`);
     console.log(`    ${c.dim(`${i.id} — ${i.why}`)}`);
   }
@@ -15213,7 +15216,7 @@ async function issuesCmd(positional, flags, layout) {
 
 function printIssue(i, full) {
   const mark = i.kind === "platform" ? c.bold("▲") : i.kind === "failed" ? c.red("✗") : i.kind === "blocked" ? c.red("⛔") : i.kind === "missed" ? c.amber("◷") : c.amber("!");
-  const where = i.kind === "platform" ? i.workspaces.join(", ") : `${i.workspace} · ${i.what}${i.agent ? ` at ${i.agent}` : ""}`;
+  const where = i.kind === "platform" ? (i.projects ?? i.workspaces).join(", ") : `${(i.project ?? i.workspace)} · ${i.what}${i.agent ? ` at ${i.agent}` : ""}`;
   const label = i.kind === "missed" ? "missed schedule" : i.kind;
   const state = (i.status === "open" ? "" : c.dim(` [${i.status}${i.snoozedUntil ? ` until ${when(i.snoozedUntil)}` : ""}${i.snoozedFor ? ` for ${i.snoozedFor} more` : ""}${i.resolved?.by?.startsWith("auto:") ? ", auto" : ""}]`)) + (i.regressed ? ` ${c.red(`regressed${i.sinceRevision ? ` since ${String(i.sinceRevision).slice(0, 7)}` : ""}`)}` : "");
   console.log(`  ${mark} ${c.bold(i.kind === "platform" ? i.what : label)}  ${where}${state}  ${c.dim(i.id)}`);
@@ -15221,7 +15224,7 @@ function printIssue(i, full) {
   for (const line of wrap(i.reason, 84).slice(0, full ? 20 : 2)) console.log(`      ${line}`);
   console.log(`      ${c.dim("→")} ${i.action}`);
   if (full) {
-    console.log(`      ${c.dim(`runs: ${i.runs.map((r) => `${r.workspace}/${r.id}`).join(", ")}`)}`);
+    console.log(`      ${c.dim(`runs: ${i.runs.map((r) => `${(r.project ?? r.workspace)}/${r.id}`).join(", ")}`)}`);
     for (const e of i.history) console.log(`      ${c.dim(`${when(e.at)} ${e.action} by ${e.by}${e.until ? ` until ${when(e.until)}` : ""}${e.note ? ` — ${e.note}` : ""}`)}`);
   }
   console.log();
@@ -15231,8 +15234,8 @@ async function approvalsCmd(flags) {
   const url = platformFor(flags, "approvals");
   const only = typeof flags.to === "string" ? flags.to : null;
   const { approvals = [], questions = [] } = await remoteCall(url, flags, "/v1/approvals");
-  const waiting = only ? approvals.filter((a) => a.workspace === only) : approvals;
-  const asking = only ? questions.filter((q) => q.workspace === only) : questions;
+  const waiting = only ? approvals.filter((a) => (a.project ?? a.workspace) === only) : approvals;
+  const asking = only ? questions.filter((q) => (q.project ?? q.workspace) === only) : questions;
 
   if (!waiting.length && !asking.length) {
     console.log(`\n  ${c.dim(only ? `nothing is waiting on a person in ${only}` : "nothing is waiting on a person")}\n`);
@@ -15246,14 +15249,14 @@ async function approvalsCmd(flags) {
       if (q.approval) {
         // FOL-167: a tool.before hook handed one call to a person. The step
         // is live and waiting on exactly this call; a gate id decides it.
-        console.log(`  ${c.amber("⏸")} ${c.bold(q.runId)}  ${q.workspace} · ${q.flow}  ${c.dim(`waiting ${ago(q.askedAt)}`)}`);
+        console.log(`  ${c.amber("⏸")} ${c.bold(q.runId)}  ${(q.project ?? q.workspace)} · ${q.flow}  ${c.dim(`waiting ${ago(q.askedAt)}`)}`);
         console.log(`      ${c.dim(`${q.agent} · a ${literalText(q.approval.tool)} call, held by hook ${(q.approval.hooks ?? []).map(literalText).join(", ")} (as its sandbox reported)`)}`);
         for (const line of literalText(q.question).split("\n")) console.log(`      ${line}`);
         console.log(`      ${c.dim(`\`foldrun approve ${q.runId} --gate ${q.id}\` lets this one call run, \`foldrun reject ${q.runId} --gate ${q.id} --note "…"\` refuses it`)}`);
         console.log();
         continue;
       }
-      console.log(`  ${c.bold("?")} ${c.bold(q.runId)}  ${q.workspace} · ${q.flow}  ${c.dim(`asking ${ago(q.askedAt)}`)}`);
+      console.log(`  ${c.bold("?")} ${c.bold(q.runId)}  ${(q.project ?? q.workspace)} · ${q.flow}  ${c.dim(`asking ${ago(q.askedAt)}`)}`);
       console.log(`      ${c.dim(`${q.agent} asks · question ${q.id}`)}`);
       for (const line of wrap(q.question, 84)) console.log(`      ${line}`);
       (q.options ?? []).forEach((o, i) => console.log(`      ${c.dim(`${i + 1}.`)} ${o}`));
@@ -15268,8 +15271,8 @@ async function approvalsCmd(flags) {
   // a button, not a question. Best effort: a run that cannot be read still
   // gets its line.
   const runs = new Map();
-  for (const ws of new Set(waiting.map((a) => a.workspace))) {
-    const ids = [...new Set(waiting.filter((a) => a.workspace === ws).map((a) => a.runId))];
+  for (const ws of new Set(waiting.map((a) => (a.project ?? a.workspace)))) {
+    const ids = [...new Set(waiting.filter((a) => (a.project ?? a.workspace) === ws).map((a) => a.runId))];
     await pool(ids, 6, async (id) => {
       try {
         runs.set(`${ws}/${id}`, await remoteCall(url, flags, `/v1/projects/${ws}/runs/${id}`));
@@ -15281,10 +15284,10 @@ async function approvalsCmd(flags) {
 
   console.log();
   for (const a of waiting) {
-    const record = runs.get(`${a.workspace}/${a.runId}`);
+    const record = runs.get(`${(a.project ?? a.workspace)}/${a.runId}`);
     const step = agentsOf(record)[atOf(a) ?? -1];
     console.log(
-      `  ${c.amber("⏸")} ${c.bold(a.runId)}  ${a.workspace} · ${a.flow}  ${c.dim(`waiting ${ago(a.waitingSince)}`)}`,
+      `  ${c.amber("⏸")} ${c.bold(a.runId)}  ${(a.project ?? a.workspace)} · ${a.flow}  ${c.dim(`waiting ${ago(a.waitingSince)}`)}`,
     );
     if (a.budget) {
       // FOL-669: a budget gate — one line for the group it holds.
@@ -17989,7 +17992,8 @@ async function agentImportCmd(positional, flags, layout) {
   if (flags.list === true) {
     const url = platformFor(flags, "agent import --list");
     const ws = platformWorkspace(flags, layout, "agent import --list");
-    const { workspaces = [] } = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/import`);
+    const listing = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/import`);
+    const workspaces = listing.projects ?? listing.workspaces ?? [];
     if (flags.json === true) {
       console.log(JSON.stringify(workspaces, null, 2));
       return 0;
@@ -26260,8 +26264,9 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
 async function pickProject(url, flags, dir, guess) {
   // A list that cannot be read stops here: never a quiet "+ New project" (Codex).
   const got = await remoteCall(url, flags, "/v1/projects");
+  const projects = got?.projects ?? got?.workspaces;
   /** @type {string[]} */
-  const names = (Array.isArray(got?.workspaces) ? got.workspaces : []).map((w) => (typeof w === "string" ? w : w?.name)).filter((n) => typeof n === "string");
+  const names = (Array.isArray(projects) ? projects : []).map((w) => (typeof w === "string" ? w : w?.name)).filter((n) => typeof n === "string");
   const rows = Math.max(3, Math.min(15, (process.stdout.rows || 24) - 9));
   const ordered = [...(guess && names.includes(guess) ? [guess] : []), ...names.filter((n) => n !== guess)].slice(0, rows);
   const base = projectNameFor(dir);
@@ -32046,7 +32051,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // "which project?" (found 4 Dec 2026, koder -p in a new folder).
   if (!ws && !guess && flags.to === undefined) {
     const got = /** @type {any} */ (await remoteCall(url, flags, "/v1/projects"));
-    const names = (Array.isArray(got?.workspaces) ? got.workspaces : []).map((/** @type {any} */ w) => (typeof w === "string" ? w : w?.name)).filter((/** @type {unknown} */ n) => typeof n === "string");
+    const projects = got?.projects ?? got?.workspaces;
+    const names = (Array.isArray(projects) ? projects : []).map((/** @type {any} */ w) => (typeof w === "string" ? w : w?.name)).filter((/** @type {unknown} */ n) => typeof n === "string");
     if (names.length === 1) {
       ws = /** @type {string} */ (names[0]);
       console.error(`  ${c.dim(`project ${plainText(ws)} (this organization's only one; --to <project> picks another)`)}`);
@@ -33388,7 +33394,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // How many people share it: the members of the account who reach this project.
     remoteCall(s.url, flagsNow, "/v1/organization").then((team) => {
       const members = Array.isArray(team?.members) ? team.members : [];
-      if (s.shared === mine) mine.people = members.filter((/** @type {any} */ m) => m?.workspaces == null || (Array.isArray(m.workspaces) && m.workspaces.includes(project))).length;
+      if (s.shared === mine) mine.people = members.filter((/** @type {any} */ m) => {
+        const projects = m?.projects ?? m?.workspaces;
+        return projects == null || (Array.isArray(projects) && projects.includes(project));
+      }).length;
     }, () => {});
     remember();
   };
@@ -37599,7 +37608,7 @@ export function startupRows(startup) {
 
 /** One workspace's observability report, as the Observe page reads it. */
 function printObservation(o) {
-  console.log(`\n  ${c.bold(o.workspace)}  ${c.dim(`last ${o.sinceDays} days`)}`);
+  console.log(`\n  ${c.bold((o.project ?? o.workspace))}  ${c.dim(`last ${o.sinceDays} days`)}`);
   console.log(`  ${o.runs} runs · ${o.failedRuns ? c.red(`${o.failedRuns} failed`) : "0 failed"} · ${ranOf(o)} steps · ${fmtUsd(Number(o.costUsd ?? 0), 2)}`);
   // The first argument names the table for the reader of this code only.
   const table = (_title, head, rows) => {
@@ -37653,14 +37662,14 @@ function printAccountAnalysis(a) {
     for (const x of why) {
       const who = pad(x.platform ? "platform" : x.kind === "stopped" ? "person" : "desk", 8);
       console.log(`  ${x.platform ? c.red(who) : x.kind === "stopped" ? c.dim(who) : who}  ${c.bold(x.label)} ×${x.count}  ${c.dim(x.desks.join(", "))}`);
-      if (x.sample) console.log(`      ${c.dim(`${firstLine(x.sample, 100)} — ${x.newest.workspace} ${x.newest.id}`)}`);
+      if (x.sample) console.log(`      ${c.dim(`${firstLine(x.sample, 100)} — ${(x.newest.project ?? x.newest.workspace)} ${x.newest.id}`)}`);
     }
     if (why.some((x) => x.platform)) console.log(`  ${c.dim("no desk edit fixes a platform cause; once the platform is right, rerun them")}`);
   }
   const agents = (a.agents ?? []).filter((x) => x.failed || x.retried);
   if (agents.length) {
-    const rows = agents.map((x) => [x.agent, x.workspace, `${x.failed}/${ranOf(x)}`, x.retried, secs(x.seconds?.p50), fmtUsd(Number(x.chargedUsd ?? x.costUsd ?? 0), 2)]);
-    const head = ["agents to watch", "workspace", "failed", "retried", "p50", "charged"];
+    const rows = agents.map((x) => [x.agent, (x.project ?? x.workspace), `${x.failed}/${ranOf(x)}`, x.retried, secs(x.seconds?.p50), fmtUsd(Number(x.chargedUsd ?? x.costUsd ?? 0), 2)]);
+    const head = ["agents to watch", "project", "failed", "retried", "p50", "charged"];
     const w = head.map((_, i) => Math.max(...[head, ...rows].map((r) => String(r[i]).length)));
     console.log(`\n  ${c.dim(head.map((x, i) => pad(x, w[i])).join("  "))}`);
     for (const r of rows) console.log(`  ${r.map((x, i) => (i === 0 ? c.bold(pad(x, w[i])) : pad(x, w[i]))).join("  ")}`);
@@ -37668,7 +37677,10 @@ function printAccountAnalysis(a) {
   const tools = (a.tools ?? []).filter((t) => t.errors);
   if (tools.length) {
     const ms = (v) => (v == null ? "—" : v >= 1000 ? `${(v / 1000).toFixed(1)}s` : `${Math.round(v)}ms`);
-    const rows = tools.map((t) => [t.name, t.calls, `${t.errors} ${pct(t.errors, t.calls)}`, ms(t.p95ms), t.workspaces.length === 1 ? t.workspaces[0] : `${t.workspaces.length} projects`]);
+    const rows = tools.map((t) => {
+      const projects = t.projects ?? t.workspaces ?? [];
+      return [t.name, t.calls, `${t.errors} ${pct(t.errors, t.calls)}`, ms(t.p95ms), projects.length === 1 ? projects[0] : `${projects.length} projects`];
+    });
     const head = ["tools to watch", "calls", "errors", "slowest p95", "used by"];
     const w = head.map((_, i) => Math.max(...[head, ...rows].map((r) => String(r[i]).length)));
     console.log(`\n  ${c.dim(head.map((x, i) => pad(x, w[i])).join("  "))}`);
@@ -37723,7 +37735,7 @@ async function observeCmd(flags) {
     return 0;
   }
   // Each workspace's completion rate against the window before, from the analysis.
-  const trendOf = new Map((account?.desks ?? []).map((d) => [d.workspace, d.rate != null && d.prevRate != null ? d.rate - d.prevRate : null]));
+  const trendOf = new Map((account?.desks ?? []).map((d) => [(d.project ?? d.workspace), d.rate != null && d.prevRate != null ? d.rate - d.prevRate : null]));
   const trend = (ws) => {
     const t = trendOf.get(ws);
     if (t == null) return c.dim("—");
@@ -37731,16 +37743,16 @@ async function observeCmd(flags) {
     return d === 0 ? c.dim("steady") : d > 0 ? c.green(`▲ ${d} pts`) : c.red(`▼ ${-d} pts`);
   };
   const rows = obs.sort((a, b) => b.failedRuns - a.failedRuns || b.runs - a.runs);
-  const w = Math.max(9, ...rows.map((o) => o.workspace.length));
+  const w = Math.max(9, ...rows.map((o) => (o.project ?? o.workspace).length));
   console.log(`\n    ${c.dim(`${pad("workspace", w)}  ${pad("runs", 5)}  ${pad("failed", 9)}  ${pad("steps", 6)}  ${pad("cost", 6)}  ${account ? "vs before  " : ""}last ${since} days`)}`);
   for (const o of rows) {
     const failed = pad(`${o.failedRuns} ${pct(o.failedRuns, o.runs)}`, 9);
-    console.log(`  ${o.failedRuns ? c.red("✗") : c.green("✓")} ${c.bold(pad(o.workspace, w))}  ${pad(o.runs, 5)}  ${o.failedRuns ? c.red(failed) : failed}  ${pad(ranOf(o), 6)}  ${pad(fmtUsd(o.costUsd, 2), 6)}${account ? `  ${trend(o.workspace)}` : ""}`);
+    console.log(`  ${o.failedRuns ? c.red("✗") : c.green("✓")} ${c.bold(pad((o.project ?? o.workspace), w))}  ${pad(o.runs, 5)}  ${o.failedRuns ? c.red(failed) : failed}  ${pad(ranOf(o), 6)}  ${pad(fmtUsd(o.costUsd, 2), 6)}${account ? `  ${trend((o.project ?? o.workspace))}` : ""}`);
   }
   const total = rows.reduce((t, o) => ({ runs: t.runs + o.runs, failed: t.failed + o.failedRuns, cost: t.cost + o.costUsd }), { runs: 0, failed: 0, cost: 0 });
   console.log(`\n  ${c.dim(`${total.runs} runs · ${total.failed} failed · ${fmtUsd(total.cost, 2)} across ${rows.length} project${rows.length === 1 ? "" : "s"}`)}`);
   if (account) printAccountAnalysis(account);
-  const fails = rows.flatMap((o) => (o.failures ?? []).map((f) => ({ ...f, ws: o.workspace }))).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 8);
+  const fails = rows.flatMap((o) => (o.failures ?? []).map((f) => ({ ...f, ws: (o.project ?? o.workspace) }))).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 8);
   if (fails.length) {
     console.log(`\n  ${c.dim("recent failures")}`);
     for (const f of fails) console.log(`  ${c.red("✗")} ${c.dim(when(f.at))}  ${f.ws}/${f.flow} · ${c.bold(f.agent)}  ${c.dim(f.runId)}\n      ${c.dim(firstLine(f.text, 100))}`);
@@ -37882,22 +37894,22 @@ async function usageCmd(flags) {
   }
   const t = u.totals ?? {};
   const usd = (n) => fmtUsd(Number(n ?? 0), 2);
-  console.log(`\n  ${c.bold(u.tenant ?? "usage")}  ${c.dim("what the run records hold")}`);
+  console.log(`\n  ${c.bold((u.organization ?? u.tenant) ?? "usage")}  ${c.dim("what the run records hold")}`);
   const hit = (b) => (b.cacheHitRate == null ? null : `${Math.round(b.cacheHitRate * 100)}% cached`);
   console.log(`  ${t.runs ?? 0} runs · ${agentCount(t)} steps · ${Number(t.inputTokens ?? 0).toLocaleString()} in / ${Number(t.outputTokens ?? 0).toLocaleString()} out tokens${hit(t) ? ` (${hit(t)})` : ""} · ${humanDuration((t.computeSecs ?? 0) * 1000)} compute · ${humanBytes(t.storageBytes ?? 0)} stored`);
   console.log(`  ${c.dim(`models ${usd(t.modelUsd)} · platform ${usd(t.platformUsd)}${u.waived?.length ? ` · waived: ${u.waived.join(", ")}` : ""}${u.ledger ? ` · balance ${usd(u.ledger.balanceUsd)}` : ""}`)}`);
-  const ws = (u.workspaces ?? []).slice().sort((a, b) => b.modelUsd + b.platformUsd - (a.modelUsd + a.platformUsd));
+  const ws = ((u.projects ?? u.workspaces) ?? []).slice().sort((a, b) => b.modelUsd + b.platformUsd - (a.modelUsd + a.platformUsd));
   if (ws.length) {
-    const w = Math.max(...ws.map((x) => x.workspace.length));
+    const w = Math.max(...ws.map((x) => (x.project ?? x.workspace).length));
     console.log();
     for (const x of ws) {
       const stored = (x.storage?.sourceBytes ?? 0) + (x.storage?.filesBytes ?? 0) + (x.storage?.runsBytes ?? 0);
-      console.log(`  ${c.bold(pad(x.workspace, w))}  ${pad(`${x.runs} runs`, 9)}  ${pad(usd(x.modelUsd + x.platformUsd), 9)}  ${pad(hit(x) ?? "—", 11)}  ${c.dim(humanBytes(stored))}`);
+      console.log(`  ${c.bold(pad((x.project ?? x.workspace), w))}  ${pad(`${x.runs} runs`, 9)}  ${pad(usd(x.modelUsd + x.platformUsd), 9)}  ${pad(hit(x) ?? "—", 11)}  ${c.dim(humanBytes(stored))}`);
     }
   }
   console.log(`\n  ${c.bold("charged")}  ${c.dim(`${h.from?.slice(0, 10)} → ${h.to?.slice(0, 10)}, by ${h.bucket} · the ledger`)}`);
   console.log(`  ${usd(h.totalUsd)}  ${c.dim(`models ${usd(h.modelUsd)} · platform ${usd(h.platformUsd)}${h.unsplitUsd ? ` · unsplit ${usd(h.unsplitUsd)}` : ""}${h.unattributedUsd ? ` · unattributed ${usd(h.unattributedUsd)}` : ""}`)}`);
-  const series = h.byWorkspace ?? [];
+  const series = (h.byProject ?? h.byWorkspace) ?? [];
   if (series.length) {
     const w = Math.max(...series.map((x) => x.name.length));
     for (const x of series) {
@@ -38211,16 +38223,17 @@ async function usageComputeCmd(flags) {
   }
   // Each workspace's own pool and each live run's (27 Oct 2026): a step
   // must fit every level it belongs to.
-  const wss = Array.isArray(d.workspaces) ? d.workspaces.filter((w) => agentCount(w.inUse) || w.pool?.vcpu != null || w.pool?.memGiB != null || w.pool?.diskGiB != null) : [];
+  const projectRows = d.projects ?? d.workspaces;
+  const wss = Array.isArray(projectRows) ? projectRows.filter((w) => agentCount(w.inUse) || w.pool?.vcpu != null || w.pool?.memGiB != null || w.pool?.diskGiB != null) : [];
   if (wss.length) {
     console.log(`\n  ${c.bold("projects")}  ${c.dim("each one's own pool, inside the organization's")}`);
-    const width = Math.max(...wss.map((w) => w.workspace.length));
-    for (const w of wss) console.log(`  ${pad(w.workspace, width)}  ${held(w.inUse ?? {}, w.pool)}`);
+    const width = Math.max(...wss.map((w) => (w.project ?? w.workspace).length));
+    for (const w of wss) console.log(`  ${pad((w.project ?? w.workspace), width)}  ${held(w.inUse ?? {}, w.pool)}`);
   }
   const runs = Array.isArray(d.runs) ? d.runs : [];
   if (runs.length) {
     console.log(`\n  ${c.bold("runs")}  ${c.dim("live, each with its flow's pool")}`);
-    for (const r of runs.slice(0, 20)) console.log(`  ${c.bold(`${r.workspace}/${r.flow}`)} ${c.dim(r.runId)}  ${held(r.inUse ?? {}, r.pool)}`);
+    for (const r of runs.slice(0, 20)) console.log(`  ${c.bold(`${(r.project ?? r.workspace)}/${r.flow}`)} ${c.dim(r.runId)}  ${held(r.inUse ?? {}, r.pool)}`);
   }
   // Waiting for room (27 Oct 2026): oldest first, each starts in turn.
   const waiting = Array.isArray(d.waiting) ? d.waiting : [];
@@ -38229,7 +38242,7 @@ async function usageComputeCmd(flags) {
     for (const w of waiting.slice(0, 20)) {
       const mins = Math.max(0, Math.round((Date.now() - Date.parse(w.since)) / 60_000));
       const age = mins < 120 ? `${mins} min` : `${Math.round(mins / 60)} h`;
-      console.log(`  ${pad(age, 7)} ${c.bold(`${w.workspace}/${w.flow}`)} ${w.agent}  ${w.cpus} vCPU · ${w.memGiB} GiB${w.diskGiB ? ` · ${w.diskGiB} GiB disk` : ""}  ${c.dim(w.runId)}${w.level ? c.dim(` · held by its ${w.level}`) : ""}`);
+      console.log(`  ${pad(age, 7)} ${c.bold(`${(w.project ?? w.workspace)}/${w.flow}`)} ${w.agent}  ${w.cpus} vCPU · ${w.memGiB} GiB${w.diskGiB ? ` · ${w.diskGiB} GiB disk` : ""}  ${c.dim(w.runId)}${w.level ? c.dim(` · held by its ${w.level}`) : ""}`);
       console.log(`          ${c.dim(w.why)}`);
     }
     if (waiting.length > 20) console.log(`  ${c.dim(`and ${waiting.length - 20} more — --json for all`)}`);
@@ -38271,7 +38284,7 @@ async function billingVerbCmd(positional, flags) {
     const rows = s.rows ?? [];
     if (!rows.length) console.log(`  ${c.dim("no ledger lines this month")}`);
     for (const e of rows) {
-      const about = e.flow ? `${e.workspace}/${e.flow}` : e.note ?? "";
+      const about = e.flow ? `${(e.project ?? e.workspace)}/${e.flow}` : e.note ?? "";
       console.log(`  ${e.usd < 0 ? c.red("−") : e.usd > 0 ? c.green("+") : c.dim("·")} ${c.dim(when(e.t))}  ${pad(e.label ?? e.kind, 18)}  ${pad(fmtUsd(Math.abs(e.usd), 4), 10)}  ${firstLine(about, 60)}`);
     }
     console.log(`\n  ${c.dim(`--csv for the file an accountant wants (--file <path> to save it)`)}\n`);
@@ -38705,7 +38718,7 @@ const listFlag = (v) => (typeof v === "string" ? v.split(",").map((x) => x.trim(
 function printSubscription(s) {
   const state = !s.enabled ? c.dim("off") : s.endpoint?.disabledAt ? c.red("switched off") : c.green("on");
   console.log(`  ${c.bold(s.id)}  ${state}  ${printable(s.url)}`);
-  console.log(`    ${c.dim(`events ${s.events.join(", ")} · ${s.workspaces ? `projects ${s.workspaces.join(", ")}` : "every project"} · secret ${s.secretHint}${s.description ? ` · ${printable(s.description)}` : ""}`)}`);
+  console.log(`    ${c.dim(`events ${s.events.join(", ")} · ${(s.projects ?? s.workspaces) ? `projects ${(s.projects ?? s.workspaces).join(", ")}` : "every project"} · secret ${s.secretHint}${s.description ? ` · ${printable(s.description)}` : ""}`)}`);
   if (s.endpoint?.disabledAt) console.log(`    ${c.red(`switched off ${when(s.endpoint.disabledAt)}`)} — ${printable(s.endpoint.disabledReason ?? "")} ${c.dim(`(an accepted \`foldrun webhooks subscriptions test ${s.id}\` switches it back on)`)}`);
 }
 
@@ -38879,7 +38892,7 @@ async function notificationsCmd(positional, flags) {
   console.log(`\n  ${c.bold(r.email)}\n`);
   for (const x of r.categories ?? []) {
     const state = x.required ? c.dim("always") : x.enabled ? c.green("on    ") : c.red("off   ");
-    const ws = Object.entries(x.workspaces ?? {}).map(([k, v]) => `${k} ${v ? "on" : "off"}`);
+    const ws = Object.entries((x.projects ?? x.workspaces) ?? {}).map(([k, v]) => `${k} ${v ? "on" : "off"}`);
     console.log(`  ${pad(x.category, w)}  ${state}  ${x.description}${ws.length ? c.dim(`  (${ws.join(", ")})`) : ""}`);
   }
   console.log(`\n  ${c.dim("foldrun notifications set <category> on|off [--to <project>] · required ones cannot be turned off")}\n`);
@@ -39156,7 +39169,7 @@ async function onboardingCmd(flags) {
   if (!o.complete) console.log(`\n  ${c.dim(`step by step in the browser: ${base}/dashboard/welcome`)}`);
   const cl = o.checklist;
   if (cl) {
-    console.log(`\n  ${c.bold(`${cl.workspace} checklist`)}  ${c.dim(`${cl.done} of ${cl.total}${cl.complete ? " — all done" : ""}`)}\n`);
+    console.log(`\n  ${c.bold(`${(cl.project ?? cl.workspace)} checklist`)}  ${c.dim(`${cl.done} of ${cl.total}${cl.complete ? " — all done" : ""}`)}\n`);
     for (const i of cl.items ?? []) {
       console.log(`  ${i.done ? c.green("✓") : c.dim("○")} ${i.done ? c.dim(i.title) : c.bold(i.title)}`);
       if (!i.done) {
@@ -39193,7 +39206,7 @@ async function backupsCmd(positional, flags) {
       note: typeof flags.note === "string" ? flags.note : null,
     };
     const { request } = await remoteCall(url, flags, "/v1/organization/backups/requests", { method: "POST", body: JSON.stringify(body) });
-    console.log(`\n  ${c.green("✓")} asked ${c.dim(`· ${request.id} · ${what} in ${request.workspace ?? "every project"} as at ${request.target}`)}`);
+    console.log(`\n  ${c.green("✓")} asked ${c.dim(`· ${request.id} · ${what} in ${(request.project ?? request.workspace) ?? "every project"} as at ${request.target}`)}`);
     console.log(`  ${request.notified ? c.dim("the platform organization has been emailed; nothing is restored until they do it") : c.yellow("recorded, but the email to the platform organization did not send — contact them as well")}\n`);
     return 0;
   }
@@ -39211,7 +39224,7 @@ async function backupsCmd(positional, flags) {
     }
     console.log();
     for (const r of requests) {
-      console.log(`  ${when(r.at)}  ${c.bold(r.status)}  ${r.what} · ${r.workspace ?? "every project"} · to ${r.target}  ${c.dim(`${r.id} · ${r.by}${r.notified ? "" : " · platform organization not emailed"}`)}`);
+      console.log(`  ${when(r.at)}  ${c.bold(r.status)}  ${r.what} · ${(r.project ?? r.workspace) ?? "every project"} · to ${r.target}  ${c.dim(`${r.id} · ${r.by}${r.notified ? "" : " · platform organization not emailed"}`)}`);
       if (r.note) console.log(`      ${c.dim(firstLine(r.note, 100))}`);
     }
     console.log(`\n  ${c.dim(`${requests.length} request${requests.length === 1 ? "" : "s"} · the platform organization restores; nothing here changes until they do`)}\n`);
@@ -39236,16 +39249,16 @@ async function backupsCmd(positional, flags) {
       console.log(`  ${when(s.at)}  ${pad(typeof s.bytes === "number" ? humanBytes(s.bytes) : "—", 8)}  ${pad((s.kinds ?? []).map((k) => BACKUP_KINDS[k] ?? k).join(", "), 30)}  ${s.verified ? c.green("✓") : c.yellow("?")} ${pad(c.dim(s.offsite ? `server + ${s.offsite}` : "server only"), 14)}  ${s.encrypted ? c.green("encrypted") : c.yellow("not encrypted")}`);
     }
   }
-  if (b.workspaces?.length) {
+  if ((b.projects ?? b.workspaces)?.length) {
     console.log(`\n  ${c.dim("restore a project's source yourself — foldrun restore <project> --to <revision|time|3d> --dry-run")}`);
-    const w = Math.max(...b.workspaces.map((x) => x.name.length));
-    for (const x of b.workspaces) {
+    const w = Math.max(...(b.projects ?? b.workspaces).map((x) => x.name.length));
+    for (const x of (b.projects ?? b.workspaces)) {
       console.log(`  ${pad(x.name, w)}  ${x.lastChange ? c.dim(`last change ${when(x.lastChange.at)} — ${firstLine(x.lastChange.message, 50)}`) : c.dim("no history yet")}`);
     }
   }
   if (b.requests?.length) {
     console.log(`\n  ${c.dim("restore requests")}`);
-    for (const r of b.requests.slice(0, 5)) console.log(`  ${when(r.at)}  ${r.what} · ${r.workspace ?? "all"} · to ${r.target}  ${c.dim(`${r.status} · ${r.by}`)}`);
+    for (const r of b.requests.slice(0, 5)) console.log(`  ${when(r.at)}  ${r.what} · ${(r.project ?? r.workspace) ?? "all"} · to ${r.target}  ${c.dim(`${r.status} · ${r.by}`)}`);
   }
   console.log(`\n  ${c.dim("runs, state/ and storage come back from a snapshot by the platform organization: foldrun backups request --what runs --at \"<when>\" [--to <project>]")}\n`);
   return 0;
@@ -39316,7 +39329,7 @@ async function accountExportCmd(url, flags) {
   const code = writeDownload(got.bytes, got.name ?? "foldrun-export.json", flags, "the organization");
   try {
     const x = JSON.parse(got.bytes.toString("utf8"));
-    if (flags.file !== "-") console.log(`  ${c.dim(`${x.workspaces?.length ?? 0} projects · ${x.runs?.length ?? 0} runs · ${x.members?.length ?? 0} members · ${x.ledger?.length ?? 0} ledger lines — the markdown itself comes down with \`foldrun pull\``)}\n`);
+    if (flags.file !== "-") console.log(`  ${c.dim(`${(x.projects ?? x.workspaces)?.length ?? 0} projects · ${x.runs?.length ?? 0} runs · ${x.members?.length ?? 0} members · ${x.ledger?.length ?? 0} ledger lines — the markdown itself comes down with \`foldrun pull\``)}\n`);
   } catch {
     /* the file is written; the counts are a courtesy */
   }
@@ -39807,7 +39820,7 @@ async function assistantHistoryCmd(url, flags) {
   }
   console.log();
   for (const x of list) {
-    console.log(`  ${c.bold(x.id)}  ${x.workspace}  ${c.dim(`${ago(x.updatedAt)} ago · ${x.messages} message${x.messages === 1 ? "" : "s"}${x.unsaved ? ` · ${x.unsaved} unsaved` : ""}`)}`);
+    console.log(`  ${c.bold(x.id)}  ${(x.project ?? x.workspace)}  ${c.dim(`${ago(x.updatedAt)} ago · ${x.messages} message${x.messages === 1 ? "" : "s"}${x.unsaved ? ` · ${x.unsaved} unsaved` : ""}`)}`);
     console.log(`    ${x.title}`);
   }
   console.log(`\n  ${c.dim("foldrun assistant show <id> · foldrun assistant --conversation <id> \"…\" · foldrun assistant rm <id>")}\n`);
@@ -39821,7 +39834,7 @@ async function assistantShowCmd(url, flags, id) {
     console.log(JSON.stringify(d, null, 2));
     return 0;
   }
-  console.log(`\n  ${c.bold(d.title)}  ${c.dim(`${d.workspace} · ${ago(d.updatedAt)} ago`)}\n`);
+  console.log(`\n  ${c.bold(d.title)}  ${c.dim(`${(d.project ?? d.workspace)} · ${ago(d.updatedAt)} ago`)}\n`);
   for (const m of d.messages ?? []) {
     console.log(`  ${m.role === "user" ? c.bold("you ›") : c.dim("assistant ›")}`);
     console.log(`${String(m.content).split("\n").map((l) => `    ${l}`).join("\n")}\n`);
@@ -39879,8 +39892,8 @@ async function assistantCmd(positional, flags, layout) {
     const kept = await remoteCall(url, flags, `/v1/assistant/conversations/${enc(conversation)}`);
     messages = (kept.messages ?? []).map((m) => ({ role: m.role, content: m.content }));
     files = kept.files ?? [];
-    if (!ws) ws = kept.workspace;
-    if (!flags.json) console.log(`\n  ${c.dim(`carrying on "${kept.title}" in ${kept.workspace} — ${messages.length} message${messages.length === 1 ? "" : "s"}`)}`);
+    if (!ws) ws = (kept.project ?? kept.workspace);
+    if (!flags.json) console.log(`\n  ${c.dim(`carrying on "${kept.title}" in ${(kept.project ?? kept.workspace)} — ${messages.length} message${messages.length === 1 ? "" : "s"}`)}`);
   }
 
   const showFiles = async () => {
@@ -39913,7 +39926,7 @@ async function assistantCmd(positional, flags, layout) {
     messages.push({ role: "assistant", content: d.reply ?? "" });
     files = d.files ?? [];
     issues = d.issues ?? [];
-    proposedWs = d.workspace ?? null;
+    proposedWs = (d.project ?? d.workspace) ?? null;
     if (typeof d.conversation === "string" && d.conversation) conversation = d.conversation;
     if (flags.json) {
       console.log(JSON.stringify(d, null, 2));
@@ -40445,7 +40458,7 @@ async function connectFromClient(name, flags) {
   if (flags.dpop === true) throw new Error("--dpop is the saved app's setting, not a connection's: `foldrun secrets clients add <name> --dpop …` makes every connection from it DPoP-bound");
   const url = platformFor(flags, "connect --client");
   const workspace = typeof flags.to === "string" ? flags.to : undefined;
-  const before = (await remoteCall(url, flags, "/v1/oauth/connections")).connections?.find((s) => s.name === name && (s.workspace ?? undefined) === workspace)?.connectedAt ?? null;
+  const before = (await remoteCall(url, flags, "/v1/oauth/connections")).connections?.find((s) => s.name === name && ((s.project ?? s.workspace) ?? undefined) === workspace)?.connectedAt ?? null;
   // --scopes: this connection's own, instead of the saved client's default;
   // the platform keeps them with the connection for its reconnects.
   const scopes = typeof flags.scopes === "string" && flags.scopes.trim() ? { scopes: flags.scopes } : {};
@@ -40476,7 +40489,7 @@ async function connectFromClient(name, flags) {
   const deadline = Date.now() + 10 * 60 * 1000;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, Number(env("FOLDRUN_CONNECT_POLL_MS") ?? 3000)));
-    const row = (await remoteCall(url, flags, "/v1/oauth/connections")).connections?.find((s) => s.name === name && (s.workspace ?? undefined) === workspace);
+    const row = (await remoteCall(url, flags, "/v1/oauth/connections")).connections?.find((s) => s.name === name && ((s.project ?? s.workspace) ?? undefined) === workspace);
     if (row?.connectedAt && row.connectedAt !== before) {
       console.log(`\n  ${c.green("✓")} ${name} connected on ${url}${workspace ? ` · ${workspace}` : " · organization"}\n`);
       return 0;
@@ -40879,7 +40892,7 @@ async function apiVersionCmd(positional, flags) {
   const l = facts.limits ?? {};
   console.log(`\n  ${c.bold("API version")}  ${v.effective}  ${c.dim(v.pinned ? `pinned (current is ${v.current})` : "current — not pinned")}`);
   console.log(`  ${c.dim(`served: ${(v.supported ?? []).join(", ") || "—"} · each for ${v.supportMonths ?? "?"} months after the next · this CLI speaks ${API_VERSION} (back to ${OLDEST_API_VERSION} with an older platform)`)}`);
-  if (l.perCredential) console.log(`  ${c.bold("rate limits")}  ${c.dim(`${l.plan} · per key ${l.perCredential.read} reads / ${l.perCredential.write} writes, per organization ${l.perAccount?.read} / ${l.perAccount?.write} — every ${l.windowSeconds}s${typeof l.multiple === "number" ? ` (${l.multiple}× the base, your plan's API rate)` : ""}`)}`);
+  if (l.perCredential) console.log(`  ${c.bold("rate limits")}  ${c.dim(`${l.plan} · per key ${l.perCredential.read} reads / ${l.perCredential.write} writes, per organization ${(l.perOrganization ?? l.perAccount)?.read} / ${(l.perOrganization ?? l.perAccount)?.write} — every ${l.windowSeconds}s${typeof l.multiple === "number" ? ` (${l.multiple}× the base, your plan's API rate)` : ""}`)}`);
   if (facts.usageHidden) console.log(`  ${c.bold("your use")}  ${c.dim("shown only to a member or key with every project")}`);
   else apiUsageLines(facts.usage);
   console.log(`\n  ${c.dim("foldrun api version pin YYYY-MM-DD · unpin")}\n`);
@@ -41173,7 +41186,7 @@ async function findCmd(positional, flags) {
   console.log();
   const kw = Math.max(...hits.map((h) => h.kind.length));
   for (const h of hits) {
-    const where = h.workspace ? c.dim(`${h.workspace} · `) : "";
+    const where = (h.project ?? h.workspace) ? c.dim(`${(h.project ?? h.workspace)} · `) : "";
     console.log(`  ${c.dim(pad(h.kind, kw))}  ${c.bold(h.title)}${h.status ? c.dim(` ${h.status}`) : ""}  ${where}${c.dim(firstLine(h.subtitle ?? "", 70))}`);
   }
   console.log();
@@ -41273,7 +41286,8 @@ async function organizationMembersCmd(positional, flags) {
   const w = Math.max(...members.map((m) => m.email.length));
   console.log();
   for (const m of members) {
-    const scope = m.workspaces === null || m.workspaces === undefined ? "every project" : m.workspaces.length ? m.workspaces.join(", ") : "no projects";
+    const projects = m.projects ?? m.workspaces;
+    const scope = projects == null ? "every project" : projects.length ? projects.join(", ") : "no projects";
     console.log(`  ${c.bold(pad(m.email, w))}  ${pad(m.owner ? "owner" : m.role, 7)} ${c.dim(scope)}  ${c.dim(m.createdAt ? `joined ${String(m.createdAt).slice(0, 10)}` : "")}`);
   }
   console.log(`\n  ${c.dim(`${members.length} member${members.length === 1 ? "" : "s"} · foldrun organization invite | role | access | remove (your own \`foldrun login\`, never a key made by hand)`)}\n`);
@@ -41443,7 +41457,7 @@ async function teamInviteCmd(positional, flags) {
     return 0;
   }
   const link = new URL(r.path, url).toString();
-  console.log(`\n  ${c.green("invited")} ${c.bold(r.email ?? "anyone with the link")} as ${r.role} · ${SCOPE_TEXT(r.workspaces)} ${c.dim(`(${r.id}, until ${String(r.expires).slice(0, 10)})`)}`);
+  console.log(`\n  ${c.green("invited")} ${c.bold(r.email ?? "anyone with the link")} as ${r.role} · ${SCOPE_TEXT((r.projects ?? r.workspaces))} ${c.dim(`(${r.id}, until ${String(r.expires).slice(0, 10)})`)}`);
   if (r.sent === true) console.log(`  ${c.dim("mailed to")} ${r.email}`);
   else if (r.sent === false) console.log(`  ${c.yellow("not mailed")} ${c.dim(r.sendError ?? "")}`);
   console.log(`\n  ${link}`);
@@ -41481,7 +41495,7 @@ async function teamAccessCmd(positional, flags) {
     console.log(JSON.stringify(r, null, 2));
     return 0;
   }
-  console.log(`\n  ${c.green("changed")} ${c.bold(m.email)}: ${SCOPE_TEXT(m.workspaces)} → ${SCOPE_TEXT(r.workspaces)} ${c.dim("· any key of theirs beyond it has stopped")}\n`);
+  console.log(`\n  ${c.green("changed")} ${c.bold(m.email)}: ${SCOPE_TEXT((m.projects ?? m.workspaces))} → ${SCOPE_TEXT((r.projects ?? r.workspaces))} ${c.dim("· any key of theirs beyond it has stopped")}\n`);
   return 0;
 }
 
@@ -41664,7 +41678,8 @@ async function teamInvitesCmd(positional, flags) {
   const w = Math.max(...invites.map((i) => label(i).length));
   console.log();
   for (const i of invites) {
-    const scope = i.workspaces === null || i.workspaces === undefined ? "every project" : i.workspaces.length ? i.workspaces.join(", ") : "no projects";
+    const projects = i.projects ?? i.workspaces;
+    const scope = projects == null ? "every project" : projects.length ? projects.join(", ") : "no projects";
     const state = i.status === "pending" ? `expires ${when(i.expiresAt)}` : i.status;
     console.log(`  ${c.bold(pad(label(i), w))}  ${pad(i.role, 6)} ${c.dim(scope)}  ${c.dim(`by ${i.invitedBy} · ${state}`)}  ${c.dim(i.id)}`);
   }
@@ -42780,10 +42795,12 @@ async function usageBudgetCmd(flags) {
   const url = platformFor(flags, "usage budget");
   const d = await remoteCall(url, flags, "/v1/organization/usage/budget");
   const ws = typeof flags.to === "string" ? flags.to : null;
-  const rows = (Array.isArray(d.workspaces) ? d.workspaces : []).filter((w) => !ws || w.workspace === ws);
+  const collection = d.projects != null ? "projects" : "workspaces";
+  const projectRows = d[collection];
+  const rows = (Array.isArray(projectRows) ? projectRows : []).filter((w) => !ws || (w.project ?? w.workspace) === ws);
   if (ws && !rows.length) throw new Error(`no project "${ws}" among the ones this credential may open`);
   if (flags.json === true) {
-    console.log(JSON.stringify(ws ? { workspaces: rows } : d, null, 2));
+    console.log(JSON.stringify(ws ? { [collection]: rows } : d, null, 2));
     return 0;
   }
   const money = (n) => fmtUsd(Number(n ?? 0), 2);
@@ -42806,9 +42823,9 @@ async function usageBudgetCmd(flags) {
     else if (d.organizationHidden ?? d.accountHidden) console.log(`  ${c.bold("organization")}  ${c.dim("shown only to a member or key with every project — it is spend over all of them")}`);
   }
   if (rows.length) {
-    const width = Math.max(...rows.map((w) => w.workspace.length));
+    const width = Math.max(...rows.map((w) => (w.project ?? w.workspace).length));
     if (!ws) console.log(`\n  ${c.bold("projects")}  ${c.dim("most spent first")}`);
-    for (const w of rows) console.log(`  ${pad(w.workspace, width)}  ${line(w)}`);
+    for (const w of rows) console.log(`  ${pad((w.project ?? w.workspace), width)}  ${line(w)}`);
   } else console.log(`  ${c.dim("no projects yet")}`);
   console.log(`\n  ${c.dim("set a cap: foldrun organization set budget 500 · foldrun project set budget 60/day --to <ws>")}\n`);
   return 0;

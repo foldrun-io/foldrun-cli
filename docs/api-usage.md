@@ -54,6 +54,7 @@ The versions so far:
 
 | Version | What changed |
 |---|---|
+| `2026-12-27` | HTTP JSON responses use project and organization field names. Earlier pins receive their previous response names. |
 | `2026-12-25` | New Claude Code keys use `modelAccess` on an API key. Requests to create or rotate the older gateway-only kind return 400 on every pin. |
 | `2026-12-24` | Organization and project replace older names in API fields, OAuth scopes and audit actions. Earlier pins receive the legacy response fields and audit action names on supported endpoints. The renamed routes take effect for every pin. See [request fields by version](#organization-request-fields). |
 | `2026-12-23` | Eval starts can enforce launch budgets and caps. The acceptance confirms enforcement with `launchCapsHeld: true`. |
@@ -72,7 +73,7 @@ The versions so far:
 | `2026-10-26` | `GET /v1/organization/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your organization. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
 | `2026-10-01` | The first dated version. CLIs released before 16 Dec 2026 send it. Subsequent CLIs pinned `2026-12-14`, `2026-12-16` and then `2026-12-17`. |
 
-The CLI now sends `2026-12-24`. If an older platform refuses that pin, the
+The CLI now sends `2026-12-27`. If an older platform refuses that pin, the
 CLI retries with the newest version both support, back to `2026-10-01`. For a platform before the organization rename, the CLI also uses the earlier route paths and filter values. An older pin on a current server selects the older request and response fields where supported. The server still expects the current route paths. Attachment requests use an explicit pin and are exempt from automatic fallback.
 When there is no common version, the command exits with status 1:
 a platform older than the CLI names the CLI released with it
