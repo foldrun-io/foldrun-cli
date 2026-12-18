@@ -120,7 +120,7 @@ test("organization connections negotiates the shared-row version and preserves f
     const version = new Headers(init?.headers).get("foldrun-version");
     versions.push(version);
     if (url.host === "current.example.test") return Response.json(current);
-    return version === "2026-12-26"
+    return version === "2026-12-27"
       ? Response.json({ code: "unknown_api_version", known: ["2026-12-24"] }, { status: 400 })
       : Response.json(legacy);
   });
@@ -129,13 +129,13 @@ test("organization connections negotiates the shared-row version and preserves f
   const connections = (options: typeof flags & { json?: boolean }) => run("organization", ["connections"], options, process.cwd(), null);
   const printed = () => output.mock.calls.map((call) => call.arguments.join(" ")).join("\n");
   assert.equal(await connections(flags), 0);
-  assert.deepEqual(versions, ["2026-12-26", "2026-12-24"]);
+  assert.deepEqual(versions, ["2026-12-27", "2026-12-24"]);
   assert.match(printed(), /\[ops\] docs[^\n]*helper/);
   assert.match(printed(), /\[desk\] docs[^\n]*researcher/);
   assert.doesNotMatch(printed(), /Organization \(all projects\)/);
 
   output.mock.resetCalls();
   assert.equal(await connections({ ...flags, url: "https://current.example.test", json: true }), 0);
-  assert.equal(versions.at(-1), "2026-12-26");
+  assert.equal(versions.at(-1), "2026-12-27");
   assert.deepEqual(JSON.parse(printed()), current);
 });

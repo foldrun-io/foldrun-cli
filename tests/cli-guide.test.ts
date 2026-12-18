@@ -129,6 +129,19 @@ test("the bundled docs are the customer's: no design records, no operator routes
   assert.doesNotMatch(all, /super[ -]?admin/i, "the bundled docs say super admin");
 });
 
+test("the bundled API guide distinguishes issue and secret inputs from current response fields", () => {
+  const api = fs.readFileSync(path.join(import.meta.dirname, "..", "docs", "api.md"), "utf8");
+  const row = (route: string) => api.split("\n").find((line) => line.startsWith(`| \`${route}\` |`)) ?? "";
+  const issues = row("/v1/issues?status=&workspace=");
+  assert.match(issues, /`workspace` filters issues by project/);
+  assert.match(issues, /`project`\/`projects`/);
+  const secrets = row("/v1/secrets?workspace=");
+  assert.match(secrets, /PATCH also takes `workspaces`/);
+  assert.match(secrets, /PUT takes the same `workspaces`/);
+  assert.match(secrets, /responses use `projects` from `2026-12-27`/);
+  assert.match(secrets, /audited as `secret\.workspaces` \(PATCH\)/);
+});
+
 test("the CLI's own words name the platform's operator, never a super admin", () => {
   const root = path.join(import.meta.dirname, "..");
   for (const f of ["bin/foldrun.mjs", ...fs.readdirSync(path.join(root, "src")).filter((n) => n.endsWith(".mjs")).map((n) => `src/${n}`)]) {
