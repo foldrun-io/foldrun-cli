@@ -59,7 +59,7 @@ so only an admin changes it. The block the CLI keeps there for coding tools
 (between `<!-- BEGIN:foldrun-agent-rules -->` and its end marker) is not part
 of it — no agent reads it from the platform (the runner strips it, and a
 coding tool reads the copy in the person's own checkout) — and line endings
-do not count. An editor still edits every other key
+do not count. An editor can edit every other key,
 and may deploy, import or restore anything that leaves those keys and that
 text as they are; a change to a key is refused with a `403` that names the
 key, a change to the text with a `403` whose `code` is
@@ -68,8 +68,14 @@ the file, or saving one whose frontmatter does not parse, drops the keys, so
 it counts as a change too. A dry run (deploy, import, restore) is not
 refused.
 
-The account's own `AGENTS.md` is written only through the account's settings
-(`PATCH /v1/team/defaults`), which needs an admin with access to every project.
+Editors can change `model` and `effort` by saving the project's source
+(`PUT …/source`) or deploying it. Project settings
+(`PATCH /v1/projects/<ws>`) require `project:manage` even for a patch
+that changes only those two keys.
+
+An admin with access to every project can patch team frontmatter defaults
+with `PATCH /v1/team/defaults`. To update the instructions body or replace
+the whole team `AGENTS.md`, use account deploy or `PUT /v1/team/agents-md`.
 
 ## Scoped members
 

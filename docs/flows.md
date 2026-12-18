@@ -1048,8 +1048,9 @@ under their line. See [The four jobs](four-jobs).
 ## Model resolution
 
 Each setting is independent. The agent's own `model:` or `effort:` wins.
-The flow's frontmatter fills in whatever the agent leaves unset. If neither
-sets it, foldrun uses `sonnet` and the model's default effort.
+The flow's frontmatter fills in whatever the agent leaves unset, followed by
+the project and team `AGENTS.md` defaults. If none sets a field, foldrun uses
+its default model or the model's default effort.
 
 ```markdown
 ---

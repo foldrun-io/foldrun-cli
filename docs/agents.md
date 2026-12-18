@@ -74,8 +74,8 @@ refused. See [The four jobs](four-jobs).
 
 | field | values | |
 |---|---|---|
-| `model` | `fable` \| `opus` \| `sonnet` \| `haiku`, a pinned version (`opus-5.5`), a full id, or `provider/model` (any model behind foldrun's proxy, e.g. `openai/gpt-5.5`) | a family name is **that family's latest**, so agents don't rot when a new model ships; a version pins one. An unset model uses the flow's default, then `sonnet`. The old words `fast`, `default` and `max` are no longer model names: `foldrun check` and the deploy refuse them and name the family to write (`haiku`, `sonnet`, `opus`); a project already stored with one keeps running on that family, and the run's trail says which to write. The dashboard editor offers every model of foldrun's catalogue by its `provider/model` name, with its price and who pays (plan credit or top-ups); `foldrun account model prices` lists the same |
-| `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. An unset effort uses the flow's default, then the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
+| `model` | `fable` \| `opus` \| `sonnet` \| `haiku`, a pinned version (`opus-5.5`), a full id, or `provider/model` (any model behind foldrun's proxy, e.g. `openai/gpt-5.5`) | a family name is **that family's latest**, so agents don't rot when a new model ships; a version pins one. An unset model uses the flow's default, then the project's, then the team's, then foldrun's default. The old words `fast`, `default` and `max` are no longer model names: `foldrun check` and the deploy refuse them and name the family to write (`haiku`, `sonnet`, `opus`); a project already stored with one keeps running on that family, and the run's trail says which to write. The dashboard editor offers every model of foldrun's catalogue by its `provider/model` name, with its price and who pays (plan credit or top-ups); `foldrun account model prices` lists the same |
+| `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | how long it thinks before answering. An unset effort uses the flow's default, then the project's, then the team's, then the model's own default. In a `foldrun code` session, `/model effort` changes it; the same line runs on this computer and in the cloud |
 | `second_model` | `provider/model` of another provider than `model:` — `openai/gpt-5.5` | the model that answers the `debate` and `review` tools ([below](#a-second-opinion-debate-and-review)). Only with one of them in `tools:`; in `foldrun code` on [foldrun's models](providers#foldruns-models), and in cloud runs. In a `foldrun code` session, `/model second` sets it and the tools in one save |
 | `budget` | a number in USD | the most this agent may spend in **one run**, across every place it has in the flow. It stops mid-turn at what is left; a later turn of its own in the same run is refused before it starts. Unset is no limit. Per run only — a cap over a day, week or month belongs in `AGENTS.md` |
 | `timeout` | seconds or a duration such as `5m` | maximum time per attempt. A lower account, project, flow, step, or launch cap still applies |
@@ -431,8 +431,9 @@ What keeps it inside the parent's work:
   delegate again.
 - **Its `description:` is required.** The model picks a sub-agent by it; a
   sub-agent without one is not delegated to, and `foldrun check` says so.
-- **Its `model:`** is its own (remapped by the parent's provider like the
-  parent's); absent, it uses the parent's model.
+- **Its `model:`** takes precedence, followed by the flow, project and team
+  defaults in that order. If none is set, it uses the parent's model. The
+  parent's provider resolves the model for the shared sandbox.
 - **Inside the parent.** Flows still decide what runs next — a sub-agent is a helper
   inside the agent that called it, never a place in the flow of its own. Its spend lands on
   that agent; the run trace shows its tool calls marked with its name, and a
@@ -879,7 +880,11 @@ concluded; the file is the record.
 ## AGENTS.md — context above the agent
 
 Two scopes, both optional, both inherited: `<account>/AGENTS.md` for everyone,
-`<workspace>/AGENTS.md` for one project. Frontmatter there sets defaults —
+`<workspace>/AGENTS.md` for one project. Set `model:` and `effort:` in
+either file to supply defaults for agents and flows that leave them unset.
+The project wins over the team for each field. The values are the same as
+in `agent.md`, and the console's enabled model list still applies. See
+[Settings order](workspaces#settings-order).
 ### `language:` — the language this agent works in
 
 ```yaml

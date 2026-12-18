@@ -2411,16 +2411,11 @@ disallowed-tools: Bash(git push *) Write
 Ship to $target. The checklist is in ${CLAUDE_SKILL_DIR}/checklist.md.
 ```
 
-The others do nothing in a skill here: `allowed-tools` never pre-approves a
-tool (a skill may come from anywhere); in foldrun the agent decides its
-model (`model:`, `effort:`), its tools (`tools:`, `disallowedTools:`), its
-sub-agents (`subagents:`, instead of `context: fork` with its `agent` and
-`background`) and its hooks (`hooks:`); `paths` (file globs that load a skill
-in Claude Code) is a skill's `when:` tags here; a skill's `` !`command` ``
-lines are not run, so `shell` (bash or powershell for them) is not used either. An agent reads a
-skill itself, so `arguments` and `disallowed-tools` do nothing for an agent.
-`foldrun check` notes each one with where its setting lives
-([skill/portability](checks#skill-portability)).
+Set `model:` and `effort:` on the agent. Use `subagents:` in place of
+`context: fork` and its `agent` and `background` fields. A skill's `when:`
+tags match runs. Claude Code's `paths` field has no effect here. `foldrun check`
+explains which imported fields are used and where to set the others.
+See [skill/portability](checks#skill-portability).
 
 Only names and descriptions sit in context; the agent reads the full file when
 a task matches. So an agent can carry many skills for a few tokens each — which
@@ -2451,6 +2446,21 @@ for an agent whose `skills:` names them; your own skill of the same name wins.
 **A tool is what an agent may call; a skill is how to do something well.** The
 test for moving text out of an agent body: is it procedure (not role), does it
 apply to some runs rather than all, and does more than one agent need it?
+
+### What foldrun does not do with skills, and why
+
+- foldrun reads a skill's `allowed-tools` field and ignores it. Imported
+  skills can come from anywhere, so only the agent's own tool grants apply.
+- A skill's `hooks:` field has no effect. Put step hooks such as
+  `tool.before` and `agent.before` in the team's or project's `AGENTS.md`
+  or in the agent's frontmatter. Flow frontmatter can enable
+  [delivery hooks](hooks#delivery-hooks), [start hooks](hooks#start-hooks)
+  and the [platform hooks](hooks#platform-hooks) that support that scope.
+- The model reads a skill's `` !`command` `` blocks as written. Foldrun leaves
+  them unexecuted, does not substitute command output, and ignores their
+  `shell` setting.
+- A flow line's [`when:`](flows#routing) still gates that
+  line. A skill's own `when:` tags still filter which runs load it.
 
 ### Importing a skill
 

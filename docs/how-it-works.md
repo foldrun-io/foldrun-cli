@@ -243,7 +243,8 @@ which brain, versus how long it thinks. `haiku` + `effort: max` is a real
 pairing — the cheap model, told to take its time.
 
 The agent's own `model:` and `effort:` take precedence. Flow frontmatter
-supplies a default for each setting the agent leaves unset. Here the scout
+supplies a default for each setting the agent leaves unset, followed by the
+project and team `AGENTS.md` defaults. Here the scout
 inherits Haiku from the flow and the analyst uses its own Opus and `xhigh`.
 If the analyst needs a different model or effort on a retry, set those in
 the step's `retry:` mapping. The run trace shows where each setting came from.
