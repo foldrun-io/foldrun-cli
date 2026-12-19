@@ -1,5 +1,21 @@
 # Repositories
 
+Organization Git requires Postgres for the main ref, jobs and audit. A single server can store versioned bundles on disk. An S3 install uses a separate versioned bucket named after the files bucket with `-git` appended. Keep noncurrent versions in that bucket while Postgres can reference them.
+
+
+Each Organization has a Git repository on the platform. Open **Organization settings → Git** for the clone URL, clone command and bundle size. In **Project settings → Repository**, see which repository supplies that Project.
+
+```sh
+foldrun login
+foldrun project repo clone
+```
+
+The default branch is `main`. Organization instructions live in `AGENTS.md`, shared files in `library/`, and each Project in `projects/<name>/`. Commit your changes and push to deploy the Projects you changed. Pull first if the platform has advanced the branch. Removing a Project folder from Git keeps the deployed Project.
+
+Cloning requires read access to every Project. With a Project-scoped key, use `foldrun deploy`. A push requires write access to every Project it changes. Creating a Project or changing Organization files requires an Organization owner or admin with access to every Project. Linking a Project to GitHub or GitLab makes its built-in folder read-only.
+
+## Your own GitHub or GitLab
+
 An organization connects its GitHub or GitLab once, and its projects link a
 repository and a branch through that connection. A push to the linked branch deploys its new commit to every project following that branch with deploy on push enabled.
 
@@ -33,7 +49,7 @@ someone else connects nothing.
 
 No token is shown, and for GitHub none is kept: each time foldrun reads a
 repository it asks GitHub for a token that lasts an hour, for that
-repository and the permissions the read needs, and forgets it.
+repository and the permissions the read needs, and forgets it. To seed an empty branch, the installation must grant **Contents: Read and write** on the selected repository. Branch protection must allow the app to create that branch.
 
 **Disconnect** removes the connection and unlinks every project linked
 through it. For GitLab its access is given back to GitLab. For GitHub the

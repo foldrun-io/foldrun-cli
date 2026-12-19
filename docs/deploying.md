@@ -5,6 +5,8 @@ from your laptop or from CI. Every deploy is checked before anything goes
 live, refuses to swap files under a run in flight, and never touches what
 the platform owns.
 
+From an Organization repository, commit the files in `projects/<name>/` and push to `main`. Each changed Project uses the same deploy checks. A removed Project folder leaves the Project deployed. Pull platform changes before pushing.
+
 ## From a folder
 
 ```sh

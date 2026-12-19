@@ -17,8 +17,10 @@ import { spawnSync, execFile } from "node:child_process";
 import { agentRulesBlock } from "../src/guide.mjs";
 
 const ROOT = path.join(import.meta.dirname, "..");
+const profileHome = fs.mkdtempSync(path.join(os.tmpdir(), "cli-profile-"));
+test.after(() => fs.rmSync(profileHome, { recursive: true, force: true }));
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
-const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" };
+const ENV = { ...process.env, FOLDRUN_HOME: profileHome, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" };
 
 const foldrun = (...args: string[]) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd: ROOT, env: ENV });
 const foldrunIn = (cwd: string, ...args: string[]) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd, env: ENV });

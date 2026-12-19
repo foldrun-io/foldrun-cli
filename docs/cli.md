@@ -9,6 +9,8 @@ all. To run agents, set one model credential. The first one set is used:
 | `ANTHROPIC_AUTH_TOKEN` | a bearer token for a gateway, with `ANTHROPIC_BASE_URL` |
 | `CLAUDE_CODE_OAUTH_TOKEN` | a Claude login token: run `claude setup-token` and set what it prints |
 
+`foldrun init` initializes Git on `main` and commits the starter files. Inside an existing repository it preserves that repository. After sign-in, `foldrun project repo clone [directory]` clones the Organization repository and configures the CLI credential helper.
+
 An agent that names its own `provider:` needs none of these (see
 [Providers](providers)). Every agent's work says which credential it ran on, in the
 run's trail and on the run page, and `foldrun doctor` says which one this
