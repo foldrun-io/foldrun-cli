@@ -41443,6 +41443,19 @@ async function workspaceRepoCmd(positional, flags, layout) {
     return 0;
   }
   const url = platformFor(flags, "project repo");
+  if (flags.land !== undefined) {
+    if (positional.length || typeof flags.land !== "string") throw new Error("project repo --land takes one agent ref or commit SHA");
+    const body = /^[a-f0-9]{40}$/.test(flags.land) ? { sha: flags.land } : { ref: flags.land };
+    try {
+      const answer = await remoteCall(url, flags, "/v1/organization/repo/land", { method: "POST", body: JSON.stringify(body) });
+      console.log(flags.json === true ? JSON.stringify(answer, null, 2) : answer.main);
+      return 0;
+    } catch (err) {
+      if (!(err instanceof HttpError) || !Array.isArray(err.body?.conflicts)) throw err;
+      console.log(JSON.stringify(err.body, null, 2));
+      return 1;
+    }
+  }
   if (!positional.length && !flags.to && (layout?.kind === "empty" || !layout || !takeWorkspace([], layout)) && !savedDefault(flags)) {
     const repo = await remoteCall(url, flags, "/v1/organization/repo");
     console.log(flags.json === true ? JSON.stringify(repo, null, 2) : repo.cloneUrl);
