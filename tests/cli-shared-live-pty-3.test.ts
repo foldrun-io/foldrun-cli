@@ -158,12 +158,16 @@ test("the profile signed in as someone else meanwhile: the shared session stops 
     let at = await t.until(/\w ❯ /);
     await t.enter("/sessions shared");
     at = await t.until(/shared · acme\/desk ❯ /, at);
-    const opened = s.seen.filter((x: any) => x.url === `${WS}/shared-agent/stream`).length;
+    // Counted once the first stream has arrived: the prompt can show before it, and a late one read as a reconnect.
+    const end = await lastEnd(p);
+    const streams = () => s.seen.filter((x: any) => x.url === `${WS}/shared-agent/stream`);
+    const opened = streams().length;
     creds("other-co", "bo@example.com", "fr_api_other");
-    (await lastEnd(p))();
+    end();
     at = await t.until(/now signs in as bo@example\.com[\s\S]*left the shared session/, at, 15_000);
     await new Promise((r) => setTimeout(r, 2_500));
-    assert.equal(s.seen.filter((x: any) => x.url === `${WS}/shared-agent/stream`).length, opened, "no stream opened with the other sign-in");
+    assert.equal(streams().length, opened, "no stream opened with the other sign-in");
+    assert.ok(!streams().some((x: any) => /fr_api_other/.test(String(x.headers?.authorization ?? ""))), "never under the other key");
   } finally {
     t.child.kill("SIGKILL");
     s.close();
