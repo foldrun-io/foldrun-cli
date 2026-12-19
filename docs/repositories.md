@@ -1,9 +1,9 @@
 # Repositories
 
-Organization Git requires Postgres for the main ref, jobs and audit. A single server can store versioned bundles on disk. An S3 install uses a separate versioned bucket named after the files bucket with `-git` appended. Keep noncurrent versions in that bucket while Postgres can reference them.
+Built-in Git is switched on per installation and defaults to off. Organization Git requires Postgres for the main ref, jobs and audit. A single server can store versioned bundles on disk. An S3 install uses a separate versioned bucket named after the files bucket with `-git` appended. S3 removes superseded bundle versions after 30 days. The current bundle holds the full commit history, so this retention period does not remove commits. Removing a committed secret requires rewriting history. Built-in Git refuses force pushes, so history rewrites are not supported yet. Rotate the secret.
 
 
-Each Organization has a Git repository on the platform. Open **Organization settings → Git** for the clone URL, clone command and bundle size. In **Project settings → Repository**, see which repository supplies that Project.
+When enabled, each Organization has a Git repository on the platform. Open **Organization settings → Git** for the clone URL, clone command and bundle size. In **Project settings → Repository**, see which repository supplies that Project.
 
 ```sh
 foldrun login
