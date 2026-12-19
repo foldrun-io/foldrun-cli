@@ -393,7 +393,7 @@ async function init(root, from, flags = {}) {
     const written = ensureAccountFiles("default", path.resolve(root, "..")).map((rel) => `../${rel}`);
     const rules = writeAgentFiles(path.resolve(root, ".."));
     if (rules.claudeMd === "created") written.push("../CLAUDE.md");
-    initOrganizationGit(path.resolve(root), files.map(f => f.path), chosenProfile(flags), { flat: true });
+    await initOrganizationGit(path.resolve(root), files.map(f => f.path), chosenProfile(flags), { flat: true });
     report(root, files.map((f) => f.path), written, root, files);
     return 0;
   }
@@ -425,7 +425,7 @@ async function init(root, from, flags = {}) {
   // AGENTS.md pointing at the docs that ship with this CLI, and CLAUDE.md
   // importing it — the arrangement create-next-app makes.
   writeAgentFiles(account);
-  initOrganizationGit(account, [...accountLevel.map(f => f.path), "CLAUDE.md", ...files.map(f => `projects/${name}/${f.path}`)], chosenProfile(flags));
+  await initOrganizationGit(account, [...accountLevel.map(f => f.path), "CLAUDE.md", ...files.map(f => `projects/${name}/${f.path}`)], chosenProfile(flags));
   report(
     account,
     [...accountLevel.map((f) => f.path), "CLAUDE.md", ...files.map((f) => `projects/${name}/${f.path}`)],
