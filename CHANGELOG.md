@@ -12,6 +12,39 @@ edited by a person.
 
 <!-- releases -->
 
+## [77.0.0] — 2026-12-19
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 83.0.0, a new major. (5af1238)
+
+### New in the public API
+
+- the `--no-deploy-on-push` flag
+- the `--confirm-deletes` flag
+
+### deps
+
+- @foldrun/core 83.0.0 ([5af1238](https://github.com/foldrun-io/foldrun-cli/commit/5af1238))
+
+### docs
+
+- sync repository archive limits ([9940122](https://github.com/foldrun-io/foldrun-cli/commit/9940122))
+- sync interrupted push deploy recovery ([9c34601](https://github.com/foldrun-io/foldrun-cli/commit/9c34601))
+
+### feat
+
+- deploy on git push from linked GitHub and GitLab repositories ([dc7eb93](https://github.com/foldrun-io/foldrun-cli/commit/dc7eb93))
+
+### fix
+
+- parse repository deploy switches as booleans ([14f0ee8](https://github.com/foldrun-io/foldrun-cli/commit/14f0ee8))
+
+### test
+
+- surfaces snapshot carries the project repo push options ([1840249](https://github.com/foldrun-io/foldrun-cli/commit/1840249))
+- refresh repository commands in CLI help snapshot ([8004fbc](https://github.com/foldrun-io/foldrun-cli/commit/8004fbc))
+
 ## [76.3.1] — 2026-12-19
 
 ### test
