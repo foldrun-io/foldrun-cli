@@ -12,6 +12,28 @@ edited by a person.
 
 <!-- releases -->
 
+## [78.0.0] — 2026-12-19
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 84.0.0, a new major. (d843fd8)
+
+### New in the public API
+
+- the `--land` flag
+
+- Land an agent ref or SHA from project repo ([b4ca4b0](https://github.com/foldrun-io/foldrun-cli/commit/b4ca4b0))
+- Keep offline init local and avoid redundant repository requests ([c1aff84](https://github.com/foldrun-io/foldrun-cli/commit/c1aff84))
+- Configure the signed-in Git origin for flat Project initialization ([54f0b90](https://github.com/foldrun-io/foldrun-cli/commit/54f0b90))
+- Show the Organization repository outside a Project folder ([ad63731](https://github.com/foldrun-io/foldrun-cli/commit/ad63731))
+- Verify Git credentials follow the Organization and brand ([eeb029d](https://github.com/foldrun-io/foldrun-cli/commit/eeb029d))
+- Keep Git initialization scoped to its target folder ([a1fe6fa](https://github.com/foldrun-io/foldrun-cli/commit/a1fe6fa))
+- Initialize and clone Organization repositories with scoped credentials ([0654a22](https://github.com/foldrun-io/foldrun-cli/commit/0654a22))
+
+### deps
+
+- @foldrun/core 84.0.0 ([d843fd8](https://github.com/foldrun-io/foldrun-cli/commit/d843fd8))
+
 ## [77.0.0] — 2026-12-19
 
 ### Breaking changes
