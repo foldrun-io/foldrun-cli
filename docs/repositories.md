@@ -49,7 +49,7 @@ someone else connects nothing.
 
 No token is shown, and for GitHub none is kept: each time foldrun reads a
 repository it asks GitHub for a token that lasts an hour, for that
-repository and the permissions the read needs, and forgets it.
+repository and the permissions the read needs, and forgets it. To seed an empty branch, the installation must grant **Contents: Read and write** on the selected repository. Branch protection must allow the app to create that branch.
 
 **Disconnect** removes the connection and unlinks every project linked
 through it. For GitLab its access is given back to GitLab. For GitHub the

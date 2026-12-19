@@ -393,7 +393,7 @@ async function init(root, from, flags = {}) {
     const written = ensureAccountFiles("default", path.resolve(root, "..")).map((rel) => `../${rel}`);
     const rules = writeAgentFiles(path.resolve(root, ".."));
     if (rules.claudeMd === "created") written.push("../CLAUDE.md");
-    initOrganizationGit(path.resolve(root), files.map(f => f.path), null);
+    initOrganizationGit(path.resolve(root), files.map(f => f.path), chosenProfile(flags), { flat: true });
     report(root, files.map((f) => f.path), written, root, files);
     return 0;
   }

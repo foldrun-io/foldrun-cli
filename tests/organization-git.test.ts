@@ -43,3 +43,14 @@ test("the Git helper selects the saved key for the requested Organization and br
   assert.equal(get("git.foldrun.dev", "second"), "");
   assert.equal(get("elsewhere.invalid", "first"), "");
 });
+
+test("signed-in flat init sets the Organization origin and helper without adding credentials to the repo", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "flat-origin-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "AGENTS.md"), "Instructions\n");
+  initOrganizationGit(dir, ["AGENTS.md"], { account: "flat", url: "https://api.cloudagent.ir", brand: "cloudagent", token: "fixture-only" }, { flat: true });
+  const config = fs.readFileSync(path.join(dir, ".git/config"), "utf8");
+  assert.match(config, /https:\/\/git\.cloudagent\.ir\/flat\.git/);
+  assert.match(config, /koder project repo credential/);
+  assert.doesNotMatch(config, /fixture-only/);
+});
