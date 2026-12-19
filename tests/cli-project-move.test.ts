@@ -144,14 +144,19 @@ test("project move only shows expiry in text while a decision is pending", nodeP
   const expiresAt = "2027-01-04T12:00:00Z";
   const readReceipt = (status: string, ...flags: string[]) => cli(
     ["project", "move", "status", id, ...flags, ...mockMovePlatform],
-    { env: mockMoveFetch(`globalThis.fetch = async () => Response.json(${JSON.stringify({ id, project: "desk", status, expiresAt })});`) },
+    { env: mockMoveFetch(`globalThis.fetch = async () => Response.json(${JSON.stringify({ id, project: "desk", status, expiresAt, ...(status === "moved" ? { targetProject: "new-desk", checklist: ["secrets", "schedules", "notifications", "connections"] } : {}) })});`) },
   );
-  for (const status of ["requested", "awaiting_name_confirmation", "accepted", "declined", "cancelled", "expired"]) {
+  for (const status of ["requested", "awaiting_name_confirmation", "accepted", "moving", "moved", "failed", "declined", "cancelled", "expired"]) {
     const result = await readReceipt(status);
     assert.equal(result.code, 0, result.out);
     assert.equal(result.stdout.includes(`Offer expires: ${expiresAt}`), ["requested", "awaiting_name_confirmation"].includes(status), status);
   }
-  const json = await readReceipt("accepted", "--json");
+  const complete = await readReceipt("moved");
+  assert.match(complete.stdout, /Destination project: new-desk/);
+  assert.match(complete.stdout, /Verify secrets/);
+  assert.match(complete.stdout, /Reconnect integrations/);
+  const json = await readReceipt("moved", "--json");
+  assert.deepEqual(JSON.parse(json.stdout).checklist, ["secrets", "schedules", "notifications", "connections"]);
   assert.equal(json.code, 0, json.out);
   assert.equal(JSON.parse(json.stdout).expiresAt, expiresAt);
 });

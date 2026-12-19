@@ -38475,7 +38475,7 @@ async function projectMoveCmd(positional, flags) {
       });
     const statuses = {
       requested: "Requested", awaiting_name_confirmation: "Awaiting name confirmation", accepted: "Accepted, awaiting the move",
-      declined: "Declined", cancelled: "Cancelled", expired: "Expired",
+      declined: "Declined", cancelled: "Cancelled", expired: "Expired", moving: "Moving", moved: "Moved", failed: "Move failed",
     };
     if (!hasText(receipt?.id) || !Object.hasOwn(statuses, receipt?.status ?? "")
         || !hasText(receipt?.expiresAt) || !Number.isFinite(Date.parse(receipt.expiresAt))
@@ -38486,6 +38486,19 @@ async function projectMoveCmd(positional, flags) {
     else {
       console.log(`${plainText(receipt.id)} · ${statuses[receipt.status]}`);
       if (status) console.log(`Project: ${plainText(receipt.project)}`);
+      if (status && hasText(receipt.targetProject)) console.log(`Destination project: ${plainText(receipt.targetProject)}`);
+      if (status && Array.isArray(receipt.checklist) && receipt.checklist.length) {
+        const setup = {
+          secrets: "Verify secrets and approve replacements for inherited secrets.",
+          schedules: "Review schedules and the destination time zone.",
+          notifications: "Review project and organization notification destinations.",
+          connections: "Reconnect integrations and issue new project credentials.",
+        };
+        console.log("Before resuming the project:");
+        for (const item of receipt.checklist) {
+          if (typeof item === "string" && Object.hasOwn(setup, item)) console.log(`  - ${setup[item]}`);
+        }
+      }
       if (receipt.status === "requested" || receipt.status === "awaiting_name_confirmation") {
         console.log(`Offer expires: ${plainText(receipt.expiresAt)}`);
       }

@@ -161,14 +161,47 @@ offers**, then the destination admin accepts. If the reviewed impact changes,
 open the review again. A changed review can require a new name proposal and
 confirmation.
 
-Offers expire after seven days if still awaiting a decision. Statuses are
-**Requested**, **Awaiting name confirmation**, **Accepted, awaiting the move**,
-**Declined**, **Cancelled**, and **Expired**. The source admin can cancel in
-Project Settings or the Inbox. Acceptance records consent. Copy and cutover are
-a later release, so the source project continues to run under its current
-organization. The review shows retained history, billing that stays with the
-original payer, and integrations that need reconnecting, including
-[Secrets](secrets) and [A2A](a2a).
+Offers expire after seven days while they await a decision. The source admin
+can cancel in Project Settings or the Inbox before execution starts. The
+dashboard offers acceptance when the operator enables project move execution.
+A receipt can show **Moving**, **Moved**, or **Move failed**. Older accepted
+offers can show **Accepted, awaiting the move**.
+
+While the move is in progress, the source project stays readable and new
+writes and run starts return `409 project_moving`. After a successful cutover,
+retry writes at the destination. The destination project starts paused. Retry
+run starts there after a receiving admin reviews the setup checklist and resumes
+the project. If the move fails, retry at the source once the move fence clears.
+
+Verify [project secrets](secrets) and any replacements for inherited secrets,
+check schedules and the destination time zone, and review notification
+destinations. Reissue project keys and shared links. Set up new webhook or
+email callbacks and review [A2A publication](a2a) in the receiving
+organization. Authorize repository and OAuth connections there.
+
+Source and state revisions, completed runs and their retained artifacts,
+snapshots, shared session history, project avatars, and skill releases transfer.
+Private session history stays restricted to its owner when they have access in
+the destination. Otherwise it is archived. The receiving receipt lists
+replacement skill IDs. Past usage and charges stay with the original payer.
+Imported run details show `billedBeforeMove`.
+
+Execution requires hosted Postgres records, revision mirrors, a database
+vault, and object storage. File-backed project data outside the revision
+mirror, unclassified records, and active work block execution. The receiving
+organization can use metered storage above its included allowance. The worker
+checks at most 10,000 objects per move, up to 128 MiB per object.
+
+Review inherited secrets and notification destinations before resuming. Resume
+enables their use for the project. A2A publications require an explicit publish
+action in the destination. Old links, project credentials, and grants expire
+with the source incarnation. The old name becomes available for a new project
+after cleanup and the seven-day storage retention window. Source admins can
+still read the receipt in their Inbox.
+
+Operator backups retain their original scope. Keep the same object store when
+restoring a hosted database. Startup and the store check compare its saved
+cutover records with the database before it serves projects.
 
 From your own `foldrun login`:
 

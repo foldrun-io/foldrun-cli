@@ -102,7 +102,10 @@ current grants. Sign in again before accepting if your session is older than
 confirms a new name before you accept.
 
 Project offers expire after seven days while awaiting a decision. Acceptance
-records consent for a later cutover. See [Move a project](projects#move-a-project)
+starts execution when the operator enables it. Receiving admins get the
+setup checklist in the Inbox when the paused project arrives. The receiving
+organization's existing roles govern access. Review access there and reissue
+project credentials and grants before resuming. See [Move a project](projects#move-a-project)
 for the sender's steps and the status of an offer.
 
 ## Invites
