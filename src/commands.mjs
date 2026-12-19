@@ -1,6 +1,7 @@
 // CLI commands. Kept separate from bin/ so the environment is set before the
 // core is imported — single-workspace mode is read at module load.
 
+import { cloneOrganization, credential, initOrganizationGit, repositoryUrl } from "./organization-git.mjs";
 import { joinCmd, shareCmd, sharedCmd, followShared, sharedView, sharedNotices, stripQuotes, readJoined, rememberJoined, parseJoinCode } from "./shared-session.mjs";
 import { writeExact, writeControl, writeFrame, writeBand, writePreview, bandRows, writeTitle, restoreTitle, isLightTerminal, unguardedWhile, HUE, SWEEP_STEPS, rgbSgr, sweepShade, accentColour, allowAccent, ACCENT_NAMES } from "./terminal.mjs";
 import dns from "node:dns";
@@ -392,6 +393,7 @@ async function init(root, from, flags = {}) {
     const written = ensureAccountFiles("default", path.resolve(root, "..")).map((rel) => `../${rel}`);
     const rules = writeAgentFiles(path.resolve(root, ".."));
     if (rules.claudeMd === "created") written.push("../CLAUDE.md");
+    initOrganizationGit(path.resolve(root), files.map(f => f.path), null);
     report(root, files.map((f) => f.path), written, root, files);
     return 0;
   }
@@ -423,6 +425,7 @@ async function init(root, from, flags = {}) {
   // AGENTS.md pointing at the docs that ship with this CLI, and CLAUDE.md
   // importing it — the arrangement create-next-app makes.
   writeAgentFiles(account);
+  initOrganizationGit(account, [...accountLevel.map(f => f.path), "CLAUDE.md", ...files.map(f => `projects/${name}/${f.path}`)], chosenProfile(flags));
   report(
     account,
     [...accountLevel.map((f) => f.path), "CLAUDE.md", ...files.map((f) => `projects/${name}/${f.path}`)],
@@ -10558,6 +10561,8 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
     `    ${c.green("✓")} deployed${at?.commit ? ` ${c.dim(at.commit.slice(0, 8))}` : ""}` +
       `${plan.preserved ? c.dim(` · kept ${plan.preserved} file${plan.preserved === 1 ? "" : "s"} the agents own`) : ""}`,
   );
+  const origin = spawnSync("git", ["-C", from, "remote", "get-url", "origin"], { encoding: "utf8" });
+  if (origin.status === 0 && origin.stdout.trim() === repositoryUrl(chosenProfile(flags))) console.log("    A git push to main also deploys your changes.");
   if (plan.nextPushReplaces) console.log("    The next push to the linked branch will replace this project source.");
   if (layout) writeStamp(layout, url, workspace, files);
   // The environments the agents need are built on the platform as the deploy
@@ -41428,17 +41433,31 @@ async function teamGitCmd(positional, flags) {
  * none is given), `unlink` removes the link. Push deploys follow the linked branch.
  */
 async function workspaceRepoCmd(positional, flags, layout) {
+  if (positional[0] === "credential") {
+    if (positional[1] === "get") process.stdout.write(credential("get", fs.readFileSync(0, "utf8")));
+    return 0;
+  }
+  if (positional[0] === "clone") {
+    if (positional.length > 2) throw new Error("project repo clone takes an optional destination folder");
+    cloneOrganization(chosenProfile(flags), positional[1]);
+    return 0;
+  }
   const url = platformFor(flags, "project repo");
   const ws = platformWorkspace(flags, layout, "project repo");
   const [verb, a, b, ...more] = positional;
   const route = `/v1/projects/${enc(ws)}/repo`;
   if (!verb) {
     const { link } = await remoteCall(url, flags, route);
+    let organizationRepo = repositoryUrl(chosenProfile(flags));
+    if (!organizationRepo) {
+      try { organizationRepo = (await remoteCall(url, flags, "/v1/organization/repo")).cloneUrl; }
+      catch (err) { if (!(err instanceof HttpError) || ![403, 404].includes(err.status)) throw err; }
+    }
     if (flags.json === true) {
-      console.log(JSON.stringify({ link }, null, 2));
+      console.log(JSON.stringify({ link, organizationRepo, folder: `projects/${ws}/` }, null, 2));
       return 0;
     }
-    if (!link) console.log(`\n  ${c.dim(`no repository linked to ${ws} · foldrun project repo link <connection> <owner/name> [--branch <b>] --to ${ws}`)}\n`);
+    if (!link) console.log(`\n  ${c.dim(`${organizationRepo ?? "Organization repository"} · projects/${ws}/ · foldrun project repo link <connection> <owner/name> [--branch <b>] --to ${ws}`)}\n`);
     else console.log(`\n  ${GIT_NAME[link.provider] ?? link.provider}  ${c.bold(link.repo)}  ${c.dim("branch")} ${link.branch}  ${plainText(link.path ?? "")}  ${link.deployOnPush === false ? "push off" : "push on"}  ${c.dim(`linked by ${link.linkedBy} ${String(link.linkedAt).slice(0, 10)}`)}\n`);
     return 0;
   }
@@ -41465,7 +41484,7 @@ async function workspaceRepoCmd(positional, flags, layout) {
     if (flags.branch !== undefined && (typeof flags.branch !== "string" || !flags.branch)) throw new Error("--branch takes a branch name");
     const { link } = await remoteCall(url, flags, route, { method: "PUT", body: JSON.stringify({ connectionId: a, repo: b, ...(flags.path !== undefined && { path: flags.path }), ...(flags["no-deploy-on-push"] === true && { deployOnPush: false }), ...(typeof flags.branch === "string" ? { branch: flags.branch } : {}) }) });
     if (flags.json === true) {
-      console.log(JSON.stringify({ link }, null, 2));
+      console.log(JSON.stringify({ link, organizationRepo, folder: `projects/${ws}/` }, null, 2));
       return 0;
     }
     console.log(`\n  ${c.green("linked")} ${ws} → ${c.bold(link.repo)} ${c.dim("branch")} ${link.branch}\n`);

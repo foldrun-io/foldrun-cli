@@ -5,6 +5,8 @@ you edit, deploy, permission, budget and back up. An organization holds several 
 one per job, in practice — and they share nothing unless it is put in the
 organization's library on purpose.
 
+The Organization repository stores each Project under `projects/<name>/`, beside the shared `library/` and Organization `AGENTS.md`. Removing that folder from Git keeps the deployed Project.
+
 ## The layout
 
 ```

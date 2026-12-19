@@ -1,0 +1,77 @@
+// Git calls the helper for a URL. Match the complete URL to a stored
+// Organization profile before writing anything to Git's credential pipe.
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { listProfiles } from "./credentials.mjs";
+
+export function repositoryUrl(profile) {
+  if (!profile?.url || typeof profile.account !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(profile.account)) return null;
+  const url = new URL(profile.url);
+  if (url.username || url.password || (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) return null;
+  const branded = { "api.foldrun.io": "git.foldrun.io", "dash.foldrun.io": "git.foldrun.io", "api.foldrun.dev": "git.foldrun.dev",
+    "dash.foldrun.dev": "git.foldrun.dev", "api.cloudagent.ir": "git.cloudagent.ir", "dash.cloudagent.ir": "git.cloudagent.ir" }[url.hostname];
+  return (branded && !url.port ? "https://" + branded + "/" : url.origin + "/v1/git/") + profile.account + ".git";
+}
+
+export function credential(operation, input) {
+  if (operation !== "get") return "";
+  const fields = new Map(input.split(/\r?\n/).filter(Boolean).map(line => {
+    const i = line.indexOf("=");
+    return [line.slice(0, i), line.slice(i + 1)];
+  }));
+  const url = fields.get("protocol") + "://" + fields.get("host") + "/" + fields.get("path");
+  const profiles = listProfiles().sort((a, b) => Number(b.current) - Number(a.current));
+  const profile = profiles.find(p => repositoryUrl(p) === url);
+  if (!profile?.token || /[\r\n\0]/.test(profile.token)) return "";
+  return "username=git\npassword=" + profile.token + "\n\n";
+}
+
+const helper = (brand) => "!" + (brand === "cloudagent" ? "koder" : "foldrun") + " project repo credential";
+function git(cwd, args) {
+  return execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", timeout: 120000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
+}
+
+export function cloneOrganization(profile, dir) {
+  const url = repositoryUrl(profile);
+  if (!url) throw new Error("Sign in to the Organization before cloning its repository.");
+  git(process.cwd(), ["clone", "--config", "credential.useHttpPath=true", "--config", "credential.helper=" + helper(profile.brand), "--", url, dir ?? profile.account]);
+}
+
+function containsRepository(root) {
+  for (const e of fs.readdirSync(root, { withFileTypes: true })) {
+    if (e.name === ".git" || (e.isDirectory() && containsRepository(path.join(root, e.name)))) return true;
+  }
+  return false;
+}
+
+export function initOrganizationGit(root, written, profile) {
+  if (spawnSync("git", ["-C", root, "rev-parse", "--git-dir"], { stdio: "ignore" }).status === 0 || containsRepository(root)) return;
+  // Construct the index outside the target, then install the whole .git
+  // directory with one rename. A failed fetch leaves no unrelated root commit.
+  const temp = fs.mkdtempSync(path.join(root, ".git-init-"));
+  try {
+    const url = repositoryUrl(profile);
+    if (url) {
+      git(temp, ["clone", "--no-checkout", "--config", "credential.useHttpPath=true", "--config", "credential.helper=" + helper(profile.brand), "--", url, "."]);
+      git(temp, ["read-tree", "HEAD"]);
+      // Materialize only absent remote files. Existing local files belong
+      // to the user. A symlink in a parent is never followed.
+      const files = git(temp, ["ls-files", "-z"]).split("\0").filter(Boolean);
+      for (const rel of files) {
+        const target = path.join(root, rel);
+        for (let p = path.dirname(target); p !== root; p = path.dirname(p)) {
+          if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("Symbolic link in checkout path");
+        }
+        if (!fs.lstatSync(target, { throwIfNoEntry: false })) git(temp, ["checkout-index", "--prefix=" + root + path.sep, "--", rel]);
+      }
+    } else git(temp, ["init", "--initial-branch=main", "."]);
+    const options = ["--git-dir=" + path.join(temp, ".git"), "--work-tree=" + root];
+    git(root, [...options, "add", "--", ...written]);
+    const identity = spawnSync("git", ["var", "GIT_AUTHOR_IDENT"], { cwd: root, stdio: "ignore" }).status === 0
+      ? [] : ["-c", "user.name=Foldrun", "-c", "user.email=git@localhost"];
+    git(root, [...options, ...identity, "commit", "--allow-empty", "-m", "Initialize Organization source"]);
+    fs.renameSync(path.join(temp, ".git"), path.join(root, ".git"));
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+}
