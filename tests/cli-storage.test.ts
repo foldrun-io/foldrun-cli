@@ -228,6 +228,7 @@ test("mv selects the project, storage or shared shelf and forwards preview and r
   `);
   for (const [args, endpoint, from, to] of [
     [["storage", "mv", "a", "b"], "/v1/projects/desk/storage", "a", "b"],
+    [["source", "mv", "agents/a", "agents/b"], "/v1/projects/desk/source", "agents/a", "agents/b"],
     [["project", "files", "mv", "agents/a", "agents/b"], "/v1/projects/desk/source", "agents/a", "agents/b"],
     [["library", "mv", "skills/a", "skills/b"], "/v1/organization/skills", "a", "b"],
   ] as const) {

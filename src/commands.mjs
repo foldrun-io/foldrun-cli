@@ -10023,6 +10023,7 @@ async function sourceCmd(positional, flags, layout) {
   }
   if (verb === "mv" || verb === "move") {
     if (!a || !b) throw new Error("foldrun source mv <from> <to> --to <project>");
+    if (flags["dry-run"] || flags["no-references"] || flags.json) return renameRemote(url, flags, base, positional.slice(1));
     await remoteCall(url, flags, base, { method: "PATCH", body: JSON.stringify({ from: a, to: b }) });
     console.log(`\n  ${c.green("✓")} ${a} → ${b}\n`);
     return 0;
