@@ -46,11 +46,21 @@ function containsRepository(root) {
   return false;
 }
 
-export function initOrganizationGit(root, written, profile, { flat = false } = {}) {
+export async function initOrganizationGit(root, written, profile, { flat = false, request = fetch } = {}) {
   const url = repositoryUrl(profile);
   if (!profile?.token || !url) return;
   const existing = spawnSync("git", ["-C", root, "rev-parse", "--git-dir"], { stdio: "ignore" });
   if (existing.error || existing.status === 0 || containsRepository(root)) return;
+  const info = await request(new URL("/v1/organization/repo", profile.url), {
+    headers: { authorization: "Bearer " + profile.token }, redirect: "error", signal: AbortSignal.timeout(10000),
+  }).catch(() => null);
+  if (info?.status === 404) {
+    const body = /** @type {{error?: string | {message?: string}} | null} */ (await info.json().catch(() => null));
+    if ((typeof body?.error === "string" ? body.error : body?.error?.message) === "Built-in git is not enabled here") {
+      console.log("Built-in git is not enabled here. Skipping remote setup.");
+      return;
+    }
+  } else await info?.body?.cancel();
   // Construct the index outside the target, then install the whole .git
   // directory with one rename. A failed fetch leaves no unrelated root commit.
   const temp = fs.mkdtempSync(path.join(root, ".git-init-"));
