@@ -12,6 +12,24 @@ edited by a person.
 
 <!-- releases -->
 
+## [80.2.0] — 2026-12-19
+
+### New in the public API
+
+- `foldrun source links`
+
+### deps
+
+- @foldrun/core 86.3.0 (source links) ([987bcde](https://github.com/foldrun-io/foldrun-cli/commit/987bcde))
+
+### feat
+
+- inspect local and deployed source links ([e2fdf2d](https://github.com/foldrun-io/foldrun-cli/commit/e2fdf2d))
+
+### test
+
+- CLI surfaces snapshot for source links ([3bfa532](https://github.com/foldrun-io/foldrun-cli/commit/3bfa532))
+
 ## [80.1.0] — 2026-12-19
 
 - Skip init remote setup when built-in Git is disabled ([c6b1207](https://github.com/foldrun-io/foldrun-cli/commit/c6b1207))
