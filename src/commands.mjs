@@ -39038,7 +39038,7 @@ const LIMIT_TITLES = {
   fast_lane: "fast queue lane",
   api_rate: "API rate",
   storage_gb: "storage included",
-  fable_models: "Fable models",
+  fable_models: "Fable subscription coverage",
   end_customers: "end customers",
   history_days: "run history and backups kept",
   audit_days: "audit log kept",
@@ -39079,10 +39079,13 @@ async function accountLimitsCmd(url, rest, flags) {
     console.log(`\n  ${c.dim("this platform sells no plans, so nothing here is limited by one")}\n`);
     return 0;
   }
-  const tiers = ["wallet", "starter", "pro", "max"];
-  console.log(`\n  plan  ${r.plan ? c.bold(TIER_TITLES[r.plan] ?? r.plan) : c.dim("none")}${r.on ? "" : c.dim(r.exempt ? " · this organization is not held to plan limits" : " · plan limits are not switched on yet: nothing is limited")}`);
+  const offersPlans = !Array.isArray(r.forSale) || r.forSale.length > 0;
+  const heldPlan = r.plan && r.plan !== "wallet";
+  const showCoverage = offersPlans || heldPlan;
+  const tiers = offersPlans ? ["wallet", "starter", "pro", "max"] : heldPlan ? ["wallet", r.plan] : ["wallet"];
+  console.log(`\n  ${showCoverage ? "plan" : "account"}  ${r.plan ? c.bold(TIER_TITLES[r.plan] ?? r.plan) : c.dim("none")}${r.on ? "" : c.dim(r.exempt ? " · this organization is not held to plan limits" : " · plan limits are not switched on yet: nothing is limited")}`);
   if (r.problem) console.log(`  ${c.amber("!")} ${r.problem}`);
-  const rows = (r.limits ?? []).map((l) => {
+  const rows = (r.limits ?? []).filter((l) => showCoverage || l.name !== "fable_models").map((l) => {
     const over = (l.kind === "count" || l.kind === "amount") && typeof l.used === "number" && typeof l.allowed === "number" && l.used > l.allowed;
     return {
       name: LIMIT_TITLES[l.name] ?? l.name,
@@ -39119,7 +39122,7 @@ async function accountLimitsCmd(url, rest, flags) {
     const since = (iso) => (iso ? ` since ${String(iso).slice(0, 10)}` : "");
     console.log(`  ${c.dim(ec.phase === "enforced" ? `end customers: a new one past your plan's figure is refused${since(ec.enforcedFrom)}; one already recorded never is — foldrun customers tracked` : `end customers are recorded${since(ec.recordingFrom)}, none refused yet — register the ones you serve: foldrun customers add <id…>`)}`);
   }
-  console.log(`\n  ${c.dim("* your plan · more room: koder billing plans")}\n`);
+  console.log(`\n  ${c.dim(offersPlans ? "* your plan · more room: koder billing plans" : "* your account")}\n`);
   return 0;
 }
 
