@@ -18,8 +18,10 @@ import http from "node:http";
 import { execFile, spawnSync } from "node:child_process";
 
 const ROOT = path.join(import.meta.dirname, "..");
+const profileHome = fs.mkdtempSync(path.join(os.tmpdir(), "cli-profile-"));
+test.after(() => fs.rmSync(profileHome, { recursive: true, force: true }));
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
-const ENV = { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" };
+const ENV = { ...process.env, FOLDRUN_HOME: profileHome, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" };
 const DELAY_MS = 60;
 
 const foldrunAsync = (cwd: string, ...args: string[]) =>

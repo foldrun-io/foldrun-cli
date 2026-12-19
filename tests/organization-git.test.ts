@@ -14,15 +14,32 @@ test("init commits exactly starter files on main and respects containing reposit
   fs.writeFileSync(path.join(account, "AGENTS.md"), "Instructions\n");
   fs.writeFileSync(path.join(account, "personal.txt"), "untracked\n");
   initOrganizationGit(account, ["AGENTS.md"], null);
+  assert.equal(fs.existsSync(path.join(account, ".git")), false);
+  const profile = { account: "test", token: "fixture", url: "https://example.test" };
+  initOrganizationGit(account, ["AGENTS.md"], profile, { flat: true });
   const git = (...args: string[]) => execFileSync("git", ["-C", account, ...args], { encoding: "utf8" }).trim();
   assert.equal(git("branch", "--show-current"), "main");
   assert.equal(git("ls-tree", "-r", "--name-only", "HEAD"), "AGENTS.md");
   const nested = path.join(account, "new");
   fs.mkdirSync(nested);
-  initOrganizationGit(nested, [], null);
-  initOrganizationGit(root, [], null);
+  initOrganizationGit(nested, [], profile);
+  initOrganizationGit(root, [], profile);
   assert.equal(fs.existsSync(path.join(nested, ".git")), false);
   assert.equal(fs.existsSync(path.join(root, ".git")), false);
+});
+
+test("signed-in init skips Git when its executable is unavailable", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "init-without-git-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const previous = process.env.PATH;
+  try {
+    process.env.PATH = dir;
+    initOrganizationGit(dir, [], { account: "test", token: "fixture", url: "https://example.test" });
+    assert.deepEqual(fs.readdirSync(dir), []);
+  } finally {
+    if (previous === undefined) delete process.env.PATH;
+    else process.env.PATH = previous;
+  }
 });
 
 test("the Git helper selects the saved key for the requested Organization and brand", async t => {

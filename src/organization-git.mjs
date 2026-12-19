@@ -47,13 +47,15 @@ function containsRepository(root) {
 }
 
 export function initOrganizationGit(root, written, profile, { flat = false } = {}) {
-  if (spawnSync("git", ["-C", root, "rev-parse", "--git-dir"], { stdio: "ignore" }).status === 0 || containsRepository(root)) return;
+  const url = repositoryUrl(profile);
+  if (!profile?.token || !url) return;
+  const existing = spawnSync("git", ["-C", root, "rev-parse", "--git-dir"], { stdio: "ignore" });
+  if (existing.error || existing.status === 0 || containsRepository(root)) return;
   // Construct the index outside the target, then install the whole .git
   // directory with one rename. A failed fetch leaves no unrelated root commit.
   const temp = fs.mkdtempSync(path.join(root, ".git-init-"));
   try {
-    const url = repositoryUrl(profile);
-    if (url && !flat) {
+    if (!flat) {
       git(temp, ["clone", "--no-checkout", "--config", "credential.useHttpPath=true", "--config", "credential.helper=" + helper(profile.brand), "--", url, "."]);
       git(temp, ["read-tree", "HEAD"]);
       // Materialize only absent remote files. Existing local files belong
@@ -68,11 +70,9 @@ export function initOrganizationGit(root, written, profile, { flat = false } = {
       }
     } else {
       git(temp, ["init", "--initial-branch=main", "."]);
-      if (url) {
-        git(temp, ["remote", "add", "origin", url]);
-        git(temp, ["config", "credential.useHttpPath", "true"]);
-        git(temp, ["config", "credential.helper", helper(profile.brand)]);
-      }
+      git(temp, ["remote", "add", "origin", url]);
+      git(temp, ["config", "credential.useHttpPath", "true"]);
+      git(temp, ["config", "credential.helper", helper(profile.brand)]);
     }
     const options = ["--git-dir=" + path.join(temp, ".git"), "--work-tree=" + root];
     git(root, [...options, "add", "--", ...written]);

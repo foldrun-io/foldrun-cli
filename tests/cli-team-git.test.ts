@@ -73,6 +73,7 @@ test("workspace repo shows, links (with --branch) and unlinks a project's reposi
     const none = await at(s.url, "project", "repo", "--to", "site");
     assert.equal(none.code, 0, none.out);
     assert.match(none.out, /no repository linked to site/);
+    assert.deepEqual(s.seen.map(request => request.url), ["/v1/projects/site/repo"]);
     const made = await at(s.url, "project", "repo", "link", "rc_aaaaaaaaaaaa", "acme/site", "--branch", "release", "--to", "site");
     assert.equal(made.code, 0, made.out);
     assert.match(made.out, /linked site → acme\/site branch release/);

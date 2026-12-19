@@ -41453,16 +41453,12 @@ async function workspaceRepoCmd(positional, flags, layout) {
   const route = `/v1/projects/${enc(ws)}/repo`;
   if (!verb) {
     const { link } = await remoteCall(url, flags, route);
-    let organizationRepo = repositoryUrl(chosenProfile(flags));
-    if (!organizationRepo) {
-      try { organizationRepo = (await remoteCall(url, flags, "/v1/organization/repo")).cloneUrl; }
-      catch (err) { if (!(err instanceof HttpError) || ![403, 404].includes(err.status)) throw err; }
-    }
+    const organizationRepo = repositoryUrl(chosenProfile(flags));
     if (flags.json === true) {
       console.log(JSON.stringify({ link, organizationRepo, folder: `projects/${ws}/` }, null, 2));
       return 0;
     }
-    if (!link) console.log(`\n  ${c.dim(`${organizationRepo ?? "Organization repository"} · projects/${ws}/ · foldrun project repo link <connection> <owner/name> [--branch <b>] --to ${ws}`)}\n`);
+    if (!link) console.log(`\n  ${c.dim(`no repository linked to ${ws} · ${organizationRepo ?? "Organization repository"} · projects/${ws}/ · foldrun project repo link <connection> <owner/name> [--branch <b>] --to ${ws}`)}\n`);
     else console.log(`\n  ${GIT_NAME[link.provider] ?? link.provider}  ${c.bold(link.repo)}  ${c.dim("branch")} ${link.branch}  ${plainText(link.path ?? "")}  ${link.deployOnPush === false ? "push off" : "push on"}  ${c.dim(`linked by ${link.linkedBy} ${String(link.linkedAt).slice(0, 10)}`)}\n`);
     return 0;
   }
