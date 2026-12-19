@@ -81,6 +81,10 @@ GitHub shows a check run and GitLab shows a commit status. Versions records
 the commit, repository, branch, pusher and delivery. A provider reporting
 failure does not undo a deploy.
 
+If a platform update interrupts a push deploy, the deploy shows as failed. Check
+Versions to see whether the commit landed. To retry, choose **Deploy this commit**
+in Repository settings or run `foldrun project repo deploy <id> --to site`.
+
 ## Audit
 
 `repo.connected`, `repo.disconnected`, `repo.linked`, `repo.unlinked`,
