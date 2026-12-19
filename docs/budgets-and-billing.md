@@ -392,6 +392,14 @@ totals nothing has a reason printed on it rather than looking like a fault.
 It is for the organizations the platform runs itself, and for pilots and
 partners whose compute is absorbed by arrangement.
 
+## Organization trust limits
+
+Both brands use the same trust levels for tracked end customers and displayed retention.
+Read your figures in Billing, with `foldrun organization limits`, or from
+`GET /v1/organization/limits`. The public catalogue publishes the console figures in
+`trustLimits`. New is the default. Contact the operator to request more room.
+Retention rows describe the level in days. The installation controls pruning.
+
 ## Plan limits
 
 Every organization pays as it goes and holds the same figures: those of an organization
@@ -424,8 +432,8 @@ limited and every figure reads "not set".
 | **storage included** | the GB of stored files the plan includes (none with no plan); what is stored past it is charged by the GB-month, as [storage](#what-a-credit-buys) says, and nothing is refused |
 | **fast queue lane** | whether the organization's runs take the fast lane (`high`) when slots are short, three turns to a normal lane's two ([the queue lane](#four-caps)); nothing is refused either way |
 | **end customers** | the [end customers](runs#end-customers) the organization has named on runs and gateway calls, or an admin added, and not forgotten. Every id is recorded first; for a record-only period nothing is refused, so the customers you serve are all recorded (register ones that have not called lately with `foldrun customers add`). After it, only a **new** id past the figure is refused; one already recorded never is, whatever the count. An admin frees a place by forgetting one (`foldrun customers forget`, API keys → Customers) |
-| **run history and backups kept** | how long the plan keeps run history and backups **at least**. Shown only: nothing is deleted because of the plan, and the platform keeps them as long as its own window (90 days on foldrun's hosted platform) |
-| **audit log kept** | how long the plan keeps the audit log **at least**. Shown only, the same way (365 days on foldrun's hosted platform) |
+| **run history and backups kept** | the trust level’s run history and backup window. Shown only: nothing is deleted because of the plan, and the platform keeps them as long as its own window (90 days on foldrun's hosted platform) |
+| **audit log kept** | the trust level’s audit window. Shown only, the same way (365 days on foldrun's hosted platform) |
 | **Fable** | A key that can spend credits can use Fable. |
 
 An organization with no plan (wallet only) has the smallest figures. A plan
@@ -461,10 +469,10 @@ lasts as long as the operator set (proposed 30 days); Billing → Plan,
 /v1/organization/limits` (`phase`: `record-only` or `enforced`, `recordingFrom`,
 `enforcedFrom`) say where it stands. Past it, a run start or gateway call
 naming a new id when the organization is full is refused `402 plan_limit` with
-the plan that has room; the refusal does not say how many customers the
+the organization’s trust level and a way to request more room; the refusal does not say how many customers the
 organization has (a key held to some projects never learns it), and
 `foldrun customers tracked` (an admin's) lists them. Moving down takes no
-customer away. An `Idempotency-Key` retry after an upgrade, a forget or an
+customer away. An `Idempotency-Key` retry after a limit increase, a forget or an
 add is taken again, never answered with the old refusal.
 
 **The "at once" limits make work wait, never fail.** Past runs, cloud

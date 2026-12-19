@@ -1003,7 +1003,7 @@ What follows from it:
   that an add counts like a new customer — and forgets one it no longer
   serves (`foldrun customers forget <id…>`, `POST
   /v1/customers/tracked/forget`), which frees its place and deletes nothing
-  else. Once the plan's figure is enforced, a **new** id past it is
+  else. Once the organization’s trust limit is enforced, a **new** id past it is
   refused `402 plan_limit`; an id already recorded never is.
 
 The limits are the organization's to change, in API keys → Customers,

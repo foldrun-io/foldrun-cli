@@ -12403,52 +12403,21 @@ async function billingCmd(flags) {
   const rate = typeof body.creditsPerUsd === "number" && body.creditsPerUsd > 0 ? body.creditsPerUsd : null;
   const usd = (/** @type {unknown} */ n) => (rate ? moneyAt(Number(n ?? 0), rate) : fmtUsd(Number(n ?? 0), 2));
 
-  // The subscription the account works under (23 Nov 2026), where the
-  // platform sells one; a platform without it says nothing here.
-  /** @type {any} */
-  const sub = body.enabled ? await remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null) : null;
-  const p = sub?.plan && sub.plan.status === "active" ? sub.plan : null;
-  const credit = body.planCredit && typeof body.planCredit.usd === "number" ? body.planCredit : p && sub?.allowance?.credit && typeof sub.allowance.credit.usd === "number" ? sub.allowance.credit : null;
   const credits = typeof body.paysFrom?.creditsUsd === "number" ? body.paysFrom.creditsUsd : balance;
   console.log(`\n  ${credits > 0 ? c.green("✓") : c.red("✗")} credits ${c.bold(usd(credits))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
   for (const line of welcomeCreditLines(body.welcomeCredits, rate)) console.log(`    ${line}`);
   const claudeOnly = body.paysFrom && Array.isArray(body.paysFrom.plan);
   // `top-up` takes dollars; its least shown in both where credits are on.
   const least = claudeOnly && typeof body.paysFrom.minTopUpUsd === "number" ? ` (from ${fmtUsd(body.paysFrom.minTopUpUsd, 2)}${rate ? ` = ${moneyAt(body.paysFrom.minTopUpUsd, rate)}` : ""})` : "";
-  if (credit) {
-    console.log(`    subscription credit ${usd(credit.leftUsd)} left of ${usd(credit.usd)} ${c.dim(`· Claude messages · ${usd(credit.usedUsd)} spent · resets ${String(credit.endsAt).slice(0, 10)}`)}`);
-  }
   // The easy way to add money, always beside the wallet (owner, 10 Dec 2026:
   // "we should see the wallet and an easy way to top up").
   if (body.enabled) console.log(`    ${c.dim("top up:")} ${c.cyan("koder billing top-up <usd>")} ${c.dim(`${least ? `${least.trim()} · ` : ""}or ${String(appFor(url, flags)).replace(/\/+$/, "")}/dashboard/billing`)}`);
   if (body.enabled) {
-    const e = sub?.entitlement;
-    if (p) {
-      // Not renewed where its brand sells no plan (owner, 15 Dec 2026), whatever the row still says.
-      console.log(`  ${c.green("●")} foldrun ${planTitle(p.plan)}  ${c.dim(`${p.renew && sub?.plansSold !== false ? "renews" : "ends"} ${String(p.periodEnd).slice(0, 10)}`)}`);
-      for (const w of (credit ? [] : sub.allowance?.windows ?? []).filter((/** @type {any} */ w) => w.usedPct != null)) {
-        console.log(`    ${w.name === "month" ? "this month" : "this week"} ${w.usedPct}% of the allowance used ${c.dim(`· resets ${String(w.resetsAt).slice(0, 10)}`)}`);
-      }
-      // With a plan credit, the plan's caps below it (FOL-776 slice 2): a line each.
-      for (const w of (credit ? sub.allowance?.windows ?? [] : []).filter((/** @type {any} */ w) => w.capped && w.usedPct != null)) {
-        console.log(`    ${w.name === "month" ? "monthly" : "weekly"} cap ${w.usedPct}% used ${c.dim(`· resets ${String(w.resetsAt).slice(0, 10)}`)}`);
-      }
-      // The storage the plan includes (27 Nov 2026); an older platform does not say.
-      if (typeof sub.allowance?.storageGb === "number") console.log(`    storage ${sub.allowance.storageGb} GB included ${c.dim("· beyond it, by the GB-month")}`);
-      const x = sub.extraUsage;
-      const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent` : "";
-      console.log(`    wallet ${x?.capUsd != null ? `cap ${usd(x.capUsd)} a period` : "no cap beyond the balance"}${spent}`);
-    } else if (e?.kind === "active" && e.source === "wallet") {
-      // No plan, a wallet it paid into (FOL-385): pay as you go for everything.
-      const x = sub.extraUsage;
-      const spent = x && typeof x.spentUsd === "number" ? ` · ${usd(x.spentUsd)} spent this month` : "";
-      console.log(`  ${c.green("●")} pay as you go ${c.dim("— no plan, your wallet pays for models, compute and tools")}`);
-      console.log(`    wallet ${x?.capUsd != null ? `cap ${usd(x.capUsd)} a month` : "no cap beyond the balance"}${spent}`);
-    } else if (e?.kind === "none" && (e.plansSold === false || sub?.plansSold === false)) {
-      // A brand that sells no plan (owner, 15 Dec 2026): a top-up starts it.
-      console.log(`  ${c.amber("!")} no top-up paid into the wallet yet ${c.dim("— new work is refused until you top up: foldrun billing top-up <usd>")}`);
-    } else if (e?.kind === "none") {
-      console.log(`  ${c.amber("!")} no active subscription ${c.dim("— new work is refused until one starts: koder billing plan pro")}`);
+    const account = await remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null);
+    const spending = account?.extraUsage;
+    if (spending && typeof spending.capUsd === "number") {
+      const spent = typeof spending.spentUsd === "number" ? ` · ${usd(spending.spentUsd)} spent` : "";
+      console.log(`    wallet cap ${usd(spending.capUsd)} a month${spent}`);
     }
   }
   // What the account should be told — an empty wallet, an overdraft, a
@@ -26689,7 +26658,7 @@ function walletOfPlanRead(/** @type {any} */ got) {
   const w = got?.wallet;
   // An account billing does not charge (exempt) has no credits to count (Codex).
   if (got?.entitlement?.kind === "exempt") return null;
-  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, creditsPerUsd: w.creditsPerUsd } : null;
+  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, lowCredits: w.lowCredits === true, creditsPerUsd: w.creditsPerUsd } : null;
 }
 
 async function codingPlanRead(/** @type {any} */ s, fresh = false) {
@@ -38350,10 +38319,8 @@ async function billingVerbCmd(positional, flags) {
     if (!sub) {
       const w = await remoteCall(url, flags, "/v1/billing/wallet");
       const s = w.summary ?? {};
-      const pc = s.planCredit && typeof s.planCredit.leftUsd === "number" ? s.planCredit : null;
       console.log(`\n  ${c.bold("credits")}  ${usd(s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
       for (const line of welcomeCreditLines(s.welcomeCredits, w.creditsPerUsd)) console.log(`  ${line}`);
-      if (pc) console.log(`  subscription credit  ${usd(pc.leftUsd)} left${pc.usd ? ` of ${usd(pc.usd)} · ${usd(pc.usedUsd)} spent` : ""} ${c.dim(`· Claude messages · ends ${String(pc.endsAt).slice(0, 10)}`)}`);
       console.log(`  ${c.dim(`burn ${usd(s.burnPerDayUsd)}/day · 7d ${usd(s.spend7dUsd)} · 30d ${usd(s.spend30dUsd)} · month to date ${usd(s.monthToDateUsd)}`)}`);
       if (s.daysLeft != null) console.log(`  ${s.daysLeft < 7 ? c.amber("!") : c.dim("·")} ${c.dim(`about ${Math.round(s.daysLeft)} days left at this burn${s.emptyOn ? ` — empty on ${s.emptyOn.slice(0, 10)}` : ""}${s.suggestedTopUpUsd && s.burnPerDayUsd > 0 ? `; ${usd(s.suggestedTopUpUsd)} covers about ${Math.floor(s.suggestedTopUpUsd / s.burnPerDayUsd)} days` : ""}`)}`);
       const a = w.autoTopUp;
@@ -39111,19 +39078,18 @@ async function accountLimitsCmd(url, rest, flags) {
     return 0;
   }
   const offersPlans = !Array.isArray(r.forSale) || r.forSale.length > 0;
-  const heldPlan = r.plan && r.plan !== "wallet";
-  const showCoverage = offersPlans || heldPlan;
-  const tiers = offersPlans ? ["wallet", "starter", "pro", "max"] : heldPlan ? ["wallet", r.plan] : ["wallet"];
-  console.log(`\n  ${showCoverage ? "plan" : "account"}  ${r.plan ? c.bold(TIER_TITLES[r.plan] ?? r.plan) : c.dim("none")}${r.on ? "" : c.dim(r.exempt ? " · this organization is not held to plan limits" : " · plan limits are not switched on yet: nothing is limited")}`);
+  const showCoverage = offersPlans;
+  const tiers = offersPlans ? ["wallet", "starter", "pro", "max"] : [];
+  console.log(`\n  ${showCoverage ? "plan" : "account"}  ${showCoverage && r.plan ? c.bold(TIER_TITLES[r.plan] ?? r.plan) : ""}${r.on ? "" : c.dim(r.exempt ? " · this organization is not held to plan limits" : " · plan limits are not switched on yet")}`);
   if (r.problem) console.log(`  ${c.amber("!")} ${r.problem}`);
   const rows = (r.limits ?? []).filter((l) => showCoverage || l.name !== "fable_models").map((l) => {
     const over = (l.kind === "count" || l.kind === "amount") && typeof l.used === "number" && typeof l.allowed === "number" && l.used > l.allowed;
     return {
       name: LIMIT_TITLES[l.name] ?? l.name,
       used: l.used === null || l.used === undefined ? "—" : l.kind === "amount" ? limitFigure(l.kind, l.usedAmount ?? l.used, l.unit) : String(l.used),
-      yours: limitFigure(l.kind, l.allowed, l.unit),
+      yours: limitFigure(l.kind, l.allowed, l.unit) + (l.trustLevel ? ` (${l.trustLevel} trust)` : ""),
       over,
-      cells: tiers.map((t) => limitFigure(l.kind, r.plans?.[t]?.[l.name], l.unit)),
+      cells: tiers.map((t) => l.trustLevel ? "—" : limitFigure(l.kind, r.plans?.[t]?.[l.name], l.unit)),
     };
   });
   const w = Math.max(5, ...rows.map((x) => x.name.length));
@@ -39136,7 +39102,7 @@ async function accountLimitsCmd(url, rest, flags) {
     console.log(`  ${pad(x.name, w)}  ${x.over ? c.amber(pad(x.used, 6)) : pad(x.used, 6)}  ${c.bold(pad(x.yours, yw))}  ${x.cells.map((v, i) => pad(v, cw[i])).join("  ")}`);
   }
   const over = rows.filter((x) => x.over).map((x) => x.name);
-  if (over.length) console.log(`\n  ${c.amber("!")} over the plan in ${over.join(", ")}: everything keeps working, nothing new is made there until it is under`);
+  if (over.length) console.log(`\n  ${c.amber("!")} over ${(r.limits ?? []).some((l) => l.trustLevel && over.includes(LIMIT_TITLES[l.name] ?? l.name)) ? "the account limit" : "the plan"} in ${over.join(", ")}: everything keeps working, nothing new is made there until it is under`);
   if ((r.limits ?? []).some((l) => l.waits === true)) console.log(`\n  ${c.dim("past an “at once” limit new work waits for one of yours to finish; it never fails")}`);
   // Compute at once is a ceiling on shared machines, never machines set aside (owner, 9 Dec 2026, after the burst
   // test). Called a ceiling only for a figure that holds: limits on and a number allowed (Codex r1, r2).
@@ -39148,12 +39114,13 @@ async function accountLimitsCmd(url, rest, flags) {
   if ((r.limits ?? []).some((l) => l.name === "run_minutes")) console.log(`  ${c.dim("a run past its active time is stopped; time it is parked (an approval, a wait:, room to start) is not counted")}`);
   if ((r.limits ?? []).some((l) => l.display === true)) console.log(`  ${c.dim("history, backups and the audit log are kept at least this long; nothing is deleted because of the plan")}`);
   // End customers (slice 1b): recorded only, or a new one past the figure refused.
-  const ec = r.on ? (r.limits ?? []).find((l) => l.name === "end_customers") : null;
+  const ec = (r.limits ?? []).find((l) => l.name === "end_customers" && (r.on || l.trustLevel));
+  if ((r.limits ?? []).some((l) => l.trustLevel)) console.log("  Contact the operator for a higher trust limit.");
   if (ec) {
     const since = (iso) => (iso ? ` since ${String(iso).slice(0, 10)}` : "");
-    console.log(`  ${c.dim(ec.phase === "enforced" ? `end customers: a new one past your plan's figure is refused${since(ec.enforcedFrom)}; one already recorded never is — foldrun customers tracked` : `end customers are recorded${since(ec.recordingFrom)}, none refused yet — register the ones you serve: foldrun customers add <id…>`)}`);
+    console.log(`  ${c.dim(ec.phase === "enforced" ? `end customers: a new one past your organization's limit is refused${since(ec.enforcedFrom)}; one already recorded never is — foldrun customers tracked` : `end customers are recorded${since(ec.recordingFrom)}, none refused yet — register the ones you serve: foldrun customers add <id…>`)}`);
   }
-  console.log(`\n  ${c.dim(offersPlans ? "* your plan · more room: koder billing plans" : "* your account")}\n`);
+  console.log(`\n  ${c.dim(offersPlans ? "* your plan · koder billing plans" : "* your account")}\n`);
   return 0;
 }
 
@@ -40788,12 +40755,12 @@ async function billingPlansCmd(verb, arg, flags) {
   // No subscription for this team (owner, 15 Dec 2026): what it pays as it goes, and how to add money.
   const NOT_SOLD = "subscriptions are not sold for this organization — it pays as it goes from its wallet: `foldrun billing top-up <usd>` adds money";
   const paygOnly = (/** @type {any} */ sub) => {
-    const total = typeof sub.wallet?.totalUsd === "number" ? sub.wallet.totalUsd : sub.balanceUsd;
+    const total = sub.balanceUsd ?? sub.wallet?.totalUsd;
     const e = sub.entitlement;
     // An exempt account is not charged: it is not told the wallet pays (Codex).
-    console.log(`\n  ${c.bold("pay as you go")}  ${c.dim(e?.kind === "exempt" ? `no subscription · wallet ${usd(total)}` : `no subscription · every model, tool and run is paid from your wallet (${usd(total)})`)}`);
+    console.log(`\n  ${c.bold("pay as you go")}  ${c.dim(e?.kind === "exempt" ? `credits ${usd(total)}` : `every model, tool and run is paid from credits (${usd(total)})`)}`);
     const x = sub.extraUsage;
-    if (e?.kind === "active" && e.source === "wallet") {
+    if (e?.kind === "active") {
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held this month`)}` : "";
       const limit = x?.capUsd != null ? ` · up to ${usd(x.capUsd)} a month` : " · no limit beyond the balance";
       console.log(`  ${pad("wallet", 14)}${limit}${sums}`);
@@ -40815,23 +40782,18 @@ async function billingPlansCmd(verb, arg, flags) {
     // wallet and pay as you go only, and a plan bought before runs to its end.
     // A plan bought before keeps its lines below (its credit, its use), with no size to buy and no renewal.
     const sold = sub.plansSold !== false;
-    if (!sold && !mine) return paygOnly(sub);
-    if (sold) console.log(`\n  ${c.bold("foldrun subscription")}  ${c.dim(`subscription credit for Claude on /v1/messages · paid from your balance (${usd(sub.balanceUsd)})`)}`);
-    else {
-      // The wallet as `billing` counts it: the balance and the plan credit left (Codex).
-      const left = sub.allowance?.credit && typeof sub.allowance.credit.leftUsd === "number" ? sub.allowance.credit.leftUsd : 0;
-      const total = typeof sub.wallet?.totalUsd === "number" ? sub.wallet.totalUsd : sub.balanceUsd + left;
-      console.log(`\n  ${c.bold(`your ${name(mine.plan)} plan`)}  ${c.dim(`subscriptions are no longer sold for this organization: it runs to its end, then the wallet pays as it goes · wallet ${usd(total)}`)}`);
-    }
-    for (const id of sold ? SIZES : []) {
+    if (!sold) return paygOnly(sub);
+    console.log(`\n  ${c.bold("subscription")}  ${c.dim(`subscription credit for Claude on /v1/messages · credits ${usd(sub.balanceUsd)}`)}`);
+    for (const id of SIZES) {
       // A platform from before Starter reports no price for it: not listed.
       if (!(id in (sub.prices ?? {}))) continue;
       const price = sub.prices?.[id];
       const mark = mine?.plan === id ? c.green("●") : c.dim("○");
       // The credit it puts in the wallet a period (FOL-585), where the platform says.
       const credit = sub.credits?.[id];
-      const note = price == null ? c.dim("not for sale here") : c.dim(typeof credit === "number" ? `${usd(credit).replace(/\.00$/, "")} of credit in your wallet each period` : id === "max" ? "five times Pro's allowance" : id === "starter" ? "0.4 of Pro's allowance" : "the allowance for one person");
-      console.log(`  ${mark} ${c.bold(pad(name(id), 8))} ${pad(price == null ? "—" : `${usd(price).replace(/\.00$/, "")}/30 days`, 15)} ${note}`);
+      const note = price == null ? c.dim("not for sale here") : c.dim(typeof credit === "number" ? `${usd(credit).replace(/\.00$/, "")} of subscription credit each period` : "subscription credit not configured");
+      const included = price != null && sub.includedCredits?.[id] > 0 ? ` · ${sub.includedCredits[id]} credits each period` : "";
+      console.log(`  ${mark} ${c.bold(pad(name(id), 8))} ${pad(price == null ? "—" : `${usd(price).replace(/\.00$/, "")}/30 days`, 15)} ${note}${included}`);
     }
     if (mine) {
       const next = mine.nextPlan && mine.nextPlan !== mine.plan ? `, then ${name(mine.nextPlan)}` : "";
@@ -40843,7 +40805,7 @@ async function billingPlansCmd(verb, arg, flags) {
         console.log(`  ${pad("renewal", 14)} ${r.walletCovers ? `${usd(r.priceUsd)} from your wallet` : r.cardBackup ? `${usd(r.priceUsd)}: your wallet holds ${usd(sub.balanceUsd)}, your saved card pays the rest` : c.amber(`${usd(r.priceUsd)}, but your wallet holds ${usd(sub.balanceUsd)} and no card pays the rest — \`koder billing top-up <usd>\` before then`)}`);
       }
       const pc = sub.allowance?.credit;
-      if (pc && typeof pc.usd === "number") console.log(`  ${pad("plan credit", 14)} ${usd(pc.leftUsd)} left of ${usd(pc.usd)} ${c.dim(`· ${usd(pc.usedUsd)} spent · unused credit ends ${String(pc.endsAt).slice(0, 10)}`)}`);
+      if (pc && typeof pc.usd === "number") console.log(`  ${pad("subscription credit", 14)} ${usd(pc.leftUsd)} left of ${usd(pc.usd)} ${c.dim(`· ${usd(pc.usedUsd)} spent · unused credit ends ${String(pc.endsAt).slice(0, 10)}`)}`);
       for (const w of pc && typeof pc.usd === "number" ? [] : sub.allowance?.windows ?? []) {
         console.log(`  ${pad(w.name === "month" ? "this month" : "this week", 14)} ${w.usedPct == null ? c.dim("counted, no limit") : `${w.usedPct}% used`} ${c.dim(`· resets ${String(w.resetsAt).slice(0, 16).replace("T", " ")} UTC`)}`);
       }
@@ -41143,7 +41105,7 @@ async function customersCmd(positional, flags) {
     const ids = positional.slice(1).flatMap((x) => String(x).split(",")).map((x) => x.trim()).filter(Boolean);
     if (!ids.length) throw new Error(`\`foldrun customers ${verb} <customer-id…>\` — the ids you put on runs and gateway calls (up to 1000)`);
     if (ids.length > 1000) throw new Error(`up to 1000 ids at a time — this was ${ids.length}`);
-    if (verb === "forget" && !(await sureToDelete(flags, "customers forget", ids.length === 1 ? `${ids[0]} from the end customers your plan counts` : `${ids.length} end customers from the ones your plan counts`))) return 1;
+    if (verb === "forget" && !(await sureToDelete(flags, "customers forget", ids.length === 1 ? `${ids[0]} from the tracked end customers` : `${ids.length} tracked end customers`))) return 1;
     const init = { method: "POST", body: JSON.stringify({ customers: ids }) };
     // An add refused for every id answers 402 with each id's result: read it, not only the error.
     /** @type {{ ok: boolean, status: number, body: any }} */
@@ -41215,7 +41177,7 @@ async function customersTracked(url, rest, flags) {
     return 0;
   }
   const figure = r.allowed === null || r.allowed === undefined || typeof r.allowed === "boolean" ? "not set" : String(r.allowed);
-  console.log(`\n  ${c.bold(`${r.count} end customer${r.count === 1 ? "" : "s"}`)} ${c.dim(`· your plan includes ${figure} · ${r.phase === "enforced" ? "a new one past it is refused" : "only recorded for now: none is refused"}`)}`);
+  console.log(`\n  ${c.bold(`${r.count} end customer${r.count === 1 ? "" : "s"}`)} ${c.dim(`· organization limit ${figure} · ${r.phase === "enforced" ? "a new one past it is refused" : "only recorded for now: none is refused"}`)}`);
   if (!all.length) console.log(`\n  ${c.dim("no end customer has been named yet")}`);
   else {
     console.log("");

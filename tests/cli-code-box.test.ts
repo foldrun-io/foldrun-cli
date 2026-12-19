@@ -65,6 +65,7 @@ test("planField: the name and the window nearest its limit; null when the platfo
   assert.equal(planField({ credits: { plan: { name: "Pro\x1b[2J" }, allowance: null } }), "plan Pro[2J");
   assert.equal(planField({}), null);
   assert.equal(planField(null), null);
+  assert.equal(planField({}, { totalUsd: 1, creditsPerUsd: 100, lowCredits: true }), "low credits · 100 credits left");
 });
 
 // ------------------------------------------------------------------ on a terminal

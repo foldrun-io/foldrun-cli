@@ -154,7 +154,7 @@ export function boxLayout(o) {
  * "1,240 credits left". Without the wallet (a project-scoped member is not shown it, an older platform): "plan Pro · credit
  * 7% used", else "plan Pro · month 42% used", the window nearest its limit. Null when the platform said nothing.
  * @param {any} u
- * @param {{ totalUsd?: unknown, creditsPerUsd?: unknown, payg?: unknown, walletOnly?: unknown } | null} [wallet]
+ * @param {{ totalUsd?: unknown, creditsPerUsd?: unknown, payg?: unknown, lowCredits?: boolean, walletOnly?: unknown } | null} [wallet]
  */
 export function planField(u, wallet = null) {
   const cr = u?.credits && typeof u.credits === "object" ? u.credits : null;
@@ -175,7 +175,7 @@ export function planField(u, wallet = null) {
   if (total !== null) {
     // Rounded down: never more than there is.
     const left = rate ? `${Math.floor(total * rate + 1e-9).toLocaleString("en-US")} credits left` : `$${total.toFixed(2)} left`;
-    return [name, noRoom, left, ...caps, top ? `${top.name} ${pct(top.usedPct)}%` : ""].filter(Boolean).join(" · ");
+    return [wallet?.lowCredits ? "low credits" : "", name, noRoom, left, ...caps, top ? `${top.name} ${pct(top.usedPct)}%` : ""].filter(Boolean).join(" · ");
   }
   if (!name && !top && creditPct === null) return null;
   const used = creditPct !== null ? `credit ${pct(creditPct)}% used` : top ? `${top.name} ${pct(top.usedPct)}% used` : "";

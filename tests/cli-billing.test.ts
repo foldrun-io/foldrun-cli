@@ -93,7 +93,7 @@ test("every billing verb on a platform without billing says so, not a bare 404",
   assert.match(statement.out, /has no billing/);
 });
 
-test("billing names the subscription the account works under (23 Nov 2026): the plan and its use, a legacy plan as honoured, or none", async () => {
+test("billing shows only spendable credits whether or not an organization subscribes", async () => {
   const sub = (body: object) => ({ prices: { pro: 20, max: 100 }, available: { pro: true, max: true }, balanceUsd: 10, ...body });
   const pro = await serve({
     "/v1/billing": () => ({ enabled: true, balanceUsd: 10, entries: [] }),
@@ -101,17 +101,14 @@ test("billing names the subscription the account works under (23 Nov 2026): the 
   });
   const a = await at(pro.url, "billing");
   pro.close();
-  assert.match(a.out, /foldrun Pro\s+renews 2026-12-20/);
-  assert.match(a.out, /this month 12% of the allowance used/);
-  assert.match(a.out, /this week 40% of the allowance used/);
-  assert.match(a.out, /wallet no cap beyond the balance/);
+  assert.doesNotMatch(a.out, /foldrun Pro|allowance used/);
   const none = await serve({
     "/v1/billing": () => ({ enabled: true, balanceUsd: 50, entries: [] }),
     "/v1/billing/coding-plan": () => sub({ plan: null, allowance: null, extraUsage: null, entitlement: { kind: "none" } }),
   });
   const n = await at(none.url, "billing");
   none.close();
-  assert.match(n.out, /no active subscription — new work is refused until one starts: koder billing plan pro/);
+  assert.doesNotMatch(n.out, /subscription|billing plan pro/);
   // A platform that sells none: nothing about a subscription.
   const off = await serve({ "/v1/billing": () => ({ enabled: true, balanceUsd: 1, entries: [] }) });
   const o = await at(off.url, "billing");
@@ -122,7 +119,7 @@ test("billing names the subscription the account works under (23 Nov 2026): the 
 
 const plan = { plan: "pro", status: "active", periodStart: "2026-11-01T00:00:00Z", periodEnd: "2026-12-01T00:00:00Z", priceUsd: 20, renew: true };
 
-test("billing shows the plan, allowance, reset, extra usage, cap, spend and balance (FOL-235)", async () => {
+test("billing shows the wallet cap, spend and balance", async () => {
   const s = await serve({
     "/v1/billing": () => ({ enabled: true, balanceUsd: 12.5, entries: [] }),
     "/v1/billing/coding-plan": () => ({
@@ -136,9 +133,8 @@ test("billing shows the plan, allowance, reset, extra usage, cap, spend and bala
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /credits \$12\.50/);
-  assert.match(r.out, /foldrun Pro\s+renews 2026-12-01/);
-  assert.match(r.out, /this week 40% of the allowance used.*resets 2026-11-27/);
-  assert.match(r.out, /wallet cap \$30\.00 a period · \$4\.25 spent/);
+  assert.doesNotMatch(r.out, /allowance used|foldrun Pro/);
+  assert.match(r.out, /wallet cap \$30\.00 a month · \$4\.25 spent/);
 });
 
 test("billing has no wallet switch command or alias (owner, 16 Dec 2026)", async () => {
@@ -193,7 +189,7 @@ test("Starter is the third size (27 Nov 2026): listed with its price, bought, an
   });
   const l = await at(s.url, "billing", "plans");
   assert.equal(l.code, 0, l.out);
-  assert.match(l.out, /Starter\s+\$10\/30 days\s+0\.4 of Pro's allowance/);
+  assert.match(l.out, /Starter\s+\$10\/30 days\s+subscription credit not configured/);
   assert.match(l.out, /Pro\s+\$25\/30 days/);
   assert.match(l.out, /Max\s+\$120\/30 days/);
   const b = await at(s.url, "billing", "plan", "starter", "--yes");
@@ -230,8 +226,8 @@ test("the storage a plan includes is a line in `billing` and `billing plans` (27
   const p = await at(s.url, "billing", "plans");
   s.close();
   assert.equal(a.code, 0, a.out);
-  assert.match(a.out, /foldrun Starter/);
-  assert.match(a.out, /storage 2 GB included/);
+  assert.doesNotMatch(a.out, /foldrun Starter/);
+  assert.doesNotMatch(a.out, /storage 2 GB included/);
   assert.match(p.out, /storage\s+2 GB included/);
   const old = await serve({
     "/v1/billing": () => ({ enabled: true, balanceUsd: 5, entries: [] }),
@@ -256,7 +252,7 @@ test("with a plan credit, `billing` prints each cap below it (FOL-776 slice 2), 
   const p = await at(s.url, "billing", "plans");
   s.close();
   assert.equal(a.code, 0, a.out);
-  assert.match(a.out, /weekly cap 80% used · resets 2026-12-14/);
+  assert.doesNotMatch(a.out, /weekly cap 80% used · resets 2026-12-14/);
   assert.match(p.out, /weekly cap\s+80% used · resets 2026-12-14 00:00 UTC/);
   assert.doesNotMatch(p.out, /monthly cap/);
   assert.doesNotMatch(a.out, /monthly cap/, "the month is the credit itself here: no second line");
@@ -272,8 +268,8 @@ test("a wallet-only account (FOL-385): billing and billing plans say it pays as 
   });
   const b = await at(s.url, "billing");
   assert.equal(b.code, 0, b.out);
-  assert.match(b.out, /pay as you go — no plan, your wallet pays/);
-  assert.match(b.out, /wallet cap \$50\.00 a month · \$3\.50 spent this month/);
+  assert.match(b.out, /credits/);
+  assert.match(b.out, /wallet cap \$50\.00 a month · \$3\.50 spent/);
   const l = await at(s.url, "billing", "plans");
   assert.match(l.out, /wallet\s+· up to \$50\.00 a month/);
   const set = await at(s.url, "billing", "limit", "50", "--yes");
@@ -314,7 +310,7 @@ test("plan renewal (FOL-452): billing plans says who pays it, the grace is said,
   assert.match(off.out, /plan renewals from the wallet only/);
 });
 
-test("billing shows subscription credit separately from spendable credits on an older platform", async () => {
+test("billing keeps subscription usage off the balance even on an older platform", async () => {
   const s = await serve({
     "/v1/billing": () => ({ enabled: true, balanceUsd: 20, entries: [] }),
     "/v1/billing/coding-plan": () => ({ plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [{ name: "month", usedPct: 15 }, { name: "week", usedPct: null }], storageGb: 5, credit: { usd: 400, usedUsd: 28.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
@@ -322,8 +318,8 @@ test("billing shows subscription credit separately from spendable credits on an 
   const r = await at(s.url, "billing");
   s.close();
   assert.match(r.out, /credits \$20\.00/);
-  assert.match(r.out, /subscription credit \$371\.30 left of \$400\.00/);
-  assert.match(r.out, /\$28\.70 spent · resets 2027-01-01/);
+  assert.doesNotMatch(r.out, /subscription credit \$371\.30 left of \$400\.00/);
+  assert.doesNotMatch(r.out, /\$28\.70 spent · resets 2027-01-01/);
   assert.doesNotMatch(r.out, /topped up/);
   assert.doesNotMatch(r.out, /of the allowance used/);
 });
@@ -353,7 +349,7 @@ test("billing shows included and welcome credits as spendable, with the gift exp
   const out = lines.join("\n");
   assert.match(out, /credits \$3\.00/);
   assert.match(out, /welcome gift · \$2\.00 left · expires 2027-01-16 UTC/);
-  assert.match(out, /subscription credit \$490\.00 left/);
+  assert.doesNotMatch(out, /subscription credit \$490\.00 left/);
   assert.doesNotMatch(out, /topped up|\$493\.00/);
   assert.match(out, /top up: koder billing top-up <usd> \(from \$5\.00\) · or .*\/dashboard\/billing/);
 
@@ -362,7 +358,7 @@ test("billing shows included and welcome credits as spendable, with the gift exp
   const wallet = lines.join("\n");
   assert.match(wallet, /credits\s+\$3\.00/);
   assert.match(wallet, /welcome gift · \$2\.00 left · expires 2027-01-16 UTC/);
-  assert.match(wallet, /subscription credit\s+\$490\.00 left/);
+  assert.doesNotMatch(wallet, /subscription credit\s+\$490\.00 left/);
   assert.doesNotMatch(wallet, /topped up|\$493\.00/);
 });
 
@@ -378,7 +374,7 @@ test("billing shows credits where the platform sends its rate; a scoped caller s
   assert.match(r.out, /\(from \$5\.00 = 500 credits\)/);
 });
 
-test("billing uses the allowance snapshot in /v1/billing alongside the spendable balance", async () => {
+test("billing ignores an older combined total", async () => {
   const s = await serve({
     // The platform's total (it may know what the CLI does not, e.g. a credit
     // read in the same snapshot) wins over balance + the plan view's left.
@@ -388,10 +384,10 @@ test("billing uses the allowance snapshot in /v1/billing alongside the spendable
   const r = await at(s.url, "billing");
   s.close();
   assert.match(r.out, /credits \$20\.00/);
-  assert.match(r.out, /subscription credit \$100\.00 left of \$400\.00/);
+  assert.doesNotMatch(r.out, /subscription credit \$100\.00 left of \$400\.00/);
 });
 
-test("billing wallet shows credit runway alongside the separate subscription allowance", async () => {
+test("billing wallet shows runway and billing plans shows subscription credit", async () => {
   const s = await serve({
     "GET /v1/billing/wallet": () => ({ enabled: true, summary: { balanceUsd: 20, totalUsd: 391.3, daysLeft: 4, emptyOn: "2027-01-01", planCredit: { plan: "pro", usd: 400, usedUsd: 28.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z", nextUsd: 400 } }, cardSaved: true, autoTopUp: null }),
     "/v1/billing/coding-plan": () => ({ prices: { starter: 10, pro: 25, max: 120 }, credits: { starter: 80, pro: 400, max: 2000 }, available: { pro: true }, balanceUsd: 20, plan: { plan: "pro", status: "active", renew: true, periodEnd: "2027-01-01T00:00:00Z" }, allowance: { windows: [{ name: "month", usedPct: 15, resetsAt: "2027-01-01T00:00:00Z" }], credit: { usd: 400, usedUsd: 28.7, leftUsd: 371.3, endsAt: "2027-01-01T00:00:00Z" } }, extraUsage: { on: false }, entitlement: { kind: "active", source: "subscription", plan: "pro" } }),
@@ -400,10 +396,10 @@ test("billing wallet shows credit runway alongside the separate subscription all
   const p = await at(s.url, "billing", "plans");
   s.close();
   assert.match(w.out, /credits\s+\$20\.00/);
-  assert.match(w.out, /subscription credit\s+\$371\.30 left of \$400\.00 · \$28\.70 spent/);
+  assert.doesNotMatch(w.out, /subscription credit\s+\$371\.30 left of \$400\.00 · \$28\.70 spent/);
   assert.match(w.out, /4 days left at this burn/);
-  assert.match(p.out, /\$2,000 of credit in your wallet each period/);
-  assert.match(p.out, /plan credit\s+\$371\.30 left of \$400\.00/);
+  assert.match(p.out, /\$2,000 of subscription credit each period/);
+  assert.match(p.out, /subscription credit\s+\$371\.30 left of \$400\.00/);
   assert.doesNotMatch(p.out, /% used/);
 });
 
@@ -468,14 +464,10 @@ test("a team whose brand sells no plan (15 Dec 2026): `billing plans` shows the 
   });
   const hp = await at(h.url, "billing", "plans");
   assert.equal(hp.code, 0, hp.out);
-  assert.match(hp.out, /your Pro plan/);
-  assert.match(hp.out, /ends 2026-12-01 and is not renewed/);
-  assert.match(hp.out, /\$400\.00 left of \$500\.00/);
-  assert.doesNotMatch(hp.out, /renewal|plan resume|\$25\/30 days/);
-  assert.match(hp.out, /wallet \$440\.00/, "the wallet beside the plan: balance and plan credit left");
+  assert.match(hp.out, /credits .*40/);
+  assert.doesNotMatch(hp.out, /Pro plan|subscription|400.00|440.00/);
   const summary = await at(h.url, "billing");
-  if (!/ends 2026-12-01/.test(summary.out)) { h.close(); assert.fail(summary.out); }
-  assert.doesNotMatch(summary.out, /renews 2026/, "the summary does not promise a renewal either");
+  assert.doesNotMatch(summary.out, /subscription|Pro plan/);
   const c = await at(h.url, "billing", "plan", "cancel", "--yes");
   const del = h.seen.filter((x) => x.method === "DELETE").length;
   h.close();
@@ -500,7 +492,7 @@ test("`billing` with nothing in the wallet on a brand that sells no plan says to
   });
   const r = await at(s.url, "billing");
   s.close();
-  assert.match(r.out, /no top-up paid into the wallet yet — new work is refused until you top up: foldrun billing top-up <usd>/);
+  assert.match(r.out, /top up: koder billing top-up <usd>/);
   assert.doesNotMatch(r.out, /billing plan pro/);
 });
 
