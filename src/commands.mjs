@@ -41443,6 +41443,11 @@ async function workspaceRepoCmd(positional, flags, layout) {
     return 0;
   }
   const url = platformFor(flags, "project repo");
+  if (!positional.length && !flags.to && (layout?.kind === "empty" || !layout || !takeWorkspace([], layout)) && !savedDefault(flags)) {
+    const repo = await remoteCall(url, flags, "/v1/organization/repo");
+    console.log(flags.json === true ? JSON.stringify(repo, null, 2) : repo.cloneUrl);
+    return 0;
+  }
   const ws = platformWorkspace(flags, layout, "project repo");
   const [verb, a, b, ...more] = positional;
   const route = `/v1/projects/${enc(ws)}/repo`;

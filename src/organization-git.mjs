@@ -30,7 +30,7 @@ export function credential(operation, input) {
 const helper = (brand) => "!" + (brand === "cloudagent" ? "koder" : "foldrun") + " project repo credential";
 function git(cwd, args) {
   return execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", timeout: 120000,
-    env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))), GIT_TERMINAL_PROMPT: "0" } }).trim();
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))), GIT_TERMINAL_PROMPT: "0" } });
 }
 
 export function cloneOrganization(profile, dir) {
