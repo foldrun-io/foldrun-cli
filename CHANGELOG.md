@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [76.3.1] — 2026-12-19
+
+### test
+
+- npm test exits once every test has finished (--test-force-exit) (#866) ([6cd565a](https://github.com/foldrun-io/foldrun-cli/commit/6cd565a))
+
 ## [76.3.0] — 2026-12-19
 
 ### deps
