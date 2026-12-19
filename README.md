@@ -148,14 +148,14 @@ declared the same way.
 | `foldrun storage share <path>` | a public link to one produced file (`--ttl <days>`, default 7; `--forever`) — also `shares` (`--all`) and `unshare <token>` |
 | `foldrun billing` | the account's balance and its recent ledger entries, with what each was for — on foldrun's hosted platform (a self-hosted install has no billing) |
 | `foldrun billing plans` | the plans and this cycle's credits — also `plan <id>`, `plan cancel`, `plan resume`, `top-up <usd>`, `card` (Stripe's own pages for anything with a card) |
-| `foldrun account` | the account's defaults: timezone, notify, budget, concurrency — also `set <key> <value>` and `clear <key>` |
-| `foldrun account providers` | which model providers the account's files use and whether each key still answers (`--check` asks now) |
+| `foldrun organization` | the organization's defaults: timezone, notify, budget, concurrency — also `set <key> <value>` and `clear <key>` |
+| `foldrun organization providers` | which model providers the organization's files use and whether each key still answers (`--check` asks now) |
 | `foldrun secrets set NAME` | store a secret, prompted and never echoed |
 | `foldrun secrets clients` | OAuth clients saved on the platform — `add`, `rm`; `connect NAME --client <name>` runs a consent from one. `secrets set NAME --kind file\|ssh\|api\|service-account\|m2m` for the other shapes |
 | `foldrun deploy [dir]` | push the whole account — or `deploy <workspace>` for one of them |
 | `foldrun pull [workspace]` | bring the platform's account down here (refuses to clobber local edits) |
 | `foldrun status [workspace]` | per workspace: added, changed, and what moved on the platform since your last deploy — `--platform` for the platform's health, `--platform --history` for its daily uptime |
-| `foldrun workspaces` | what exists here and there — also `show <name>` (what is deployed in it), `new <name> --platform` (`--starter`), `rm <name>` (`--platform --yes` to delete it there) |
+| `foldrun projects` | what exists here and there — also `show <name>` (what is deployed in it), `new <name> --platform` (`--starter`), `rm <name>` (`--platform --yes` to delete it there) |
 | `foldrun library` | the account's shared library on the platform: `ls`, `cat`, `put`, `new <kind>/<name>`, `rm` |
 | `foldrun find <words>` | the dashboard's ⌘K search, across the account |
 | `foldrun history restore <path> --id <rev>` | one file back as a revision left it, as a new revision |
@@ -163,7 +163,7 @@ declared the same way.
 | `foldrun open [page]` | the dashboard for this workspace, in the browser |
 | `foldrun login` | sign this machine in from the browser — no key to copy |
 | `foldrun whoami` | who you are on the platform: account, role, workspaces |
-| `foldrun team` | who is in the account, their roles and workspaces — read-only; invites and role changes are a person's, in the dashboard |
+| `foldrun organization members` | who is in the organization, their roles and projects — also `invite`, `role`, `access`, `remove` |
 | `foldrun preferences` | your theme on the platform — `set theme system\|light\|dark` |
 | `foldrun api version` | the API version pin and rate limits — `pin <date>`, `unpin` |
 | `foldrun changelog` | the platform's release notes |
@@ -210,7 +210,7 @@ hosted one — and `foldrun invoke <flow> --wait` starts a flow there and prints
 the result. A deploy never touches run history, state, secrets, or memory an
 agent wrote: those belong to the installation, not to your git repo. It never
 removes a workspace either: one that exists on the platform and not in your
-folder is left exactly as it is, and `foldrun workspaces rm <name> --platform
+folder is left exactly as it is, and `foldrun projects rm <name> --platform
 --yes` is the deliberate way to delete one.
 
 Inside an account folder the workspace-scoped commands take the workspace as a
