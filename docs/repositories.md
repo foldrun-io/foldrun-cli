@@ -57,6 +57,11 @@ deleting the project removes it.
 
 The link follows the repository root. For a monorepo, choose a folder in
 Project settings → Repository or pass `--path projects/site` when linking.
+The archive limits apply to the whole repository, including files outside that folder:
+16 MiB compressed, 32 MiB unpacked, 10,000 entries and 10 MiB per file.
+If the archive exceeds a limit, move the project folder to a smaller repository.
+The selected project source also has a 10 MiB total limit.
+
 Deploy on push starts enabled. Turn it off with `foldrun project repo push off --to site`
 or the checkbox in Repository settings. A file-only install requires Postgres
 for push deploys. Existing GitLab links get their webhook the next time you link them.
