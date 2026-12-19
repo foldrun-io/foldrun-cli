@@ -7803,7 +7803,7 @@ function noteHomeBrand(/** @type {string} */ at, /** @type {any[]} */ answers, /
  * only forgets it. The one API (21 Nov 2026): a platform with an API address of its own gets this
  * machine's calls there; its dashboard stays for pages.
  * @param {string} url
- * @param {{ token: string, email: string, organization?: string, account?: string, role: string }} poll
+ * @param {{ token: string, email: string, organization?: string, account?: string, role: string, receipt?: string }} poll
  * @param {any} flags
  * @param {string | null} wanted
  */
@@ -7813,6 +7813,17 @@ async function storeSignIn(url, poll, flags, wanted) {
   // Kept before anything else is asked: a key minted and not stored is a key lost.
   const said = brandFromServer(poll) ?? (wanted && brandOfUrl(at.url) ? wanted : null);
   const name = saveCredential(at.url, { token: poll.token, email: poll.email, account: organization, role: poll.role, minted: true, ...(at.app ? { app: at.app } : {}), ...(said ? { brand: said } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
+  if (poll.receipt) {
+    let acknowledged = false;
+    for (let i = 0; i < 3 && !acknowledged; i++) {
+      const res = await remoteFetch(url, "/v1/signin/token", {
+        method: "POST", headers: { authorization: `Bearer ${poll.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ grant_type: "foldrun_receipt", code: poll.receipt }),
+      }).catch(() => null);
+      acknowledged = res?.status === 204;
+    }
+    if (!acknowledged) throw new Error("The sign-in was saved but its receipt could not be confirmed. Run login again.");
+  }
   // What the server answered and what was saved, as written, whatever brand the words are in (Codex).
   console.log(`\n  ${c.green("✓")} signed in to ${c.bold(keepStreamLiteral(at.url))} as ${keepStreamLiteral(String(poll.email))} ${c.dim(`(${keepStreamLiteral(String(organization))}, ${poll.role})`)}`);
   if (at.app) console.log(`  ${c.dim(`the API is ${keepStreamLiteral(at.url)}; pages open at ${keepStreamLiteral(at.app)}`)}`);
@@ -7998,8 +8009,9 @@ async function loginNow(/** @type {any} */ flags) {
     try {
       // Through the shared client: a poll that hangs used to hang the
       // sign-in; now it is cut at FOLDRUN_TIMEOUT and asked again.
-      const res = await remoteFetch(url, `/v1/cli/login/${start.id}`);
+      const res = await remoteFetch(url, `/v1/cli/login/${start.id}`, { headers: { "x-foldrun-receipt": "1" } });
       poll = await res.json().catch(() => ({}));
+      if (res.headers.get("x-foldrun-receipt") === "1") poll.receipt = start.id;
     } catch {
       continue; // a blip; the next poll asks again
     }

@@ -80,6 +80,18 @@ test("the token call is Claude Code's JSON, and its answer is a sign-in to store
   await assert.rejects(exchange(refused, { code: "c", verifier: "v", redirectUri: "r", state: "s" }), /spent/);
 });
 
+test("a lost token response retries the same exchange and returns its acknowledgement id", async () => {
+  const attempts: string[] = [];
+  const result = await exchange(async (_path, init) => {
+    attempts.push(String(init.body));
+    if (attempts.length === 1) throw Error("connection lost after approval");
+    return Response.json({ access_token: "fixture", account: { team: "acme" } }, { headers: { "x-foldrun-receipt": "1" } });
+  }, { code: "receipt", verifier: "v", redirectUri: "r", state: "s" });
+  assert.equal(result.receipt, "receipt");
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[0], attempts[1]);
+});
+
 test("an older platform without the sign-in is told apart (404), and the code page is used", async () => {
   assert.equal(await offered(async () => new Response("{}", { status: 404 })), false);
   assert.equal(await offered(async () => new Response(JSON.stringify({ error: "invalid_request" }), { status: 400 })), true);
