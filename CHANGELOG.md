@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [76.3.0] — 2026-12-19
+
+### deps
+
+- @foldrun/core 82.4.0 ([9c4899c](https://github.com/foldrun-io/foldrun-cli/commit/9c4899c))
+
+### feat
+
+- move a project to another organization, slice 3 — the copy-and-cutover worker (behind projects.move_execution, off by default) (#864) ([640b9f2](https://github.com/foldrun-io/foldrun-cli/commit/640b9f2))
+
 ## [76.2.0] — 2026-12-18
 
 ### New in the public API
