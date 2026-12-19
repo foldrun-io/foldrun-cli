@@ -24,3 +24,22 @@ test("init commits exactly starter files on main and respects containing reposit
   assert.equal(fs.existsSync(path.join(nested, ".git")), false);
   assert.equal(fs.existsSync(path.join(root, ".git")), false);
 });
+
+test("the Git helper selects the saved key for the requested Organization and brand", async t => {
+  const { credential } = await import("../src/organization-git.mjs");
+  const { saveCredential } = await import("../src/credentials.mjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "organization-credentials-"));
+  const before = process.env.FOLDRUN_HOME;
+  process.env.FOLDRUN_HOME = dir;
+  t.after(() => {
+    if (before === undefined) delete process.env.FOLDRUN_HOME; else process.env.FOLDRUN_HOME = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  saveCredential("https://api.foldrun.dev", { account: "first", token: "fixture-first" });
+  saveCredential("https://api.cloudagent.ir", { account: "second", token: "fixture-second" });
+  const get = (host: string, org: string) => credential("get", "protocol=https\nhost=" + host + "\npath=" + org + ".git\n\n");
+  assert.match(get("git.foldrun.dev", "first"), /password=fixture-first\n/);
+  assert.match(get("git.cloudagent.ir", "second"), /password=fixture-second\n/);
+  assert.equal(get("git.foldrun.dev", "second"), "");
+  assert.equal(get("elsewhere.invalid", "first"), "");
+});
