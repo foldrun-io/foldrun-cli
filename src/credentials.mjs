@@ -327,8 +327,10 @@ export function saveCredential(url, entry, { makeDefault = true, name, alsoAt } 
 }
 
 /** Forget one. By name, else by URL (the newest there). Returns what was
- *  stored, for a best-effort revoke. */
-export function removeCredential(urlOrName) {
+ *  stored, for a best-effort revoke.
+ *  @param {string} urlOrName
+ *  @param {string} [expectedToken] Only remove the credential this sign-in saved. */
+export function removeCredential(urlOrName, expectedToken = undefined) {
   return locked(() => {
     const { current, profiles } = readCredentials();
     const key = (() => {
@@ -343,6 +345,7 @@ export function removeCredential(urlOrName) {
     })();
     if (!key) return null;
     const gone = profiles[key];
+    if (expectedToken !== undefined && gone.token !== expectedToken) return null;
     delete profiles[key];
     const names = Object.keys(profiles);
     write(current === key ? names[0] ?? null : current, profiles);

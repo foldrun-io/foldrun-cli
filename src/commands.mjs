@@ -7807,7 +7807,7 @@ function noteHomeBrand(/** @type {string} */ at, /** @type {any[]} */ answers, /
  * @param {any} flags
  * @param {string | null} wanted
  */
-async function storeSignIn(url, poll, flags, wanted) {
+export async function storeSignIn(url, poll, flags, wanted) {
   const organization = poll.organization ?? poll.account;
   const at = await signedInAddresses(url, poll.token, organization);
   // Kept before anything else is asked: a key minted and not stored is a key lost.
@@ -7822,7 +7822,10 @@ async function storeSignIn(url, poll, flags, wanted) {
       }).catch(() => null);
       acknowledged = res?.status === 204;
     }
-    if (!acknowledged) throw new Error("The sign-in was saved but its receipt could not be confirmed. Run login again.");
+    if (!acknowledged) {
+      removeCredential(name, poll.token);
+      throw new Error("The sign-in receipt could not be confirmed. Run login again.");
+    }
   }
   // What the server answered and what was saved, as written, whatever brand the words are in (Codex).
   console.log(`\n  ${c.green("✓")} signed in to ${c.bold(keepStreamLiteral(at.url))} as ${keepStreamLiteral(String(poll.email))} ${c.dim(`(${keepStreamLiteral(String(organization))}, ${poll.role})`)}`);

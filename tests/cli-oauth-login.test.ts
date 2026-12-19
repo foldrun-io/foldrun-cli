@@ -160,3 +160,22 @@ test("token sign-in saves the verified API address when /v1/me names the organiz
   assert.equal(await run("login", [], { url: app, token: "fixture" }, process.cwd(), null), 0);
   assert.deepEqual(listProfiles().map((profile) => [profile.url, profile.app]), [[api, app]]);
 });
+
+test("a receipt that cannot be confirmed removes the newly saved credential", async t => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-receipt-"));
+  const old = process.env.FOLDRUN_HOME;
+  process.env.FOLDRUN_HOME = home;
+  t.after(() => { if (old === undefined) delete process.env.FOLDRUN_HOME; else process.env.FOLDRUN_HOME = old; fs.rmSync(home, { recursive: true, force: true }); });
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    if (String(input).endsWith("/v1/signin/token")) attempts++;
+    return Response.json({}, { status: 409 });
+  });
+  const { storeSignIn } = await import("../src/commands.mjs");
+  await assert.rejects(storeSignIn("https://example.test", { token: "test-key", account: "acme", email: "a@example.test", role: "admin", receipt: "receipt" }, {}, null), /receipt/);
+  assert.equal(attempts, 3);
+  assert.deepEqual((await import("../src/credentials.mjs")).readCredentials().profiles, {});
+});
