@@ -11608,6 +11608,7 @@ async function storageCmd(positional, flags, layout) {
   if (!ws) throw new Error("which project? `foldrun storage ls --to <project>` — or run it inside one");
   const verb = positional[0] ?? "ls";
 
+  if (verb === "mv") return renameRemote(url, flags, `/v1/projects/${ws}/storage`, positional.slice(1), true);
   if (verb === "text") return storageTextCmd(url, ws, positional, flags);
   if (verb === "files") return storageFilesCmd(url, ws, positional, flags);
 
@@ -40308,6 +40309,21 @@ function teamShelfPath(kind) {
   return shelves[kind];
 }
 
+async function renameRemote(url, flags, endpoint, paths, storage = false) {
+  const [from, to] = paths;
+  if (!from || !to || paths.length !== 2) throw new Error("expected mv <from> <to>");
+  const result = await remoteCall(url, flags, endpoint, {method:"PATCH", body:JSON.stringify({
+    from, to, dryRun:flags["dry-run"] === true, ...(!storage && {updateReferences:flags["no-references"] !== true}),
+  })});
+  if (flags.json) console.log(JSON.stringify(result));
+  else {
+    for (const move of result.moves) console.log(`${move.from} → ${move.to}`);
+    const moved = new Set(result.moves.flatMap(m => [m.from, m.to]));
+    for (const rel of result.changed ?? []) if (!moved.has(rel)) console.log(rel);
+  }
+  return 0;
+}
+
 async function libraryCmd(positional, flags) {
   const url = platformFor(flags, "library");
   if (positional[0] === "skills") return librarySkillsCmd(url, positional.slice(1), flags);
@@ -40320,6 +40336,12 @@ async function libraryCmd(positional, flags) {
     if (!libraryKinds.includes(kind) || !rel) throw new Error(`\`foldrun library ${verb} <kind>/<path>\` — kind is ${libraryKinds.join(", ")}, e.g. skills/house-style/SKILL.md`);
     return { kind, rel };
   };
+  if (verb === "mv") {
+    if (positional.length !== 3) throw new Error("expected foldrun library mv <kind>/<from> <kind>/<to>");
+    const from = split(spec), to = split(positional[2]);
+    if (from.kind !== to.kind) throw new Error("both paths must belong to the same library shelf");
+    return renameRemote(url, flags, teamShelfPath(from.kind), [from.rel, to.rel]);
+  }
   if (verb === "ls" || verb === "list") {
     const kinds = spec ? [spec] : libraryKinds;
     for (const k of kinds) if (!libraryKinds.includes(k)) throw new Error(`no library kind "${k}" — ${libraryKinds.join(", ")}`);
@@ -43154,6 +43176,10 @@ export async function run(command, positional, flags, workspace, layout) {
       return usageCmd(flags);
     case "project":
       if (positional[0] === "move") return projectMoveCmd(positional.slice(1), flags);
+      if (positional[0] === "files" && positional[1] === "mv") {
+        const ws = platformWorkspace(flags, layout, "project files mv");
+        return renameRemote(platformFor(flags, "project files mv"), flags, `/v1/projects/${ws}/source`, positional.slice(2));
+      }
       if (positional[0] === "vocabulary") return vocabularyCmd(flags, layout, workspace);
       await checkPlatformSite(flags);
       if (positional[0] === "connections") return connectionsCmd(platformFor(flags, "project connections"), flags, platformWorkspace(flags, layout, "project connections"));

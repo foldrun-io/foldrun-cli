@@ -215,3 +215,30 @@ test("storage files: Anthropic's /v1/files for a project, the project sent as an
   assert.equal(none.code, 1);
   assert.match(none.out, /storage files get <file_id>/);
 });
+
+test("mv selects the project, storage or shared shelf and forwards preview and reference options", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-rename-cli-"));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  // Run the real entry point with an in-process transport to capture its wire request.
+  const transport = path.join(dir, "transport.mjs");
+  fs.writeFileSync(transport, `
+    globalThis.fetch = async (url, init) => Response.json({
+      moves: [], changed: [], path: new URL(url).pathname, method: init.method, body: JSON.parse(init.body)
+    });
+  `);
+  for (const [args, endpoint, from, to] of [
+    [["storage", "mv", "a", "b"], "/v1/projects/desk/storage", "a", "b"],
+    [["project", "files", "mv", "agents/a", "agents/b"], "/v1/projects/desk/source", "agents/a", "agents/b"],
+    [["library", "mv", "skills/a", "skills/b"], "/v1/organization/skills", "a", "b"],
+  ] as const) {
+    for (const preview of [true, false]) {
+      const result = await cli([...args, "--to", "desk", "--url", "http://localhost", "--token", "testing",
+        "--json", ...(preview ? ["--dry-run", "--no-references"] : [])], {env:{NODE_OPTIONS:"--import=" + transport}});
+      assert.equal(result.code, 0, result.out);
+      const {path: route, method, body} = JSON.parse(result.stdout);
+      assert.equal(route, endpoint);
+      assert.equal(method, "PATCH");
+      assert.deepEqual(body, {from, to, dryRun:preview, ...(args[0] !== "storage" && {updateReferences:!preview})});
+    }
+  }
+});
