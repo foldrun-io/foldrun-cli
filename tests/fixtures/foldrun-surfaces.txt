@@ -1229,7 +1229,7 @@ foldrun — agents are just folders
   koder project move --project <name> (--to-organization <id> | --owner-email <email>) [--json]  send a move offer
   koder project move status <id> [--json]  read a move receipt
   koder project clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
-  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
+  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] [--path <folder>] [--no-deploy-on-push], push on|off, deploys, deploy <id> [--confirm-deletes], unlink
   koder project vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, types, documents and models (local folder by default, --local, --to <project>, --json)
   koder project connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <project>)
@@ -2078,7 +2078,7 @@ foldrun — agents are just folders
   koder project move --project <name> (--to-organization <id> | --owner-email <email>) [--json]  send a move offer
   koder project move status <id> [--json]  read a move receipt
   koder project clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
-  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
+  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] [--path <folder>] [--no-deploy-on-push], push on|off, deploys, deploy <id> [--confirm-deletes], unlink
   koder project vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, types, documents and models (local folder by default, --local, --to <project>, --json)
   koder project connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <project>)
@@ -2613,7 +2613,7 @@ foldrun — agents are just folders
   koder project move --project <name> (--to-organization <id> | --owner-email <email>) [--json]  send a move offer
   koder project move status <id> [--json]  read a move receipt
   koder project clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
-  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
+  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] [--path <folder>] [--no-deploy-on-push], push on|off, deploys, deploy <id> [--confirm-deletes], unlink
   koder project vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, types, documents and models (local folder by default, --local, --to <project>, --json)
   koder project connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <project>)
@@ -3251,7 +3251,7 @@ Options:
   koder project move --project <name> (--to-organization <id> | --owner-email <email>) [--json]  send a move offer
   koder project move status <id> [--json]  read a move receipt
   koder project clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
-  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
+  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] [--path <folder>] [--no-deploy-on-push], push on|off, deploys, deploy <id> [--confirm-deletes], unlink
   koder project vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, types, documents and models (local folder by default, --local, --to <project>, --json)
   koder project connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
 
@@ -3458,7 +3458,7 @@ foldrun — agents are just folders
   koder project move --project <name> (--to-organization <id> | --owner-email <email>) [--json]  send a move offer
   koder project move status <id> [--json]  read a move receipt
   koder project clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
-  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
+  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] [--path <folder>] [--no-deploy-on-push], push on|off, deploys, deploy <id> [--confirm-deletes], unlink
   koder project vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, types, documents and models (local folder by default, --local, --to <project>, --json)
   koder project connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <project>)
@@ -3982,7 +3982,7 @@ foldrun — agents are just folders
   koder project move --project <name> (--to-organization <id> | --owner-email <email>) [--json]  send a move offer
   koder project move status <id> [--json]  read a move receipt
   koder project clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
-  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
+  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] [--path <folder>] [--no-deploy-on-push], push on|off, deploys, deploy <id> [--confirm-deletes], unlink
   koder project vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, types, documents and models (local folder by default, --local, --to <project>, --json)
   koder project connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <project>)
@@ -4724,7 +4724,7 @@ foldrun — agents are just folders
   koder project move --project <name> (--to-organization <id> | --owner-email <email>) [--json]  send a move offer
   koder project move status <id> [--json]  read a move receipt
   koder project clear compute <vcpu|memory|disk>…  drop just those figures of its pool · clear notify <email|url>: one channel, the rest kept (--to)
-  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] (an editor's; checked with the provider, the default branch when none is given), unlink
+  koder project repo    the project's linked GitHub or GitLab repository and branch (--to, --json); link <connection> <owner/name> [--branch <b>] [--path <folder>] [--no-deploy-on-push], push on|off, deploys, deploy <id> [--confirm-deletes], unlink
   koder project vocabulary  the names the dashboard's editor completes in a project: agents, flows, skills, tools, hooks, secrets, types, documents and models (local folder by default, --local, --to <project>, --json)
   koder project connections  what a deployed project's agents reach out to: remote A2A agents, MCP servers, APIs and services, sites added to the network — names and hosts, never a secret (--to, --json); --in: its ways in (the API, MCP, run socket, webhook, email and A2A flows)
   koder notify test       send one test notification from a project and say what happened (--to <project>)
