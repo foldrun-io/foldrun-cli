@@ -33,7 +33,7 @@ Every one of those is optional except `AGENTS.md` and at least one agent.
 
 In Files, choose the pencil beside a file or folder. Drag it onto a folder to move it. Review the affected paths before confirming. For an agent, skill, folder tool or hook, rename its containing folder. Its definition keeps its standard filename.
 
-The visual pages also have a **Rename** action. A rename updates project references by default. Use `foldrun project files mv agents/writer agents/editor --dry-run --to my-desk` to inspect the same change in the CLI. Remove `--dry-run` to apply it. A flow with an active trigger or schedule keeps its existing name so its inbound address and trigger state stay valid.
+The visual pages also have a **Rename** action. A rename updates project references by default. Use `foldrun project files mv agents/writer agents/editor --dry-run --to my-desk` to inspect the same change in the CLI. Remove `--dry-run` to apply it. Renaming a flow keeps its inbound address, token and trigger state. Scheduled runs use the new name. Runs already started keep their recorded name.
 
 <span id="the-account-around-it"></span>
 
