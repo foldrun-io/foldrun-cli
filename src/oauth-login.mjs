@@ -125,20 +125,23 @@ export function loopback(state, pages = {}) {
 
 /** The token request (Claude Code's: JSON), and its answer as `foldrun login` stores one. */
 export async function exchange(/** @type {(path: string, init: RequestInit) => Promise<Response>} */ post, /** @type {{ code: string, verifier: string, redirectUri: string, state: string }} */ o) {
-  const res = await post("/v1/signin/token", {
+  const send = () => post("/v1/signin/token", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-foldrun-receipt": "1" },
     body: JSON.stringify({ grant_type: "authorization_code", code: o.code, redirect_uri: o.redirectUri, client_id: CLIENT_ID, code_verifier: o.verifier, state: o.state }),
   });
-  /** @type {any} */
-  const body = await res.json().catch(() => ({}));
+  const collect = async () => {
+    const res = await send();
+    return { res, body: /** @type {any} */ (await res.json()) };
+  };
+  const { res, body } = await collect().catch(() => collect());
   // A key or nothing (Codex): an empty one stored would replace a working sign-in with one that opens nothing.
   if (!res.ok || typeof body.access_token !== "string" || !body.access_token.trim()) throw new Error(body.error_description ?? body.error ?? `HTTP ${res.status}`);
   const a = body.organization ?? body.account ?? {};
   // The team it signed in to, or no sign-in (Codex): without it the saved profile could not be matched.
   const organization = a.organization ?? a.team;
   if (typeof organization !== "string" || !organization) throw new Error("the platform's answer did not name the organization");
-  return { token: body.access_token, email: a.email_address ?? body.email ?? null, organization, role: a.role };
+  return { ...(res.headers?.get("x-foldrun-receipt") === "1" ? { receipt: o.code } : {}), token: body.access_token, email: a.email_address ?? body.email ?? null, organization, role: a.role };
 }
 
 /** Whether the platform has this sign-in (/v1/signin/token answers an OAuth error to an empty request);

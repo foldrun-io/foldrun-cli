@@ -426,7 +426,7 @@ limited and every figure reads "not set".
 | **end customers** | the [end customers](runs#end-customers) the organization has named on runs and gateway calls, or an admin added, and not forgotten. Every id is recorded first; for a record-only period nothing is refused, so the customers you serve are all recorded (register ones that have not called lately with `foldrun customers add`). After it, only a **new** id past the figure is refused; one already recorded never is, whatever the count. An admin frees a place by forgetting one (`foldrun customers forget`, API keys → Customers) |
 | **run history and backups kept** | how long the plan keeps run history and backups **at least**. Shown only: nothing is deleted because of the plan, and the platform keeps them as long as its own window (90 days on foldrun's hosted platform) |
 | **audit log kept** | how long the plan keeps the audit log **at least**. Shown only, the same way (365 days on foldrun's hosted platform) |
-| **Fable models** | Whether subscription credit covers eligible Fable messages through the login pool. Other Fable calls use credits. The gateway omits Fable from `GET /v1/models` when the plan excludes it. |
+| **Fable** | A key that can spend credits can use Fable. |
 
 An organization with no plan (wallet only) has the smallest figures. A plan
 whose renewal is being retried (up to three days past its period) keeps its

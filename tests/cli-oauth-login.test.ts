@@ -80,6 +80,18 @@ test("the token call is Claude Code's JSON, and its answer is a sign-in to store
   await assert.rejects(exchange(refused, { code: "c", verifier: "v", redirectUri: "r", state: "s" }), /spent/);
 });
 
+test("a lost token response retries the same exchange and returns its acknowledgement id", async () => {
+  const attempts: string[] = [];
+  const result = await exchange(async (_path, init) => {
+    attempts.push(String(init.body));
+    if (attempts.length === 1) throw Error("connection lost after approval");
+    return Response.json({ access_token: "fixture", account: { team: "acme" } }, { headers: { "x-foldrun-receipt": "1" } });
+  }, { code: "receipt", verifier: "v", redirectUri: "r", state: "s" });
+  assert.equal(result.receipt, "receipt");
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[0], attempts[1]);
+});
+
 test("an older platform without the sign-in is told apart (404), and the code page is used", async () => {
   assert.equal(await offered(async () => new Response("{}", { status: 404 })), false);
   assert.equal(await offered(async () => new Response(JSON.stringify({ error: "invalid_request" }), { status: 400 })), true);
@@ -147,4 +159,23 @@ test("token sign-in saves the verified API address when /v1/me names the organiz
   });
   assert.equal(await run("login", [], { url: app, token: "fixture" }, process.cwd(), null), 0);
   assert.deepEqual(listProfiles().map((profile) => [profile.url, profile.app]), [[api, app]]);
+});
+
+test("a receipt that cannot be confirmed removes the newly saved credential", async t => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cli-receipt-"));
+  const old = process.env.FOLDRUN_HOME;
+  process.env.FOLDRUN_HOME = home;
+  t.after(() => { if (old === undefined) delete process.env.FOLDRUN_HOME; else process.env.FOLDRUN_HOME = old; fs.rmSync(home, { recursive: true, force: true }); });
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    if (String(input).endsWith("/v1/signin/token")) attempts++;
+    return Response.json({}, { status: 409 });
+  });
+  const { storeSignIn } = await import("../src/commands.mjs");
+  await assert.rejects(storeSignIn("https://example.test", { token: "test-key", account: "acme", email: "a@example.test", role: "admin", receipt: "receipt" }, {}, null), /receipt/);
+  assert.equal(attempts, 3);
+  assert.deepEqual((await import("../src/credentials.mjs")).readCredentials().profiles, {});
 });

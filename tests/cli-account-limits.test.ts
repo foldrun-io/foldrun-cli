@@ -170,7 +170,7 @@ test("Fable models (slice 7): a switch, Max only", async () => {
   const r = await at(s.url, "organization", "limits");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /Fable models\s+—\s+no\s+no\s+no\s+no\s+yes/);
+  assert.match(r.out, /Fable subscription coverage\s+—\s+no\s+no\s+no\s+no\s+yes/);
   assert.doesNotMatch(r.out, /over the plan/);
 });
 

@@ -7803,16 +7803,30 @@ function noteHomeBrand(/** @type {string} */ at, /** @type {any[]} */ answers, /
  * only forgets it. The one API (21 Nov 2026): a platform with an API address of its own gets this
  * machine's calls there; its dashboard stays for pages.
  * @param {string} url
- * @param {{ token: string, email: string, organization?: string, account?: string, role: string }} poll
+ * @param {{ token: string, email: string, organization?: string, account?: string, role: string, receipt?: string }} poll
  * @param {any} flags
  * @param {string | null} wanted
  */
-async function storeSignIn(url, poll, flags, wanted) {
+export async function storeSignIn(url, poll, flags, wanted) {
   const organization = poll.organization ?? poll.account;
   const at = await signedInAddresses(url, poll.token, organization);
   // Kept before anything else is asked: a key minted and not stored is a key lost.
   const said = brandFromServer(poll) ?? (wanted && brandOfUrl(at.url) ? wanted : null);
   const name = saveCredential(at.url, { token: poll.token, email: poll.email, account: organization, role: poll.role, minted: true, ...(at.app ? { app: at.app } : {}), ...(said ? { brand: said } : {}) }, { name: typeof flags.profile === "string" ? flags.profile : undefined, alsoAt: [url, at.app] });
+  if (poll.receipt) {
+    let acknowledged = false;
+    for (let i = 0; i < 3 && !acknowledged; i++) {
+      const res = await remoteFetch(url, "/v1/signin/token", {
+        method: "POST", headers: { authorization: `Bearer ${poll.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ grant_type: "foldrun_receipt", code: poll.receipt }),
+      }).catch(() => null);
+      acknowledged = res?.status === 204;
+    }
+    if (!acknowledged) {
+      removeCredential(name, poll.token);
+      throw new Error("The sign-in receipt could not be confirmed. Run login again.");
+    }
+  }
   // What the server answered and what was saved, as written, whatever brand the words are in (Codex).
   console.log(`\n  ${c.green("✓")} signed in to ${c.bold(keepStreamLiteral(at.url))} as ${keepStreamLiteral(String(poll.email))} ${c.dim(`(${keepStreamLiteral(String(organization))}, ${poll.role})`)}`);
   if (at.app) console.log(`  ${c.dim(`the API is ${keepStreamLiteral(at.url)}; pages open at ${keepStreamLiteral(at.app)}`)}`);
@@ -7998,8 +8012,9 @@ async function loginNow(/** @type {any} */ flags) {
     try {
       // Through the shared client: a poll that hangs used to hang the
       // sign-in; now it is cut at FOLDRUN_TIMEOUT and asked again.
-      const res = await remoteFetch(url, `/v1/cli/login/${start.id}`);
+      const res = await remoteFetch(url, `/v1/cli/login/${start.id}`, { headers: { "x-foldrun-receipt": "1" } });
       poll = await res.json().catch(() => ({}));
+      if (res.headers.get("x-foldrun-receipt") === "1") poll.receipt = start.id;
     } catch {
       continue; // a blip; the next poll asks again
     }
@@ -39023,7 +39038,7 @@ const LIMIT_TITLES = {
   fast_lane: "fast queue lane",
   api_rate: "API rate",
   storage_gb: "storage included",
-  fable_models: "Fable models",
+  fable_models: "Fable subscription coverage",
   end_customers: "end customers",
   history_days: "run history and backups kept",
   audit_days: "audit log kept",
@@ -39064,10 +39079,13 @@ async function accountLimitsCmd(url, rest, flags) {
     console.log(`\n  ${c.dim("this platform sells no plans, so nothing here is limited by one")}\n`);
     return 0;
   }
-  const tiers = ["wallet", "starter", "pro", "max"];
-  console.log(`\n  plan  ${r.plan ? c.bold(TIER_TITLES[r.plan] ?? r.plan) : c.dim("none")}${r.on ? "" : c.dim(r.exempt ? " · this organization is not held to plan limits" : " · plan limits are not switched on yet: nothing is limited")}`);
+  const offersPlans = !Array.isArray(r.forSale) || r.forSale.length > 0;
+  const heldPlan = r.plan && r.plan !== "wallet";
+  const showCoverage = offersPlans || heldPlan;
+  const tiers = offersPlans ? ["wallet", "starter", "pro", "max"] : heldPlan ? ["wallet", r.plan] : ["wallet"];
+  console.log(`\n  ${showCoverage ? "plan" : "account"}  ${r.plan ? c.bold(TIER_TITLES[r.plan] ?? r.plan) : c.dim("none")}${r.on ? "" : c.dim(r.exempt ? " · this organization is not held to plan limits" : " · plan limits are not switched on yet: nothing is limited")}`);
   if (r.problem) console.log(`  ${c.amber("!")} ${r.problem}`);
-  const rows = (r.limits ?? []).map((l) => {
+  const rows = (r.limits ?? []).filter((l) => showCoverage || l.name !== "fable_models").map((l) => {
     const over = (l.kind === "count" || l.kind === "amount") && typeof l.used === "number" && typeof l.allowed === "number" && l.used > l.allowed;
     return {
       name: LIMIT_TITLES[l.name] ?? l.name,
@@ -39104,7 +39122,7 @@ async function accountLimitsCmd(url, rest, flags) {
     const since = (iso) => (iso ? ` since ${String(iso).slice(0, 10)}` : "");
     console.log(`  ${c.dim(ec.phase === "enforced" ? `end customers: a new one past your plan's figure is refused${since(ec.enforcedFrom)}; one already recorded never is — foldrun customers tracked` : `end customers are recorded${since(ec.recordingFrom)}, none refused yet — register the ones you serve: foldrun customers add <id…>`)}`);
   }
-  console.log(`\n  ${c.dim("* your plan · more room: koder billing plans")}\n`);
+  console.log(`\n  ${c.dim(offersPlans ? "* your plan · more room: koder billing plans" : "* your account")}\n`);
   return 0;
 }
 

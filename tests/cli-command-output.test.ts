@@ -74,3 +74,16 @@ test("source rm still sends the JSON body used by older servers", t => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /removed knowledge\/test\.md/);
 });
+
+test("organization limits shows Fable coverage only when a plan is relevant", t => {
+  for (const sold of [false, true]) {
+    const limit = { name: "fable_models", kind: "switch", allowed: false, used: null };
+    const view = { on: true, plan: "wallet", plans: { wallet: {}, max: {} },
+      limits: [limit], forSale: sold ? ["max"] : [] };
+    const r = run(t, ["organization", "limits", "--url", "https://api.example.test", "--token", "test-key"], {},
+      `globalThis.fetch = async () => Response.json(${JSON.stringify(view)});`);
+    assert.equal(r.status, 0, r.stderr);
+    if (sold) assert.match(r.stdout, /Fable subscription coverage/);
+    else assert.doesNotMatch(r.stdout, /Fable|Starter|Pro|Max|billing plans/);
+  }
+});
