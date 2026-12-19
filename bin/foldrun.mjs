@@ -540,6 +540,7 @@ const HELP = `foldrun — agents are just folders
   foldrun library new <kind>/<name>  a new one from the platform's template, as the Library page's New (--template <transport or gallery entry>, --language)
   foldrun find <words>      search the organization as the dashboard's ⌘K does: projects, agents, flows, tools, skills, knowledge, memory, runs (--json)
   foldrun invoke <flow>     start a flow on a running platform (--to <project>; --once <key> so a retry never starts a second run; --tag <t> repeatable)
+  foldrun source links <path>  links and backlinks here, or deployed with --to <project> (--library for shared files, --json)
   foldrun source <verb>     the files on a platform, one at a time: ls, cat <path>, put <path>, mv, rm (--to <project>)
   foldrun source new <kind> <name>  the dashboard's New for any document — tools, knowledge, memory, skills (agents, flows, evals too): the platform writes the template (--agent <a> inside one agent, --template, --language, --to)
   foldrun source put <path> --check  the editor's checked save: refused with the issues (exit 1, nothing saved) when the file would not check out; --empty writes an empty file

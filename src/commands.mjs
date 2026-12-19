@@ -9974,6 +9974,37 @@ async function auditCmd(positional, flags) {
  */
 async function sourceCmd(positional, flags, layout) {
   const [verb, a, b] = positional;
+  if (verb === "links") {
+    if (!a || b) throw new Error("foldrun source links <path> [--to <project> | --library] [--json]");
+    const shared = flags.library === true;
+    if (shared && flags.to) throw new Error("choose a project or --library");
+    if (a.startsWith(shared ? "projects/" : "library/"))
+      throw new Error("pass the document path relative to the selected project or library");
+    let result;
+    if (flags.to || flags.platform || flags.url) {
+      const url = remoteUrl(flags);
+      if (!url) throw new Error("pass --url or log in to read deployed files");
+      const query = `?path=${encodeURIComponent(a)}`;
+      result = shared
+        ? await remoteCall(url, flags, `/v1/organization/library/links${query}`)
+        : await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(platformWorkspace(flags, layout, "source links"))}/links${query}`);
+    } else {
+      const { sourceLinkGraph } = await import("@foldrun/core/source-links");
+      const library = { dir: libraryRootOf(layout), prefix: shared ? "" : "library/", library: true };
+      const projects = shared
+        ? layout.workspaces.map(name => ({ dir: layout.workspacesDir ? path.join(layout.workspacesDir, name) : layout.workspaceDir, prefix: `projects/${name}/` }))
+        : [{ dir: workspaceDirFor(flags, layout), prefix: "" }];
+      result = sourceLinkGraph([...projects, library]).get(a);
+      if (!result) throw new Error(`unknown source document: ${a}`);
+    }
+    if (flags.json) console.log(JSON.stringify(result, null, 2));
+    else for (const section of ["links", "backlinks"]) {
+      console.log(section === "links" ? "Links" : "Backlinks");
+      for (const edge of result[section]) console.log(`  ${edge.path ?? edge.name + " (broken)"} · ${edge.field} · ${edge.line}`);
+      if (!result[section].length) console.log("  (none)");
+    }
+    return 0;
+  }
   const url = remoteUrl(flags);
   if (!url) throw new Error("source reads a project on a platform — pass --url, or `foldrun login` first");
   // The saved default only outside a project folder (inside one, --to as
@@ -10070,7 +10101,7 @@ async function sourceCmd(positional, flags, layout) {
     console.log(`\n  ${c.green("✓")} ${ws}/${r.path ?? b}  ${c.dim(`a new ${a.replace(/s$/, "")}${flags.agent ? ` for ${flags.agent}` : ""} · revision recorded`)}\n`);
     return 0;
   }
-  throw new Error(`source: unknown verb "${verb}" — ls, cat, put, new, mv, rm, share`);
+  throw new Error(`source: unknown verb "${verb}" — ls, cat, links, put, new, mv, rm, share`);
 }
 
 /**
