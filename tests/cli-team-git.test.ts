@@ -65,6 +65,8 @@ test("workspace repo shows, links (with --branch) and unlinks a project's reposi
       link = { connectionId: b.connectionId, provider: "github", repo: b.repo, repoId: "1", branch: b.branch ?? "main", linkedBy: "a@b.test", linkedAt: "2026-12-08T04:00:00Z" };
       return { link };
     },
+    "GET /v1/projects/site/repo/deploys": () => ({ deploys: [{ id: 12, status: "failed", createdAt: "2026-12-19", pusher: "ci", reason: "check failed", sha: "abc" }] }),
+    "POST /v1/projects/site/repo/deploys": () => ({ deploy: { id: 13 } }),
     "DELETE /v1/projects/site/repo": () => ({ ok: true, unlinked: true }),
   });
   try {
@@ -79,6 +81,18 @@ test("workspace repo shows, links (with --branch) and unlinks a project's reposi
     assert.match(shown.out, /GitHub\s+acme\/site\s+branch release/);
     const missing = await at(s.url, "project", "repo", "link", "rc_aaaaaaaaaaaa", "--to", "site");
     assert.notEqual(missing.code, 0);
+    const folder = await at(s.url, "project", "repo", "link", "rc_aaaaaaaaaaaa", "acme/site", "--path", "projects/app", "--no-deploy-on-push", "--to", "site");
+    assert.equal(folder.code, 0, folder.out);
+    assert.deepEqual(JSON.parse(s.seen.at(-1)!.body), { connectionId: "rc_aaaaaaaaaaaa", repo: "acme/site", path: "projects/app", deployOnPush: false });
+    const disable = await at(s.url, "project", "repo", "push", "off", "--to", "site");
+    assert.equal(disable.code, 0, disable.out);
+    assert.deepEqual(JSON.parse(s.seen.at(-1)!.body), { deployOnPush: false });
+    const history = await at(s.url, "project", "repo", "deploys", "--to", "site");
+    assert.equal(history.code, 0, history.out);
+    assert.match(history.out, /check failed/);
+    const retry = await at(s.url, "project", "repo", "deploy", "12", "--confirm-deletes", "--to", "site");
+    assert.equal(retry.code, 0, retry.out);
+    assert.deepEqual(JSON.parse(s.seen.at(-1)!.body), { id: 12, confirmDeletes: true });
     const un = await at(s.url, "project", "repo", "unlink", "--to", "site");
     assert.equal(un.code, 0, un.out);
     assert.match(un.out, /unlinked site/);
