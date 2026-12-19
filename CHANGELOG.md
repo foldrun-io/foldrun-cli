@@ -12,6 +12,24 @@ edited by a person.
 
 <!-- releases -->
 
+## [79.1.0] — 2026-12-19
+
+### New in the public API
+
+- `foldrun storage mv`
+- `foldrun project files mv`
+- `foldrun library mv`
+- the `--no-references` flag
+
+- Sync the project guide for triggered flow renames ([fa0710e](https://github.com/foldrun-io/foldrun-cli/commit/fa0710e))
+- Honor rename preview options on the existing source move alias ([2cc8dbb](https://github.com/foldrun-io/foldrun-cli/commit/2cc8dbb))
+- Capture rename help for the koder entry point ([ca896af](https://github.com/foldrun-io/foldrun-cli/commit/ca896af))
+- Expose rename previews and moves for files, storage and library assets ([cbfc1a3](https://github.com/foldrun-io/foldrun-cli/commit/cbfc1a3))
+
+### test
+
+- CLI surfaces snapshot for the rename option ([d562616](https://github.com/foldrun-io/foldrun-cli/commit/d562616))
+
 ## [79.0.0] — 2026-12-19
 
 ### Breaking changes
