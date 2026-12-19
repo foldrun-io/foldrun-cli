@@ -12,6 +12,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [80.1.0] — 2026-12-19
+
+- Skip init remote setup when built-in Git is disabled ([c6b1207](https://github.com/foldrun-io/foldrun-cli/commit/c6b1207))
+
+### deps
+
+- @foldrun/core 86.2.0 ([2f3b727](https://github.com/foldrun-io/foldrun-cli/commit/2f3b727))
+
+### docs
+
+- sync bundled docs for built-in git safety ([2c7a846](https://github.com/foldrun-io/foldrun-cli/commit/2c7a846))
+
 ## [80.0.1] — 2026-12-19
 
 - docs(readme): the renamed commands — organization, projects, organization members ([6e92801](https://github.com/foldrun-io/foldrun-cli/commit/6e92801))
