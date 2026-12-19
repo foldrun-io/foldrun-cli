@@ -3075,8 +3075,8 @@ Options:
 `koder --help` for everything.
 
 === koder help library (exit 0)
-  koder library mv <kind>/<from> <kind>/<to>  rename a shared file or folder and update project references (--dry-run, --no-references, --json)
 
+  koder library mv <kind>/<from> <kind>/<to>  rename a shared file or folder and update project references (--dry-run, --no-references, --json)
   koder library           the organization's shared library on the platform: ls [skills|tools|hooks|knowledge|memory], cat <kind>/<path>, put <kind>/<path> (--file, else stdin), rm <kind>/<path> (asks)
   koder library skills ls | put <folder> | info <id> [version] | versions <id> | publish <id> <folder> | rm <id> [version]  Skills API on the key's project (--to <project>) or --organization; ls/versions take --page and --limit, ls takes --source, put takes --title, uploads take --once <key>, rm asks (--yes); --json prints the API response
   koder library new <kind>/<name>  a new one from the platform's template, as the Library page's New (--template <transport or gallery entry>, --language)
@@ -3261,8 +3261,8 @@ Options:
 `koder --help` for everything.
 
 === koder help project (exit 0)
-  koder project files mv <from> <to>  rename project source and update its references (--dry-run, --no-references, --json, --to <project>)
 
+  koder project files mv <from> <to>  rename project source and update its references (--dry-run, --no-references, --json, --to <project>)
   koder project         one deployed project's settings (--to) — also set <name|description|timezone|budget|compute|notify|network_enforce|owner|alerts|judge> <value> (compute vcpu <n> memory <GiB> disk <GiB>: this project's pool) (or <job>.<field>), clear <key>, pause [--reason] [--stop] / resume (the kill switch)
   koder project move --project <name> --to-organization <id> --preview [--json]  preview impact and capacity
   koder project move --project <name> (--to-organization <id> | --owner-email <email>) [--json]  send a move offer
