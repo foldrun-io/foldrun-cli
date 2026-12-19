@@ -193,3 +193,22 @@ test("compute at once is said to be on shared machines; called a ceiling only wh
   assert.match(o.out, /on shared machines/);
   assert.doesNotMatch(o.out, /up to your figure/, "a figure nothing holds the account to is not its ceiling");
 });
+
+test("wallet-only organizations see trust-based customer and retention figures", async (t) => {
+  const { run } = await import("../src/commands.mjs");
+  const lines: string[] = [];
+  t.mock.method(console, "log", (...args: unknown[]) => { lines.push(args.join(" ")); });
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    ...body, on: false, forSale: [], limits: [
+      { name: "end_customers", kind: "count", allowed: 10, used: 11, trustLevel: "new", phase: "enforced" },
+      { name: "history_days", kind: "amount", unit: "days", allowed: 7, trustLevel: "new", display: true },
+    ],
+  }));
+  assert.equal(await run("organization", ["limits"], { url: "https://limits.example.test", token: "test-token" }, "."), 0);
+  const out = lines.join("\n");
+  assert.match(out, /10 \(new trust\)/);
+  assert.match(out, /≥ 7 days \(new trust\)/);
+  assert.match(out, /over the account limit/);
+  assert.match(out, /Contact the operator/);
+  assert.doesNotMatch(out, /Starter|billing plans/);
+});
