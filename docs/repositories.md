@@ -1,10 +1,7 @@
 # Repositories
 
 An organization connects its GitHub or GitLab once, and its projects link a
-repository and a branch through that connection. What the link is for next
-(deploying on a push to that branch, checks on a pull request, koder
-cloning and pushing a branch) builds on it; today the link is kept and
-shown, and GitHub's pushes are recorded for that work.
+repository and a branch through that connection. A push to the linked branch deploys its new commit to every project following that branch with deploy on push enabled.
 
 <span id="connecting-the-team"></span>
 
@@ -56,9 +53,38 @@ follows one repository; linking another replaces it. The link lives with
 the project: a deploy never changes it, renaming the project keeps it, and
 deleting the project removes it.
 
+## Deploying a push
+
+The link follows the repository root. For a monorepo, choose a folder in
+Project settings → Repository or pass `--path projects/site` when linking.
+Deploy on push starts enabled. Turn it off with `foldrun project repo push off --to site`
+or the checkbox in Repository settings. A file-only install requires Postgres
+for push deploys. Existing GitLab links get their webhook the next time you link them.
+
+A push authorizes a deploy through the organization's link with project editor
+permissions. Changes that require an admin, including changes to the text of the project’s AGENTS.md instructions, are refused. The pusher can be outside the organization. Removing the person
+who linked the repository leaves that authority in place. Disable deploy on
+push, unlink the project, or disconnect the repository to stop automatic deploys.
+
+The worker fetches the exact commit, including the new head of a forced push.
+Tags and branch deletions leave the project alone. A newer received push
+supersedes a waiting deploy. The usual deployment checks, limits and project
+hooks apply. Runs, secrets, state, storage, agent memory and organization
+files stay in place. A manual deploy or a source edit lasts until the next push.
+
+The repository controls the project source, including removals. A deploy
+that would remove every agent and flow or more than half the deployed files
+stops and lists the removals. Review them in Repository settings or run
+`foldrun project repo deploys --to site`. To deploy that commit, use its
+recorded deploy ID with `foldrun project repo deploy <id> --confirm-deletes --to site`.
+GitHub shows a check run and GitLab shows a commit status. Versions records
+the commit, repository, branch, pusher and delivery. A provider reporting
+failure does not undo a deploy.
+
 ## Audit
 
-`repo.connected`, `repo.disconnected`, `repo.linked`, `repo.unlinked` and
+`repo.connected`, `repo.disconnected`, `repo.linked`, `repo.unlinked`,
+`repo.deploy_requested` (who requested a retry and the paths they confirmed), and
 `repo.installation_removed` (GitHub said the App was uninstalled) are in
 the organization's audit log.
 

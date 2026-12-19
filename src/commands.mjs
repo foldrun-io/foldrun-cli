@@ -2633,6 +2633,7 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved, previ
     issues: body.issues ?? [],
     warnings: body.warnings ?? [],
     blockedBy: body.blockedBy ?? [],
+    nextPushReplaces: body.nextPushReplaces === true,
     preserved: body.preserved ?? 0,
     commit: body.commit ?? null,
     // What the project's deploy.before / deploy.after hooks said (a refusal is a 403).
@@ -10557,6 +10558,7 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
     `    ${c.green("✓")} deployed${at?.commit ? ` ${c.dim(at.commit.slice(0, 8))}` : ""}` +
       `${plan.preserved ? c.dim(` · kept ${plan.preserved} file${plan.preserved === 1 ? "" : "s"} the agents own`) : ""}`,
   );
+  if (plan.nextPushReplaces) console.log("    The next push to the linked branch will replace this project source.");
   if (layout) writeStamp(layout, url, workspace, files);
   // The environments the agents need are built on the platform as the deploy
   // lands; wait for them here so a package that will not install is heard
@@ -41423,7 +41425,7 @@ async function teamGitCmd(positional, flags) {
  * `foldrun project repo` — the project's linked repository (FOL-767,
  * /v1/projects/<ws>/repo). `link <connection> <owner/name> [--branch b]`
  * links it (checked with GitHub or GitLab first; the default branch when
- * none is given), `unlink` removes the link. Nothing deploys on a push yet.
+ * none is given), `unlink` removes the link. Push deploys follow the linked branch.
  */
 async function workspaceRepoCmd(positional, flags, layout) {
   const url = platformFor(flags, "project repo");
@@ -41437,13 +41439,31 @@ async function workspaceRepoCmd(positional, flags, layout) {
       return 0;
     }
     if (!link) console.log(`\n  ${c.dim(`no repository linked to ${ws} · foldrun project repo link <connection> <owner/name> [--branch <b>] --to ${ws}`)}\n`);
-    else console.log(`\n  ${GIT_NAME[link.provider] ?? link.provider}  ${c.bold(link.repo)}  ${c.dim("branch")} ${link.branch}  ${c.dim(`linked by ${link.linkedBy} ${String(link.linkedAt).slice(0, 10)}`)}\n`);
+    else console.log(`\n  ${GIT_NAME[link.provider] ?? link.provider}  ${c.bold(link.repo)}  ${c.dim("branch")} ${link.branch}  ${plainText(link.path ?? "")}  ${link.deployOnPush === false ? "push off" : "push on"}  ${c.dim(`linked by ${link.linkedBy} ${String(link.linkedAt).slice(0, 10)}`)}\n`);
+    return 0;
+  }
+  if (verb === "deploys") {
+    const { deploys } = await remoteCall(url, flags, route + "/deploys");
+    if (flags.json) console.log(JSON.stringify({ deploys }, null, 2));
+    else for (const job of deploys) console.log(plainText(`${job.id}  ${job.createdAt}  ${job.sha}  ${job.status}  ${job.pusher}  ${job.reason ?? ""}`));
+    return 0;
+  }
+  if (verb === "deploy") {
+    if (!/^\d+$/.test(a ?? "") || b) throw new Error("project repo deploy takes a push deploy ID");
+    const result = await remoteCall(url, flags, route + "/deploys", { method: "POST", body: JSON.stringify({ id: Number(a), confirmDeletes: flags["confirm-deletes"] === true }) });
+    console.log(flags.json ? JSON.stringify(result, null, 2) : `Queued deploy ${result.deploy.id}`);
+    return 0;
+  }
+  if (verb === "push") {
+    if (!["on", "off"].includes(a) || b) throw new Error("project repo push takes on or off");
+    const result = await remoteCall(url, flags, route, { method: "PUT", body: JSON.stringify({ deployOnPush: a === "on" }) });
+    console.log(flags.json ? JSON.stringify(result, null, 2) : `Deploy on push ${a}`);
     return 0;
   }
   if (verb === "link") {
     if (!a || !b || more.length) throw new Error(`\`foldrun project repo link <connection> <owner/name> [--branch <b>] --to ${ws}\` — connections: \`foldrun organization git\`, repositories: \`foldrun organization git repos <connection>\``);
     if (flags.branch !== undefined && (typeof flags.branch !== "string" || !flags.branch)) throw new Error("--branch takes a branch name");
-    const { link } = await remoteCall(url, flags, route, { method: "PUT", body: JSON.stringify({ connectionId: a, repo: b, ...(typeof flags.branch === "string" ? { branch: flags.branch } : {}) }) });
+    const { link } = await remoteCall(url, flags, route, { method: "PUT", body: JSON.stringify({ connectionId: a, repo: b, ...(flags.path !== undefined && { path: flags.path }), ...(flags["no-deploy-on-push"] === true && { deployOnPush: false }), ...(typeof flags.branch === "string" ? { branch: flags.branch } : {}) }) });
     if (flags.json === true) {
       console.log(JSON.stringify({ link }, null, 2));
       return 0;

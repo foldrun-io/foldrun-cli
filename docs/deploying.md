@@ -24,13 +24,10 @@ the project page and its Versions show it.
 
 ## Your own GitHub or GitLab
 
-Keep the folder in your own repository and deploy it from CI with the
-commands above. A connected app — a push to your main branch deploys,
-other branches become previews, a check on every commit — is coming, for
-GitHub first, then GitLab. Until 17 October 2026 every project was also a
-git remote on the platform, with deploy keys, branch previews, a mirror and
-a GitHub push webhook; those went, and history moved to the platform's own
-snapshots (below).
+Link a branch in Project settings → Repository to deploy its exact commit
+on push. Select a folder for a project inside a monorepo. A manual deploy
+still works. The next push replaces its project source. See [Repositories](repositories)
+for permissions, deletion confirmation, commit checks, and retries.
 
 ## What a deploy checks
 
