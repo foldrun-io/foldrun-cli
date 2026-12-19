@@ -41484,7 +41484,7 @@ async function workspaceRepoCmd(positional, flags, layout) {
     if (flags.branch !== undefined && (typeof flags.branch !== "string" || !flags.branch)) throw new Error("--branch takes a branch name");
     const { link } = await remoteCall(url, flags, route, { method: "PUT", body: JSON.stringify({ connectionId: a, repo: b, ...(flags.path !== undefined && { path: flags.path }), ...(flags["no-deploy-on-push"] === true && { deployOnPush: false }), ...(typeof flags.branch === "string" ? { branch: flags.branch } : {}) }) });
     if (flags.json === true) {
-      console.log(JSON.stringify({ link, organizationRepo, folder: `projects/${ws}/` }, null, 2));
+      console.log(JSON.stringify({ link }, null, 2));
       return 0;
     }
     console.log(`\n  ${c.green("linked")} ${ws} → ${c.bold(link.repo)} ${c.dim("branch")} ${link.branch}\n`);
