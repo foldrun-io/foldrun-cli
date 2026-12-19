@@ -418,3 +418,7 @@ run parked at an approval gate counts as in flight. See [Deploying](deploying).
 Trying a change to a live desk without touching it is a second project —
 `foldrun deploy --to <project>-try`. Branch previews come back with the
 GitHub and GitLab app.
+
+## Links and backlinks
+
+Open a project or library document to see its **Links** and **Backlinks**. Links show the files named in its reference fields, flow steps and `[[wikilinks]]`. Backlinks show the files that refer to this document. Follow a path to open its file. The field and line number locate the reference. A missing target is marked **Broken link**. Both lists also appear in the file editor’s side panel.
