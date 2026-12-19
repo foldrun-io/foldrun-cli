@@ -14,6 +14,19 @@ The default branch is `main`. Organization instructions live in `AGENTS.md`, sha
 
 Cloning requires read access to every Project. With a Project-scoped key, use `foldrun deploy`. A push requires write access to every Project it changes. Creating a Project or changing Organization files requires an Organization owner or admin with access to every Project. Linking a Project to GitHub or GitLab makes its built-in folder read-only.
 
+## Land changes from an agent
+
+From an Organization clone, give each agent a session ref. For example:
+
+```sh
+git push origin HEAD:refs/agents/review-42
+foldrun project repo --land refs/agents/review-42 --json
+```
+
+The push itself asks the server to land the commit. The second command reads the outcome with the same API key. A session name accepts 1–128 letters, digits, underscores or hyphens. Its first accepted push binds it to that key.
+
+The server merges against current main and retries when another writer moves it. On conflict, main stays in place. The answer gives each conflicting path and its base, ours (main), and theirs (agent) blob IDs. A missing side is null. Fetch main, resolve the conflict on the agent branch, commit the resolution and push the new SHA to the same ref. If the merge asks you to retry, run `foldrun project repo --land` with the submitted SHA. If the server could not save the ref, retry the push. The server checks folder permissions and large deletions before advancing main. Project checks run during deployment. See the commit and deploy outcome under **Project settings → Repository**.
+
 ## Your own GitHub or GitLab
 
 An organization connects its GitHub or GitLab once, and its projects link a
