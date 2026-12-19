@@ -6,6 +6,10 @@ the thing you edit and deploy. **Storage** is bytes: what agents produce
 and what people upload — reports, CSVs, images, PDFs. This page is about the
 second.
 
+## Rename a stored file or folder
+
+Open a file in Storage and choose **Rename**, or choose **Rename** on a folder row. Review the paths and confirm. From the CLI, run `foldrun storage mv drafts/reports final/reports --to my-desk --dry-run` to preview, then remove `--dry-run` to apply. The storage index changes every path under the folder together. The bytes, provenance and secret marks stay with each file.
+
 ## Where it lives, from an agent's point of view
 
 An agent writes a deliverable to `workspace/storage/` (the older

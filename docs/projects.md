@@ -29,6 +29,12 @@ my-desk/
 
 Every one of those is optional except `AGENTS.md` and at least one agent.
 
+## Rename a file or folder
+
+In Files, choose the pencil beside a file or folder. Drag it onto a folder to move it. Review the affected paths before confirming. For an agent, skill, folder tool or hook, rename its containing folder. Its definition keeps its standard filename.
+
+The visual pages also have a **Rename** action. A rename updates project references by default. Use `foldrun project files mv agents/writer agents/editor --dry-run --to my-desk` to inspect the same change in the CLI. Remove `--dry-run` to apply it. Renaming a flow keeps its inbound address, token and trigger state. Scheduled runs use the new name. Runs already started keep their recorded name.
+
 <span id="the-account-around-it"></span>
 
 ## The organization around it
@@ -52,6 +58,8 @@ whole organization: `check`, `deploy`, `pull`, `status`, and `projects`.
 Organization admins with access to every project can edit the organization's
 `AGENTS.md` under Organization, sync it with `deploy` and `pull`, or use the
 [organization file API](api#organization).
+
+An organization owner or admin with access to every project can rename a shared item in Library or Files. Review the affected projects before confirming. From the CLI, use `foldrun library mv skills/old-name skills/new-name --dry-run`.
 
 Existing repositories with `workspaces/<name>/` still work. If the root
 contains both `projects/` and `workspaces/`, Foldrun asks you to consolidate
