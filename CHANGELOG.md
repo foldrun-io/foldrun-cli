@@ -12,6 +12,15 @@ edited by a person.
 
 <!-- releases -->
 
+## [80.0.1] — 2026-12-19
+
+- docs(readme): the renamed commands — organization, projects, organization members ([6e92801](https://github.com/foldrun-io/foldrun-cli/commit/6e92801))
+- test(shared): count the shared stream once it has arrived ([344fe72](https://github.com/foldrun-io/foldrun-cli/commit/344fe72))
+
+### deps
+
+- @foldrun/core 86.1.4 ([33717a3](https://github.com/foldrun-io/foldrun-cli/commit/33717a3))
+
 ## [80.0.0] — 2026-12-19
 
 ### Breaking changes
