@@ -12,6 +12,21 @@ edited by a person.
 
 <!-- releases -->
 
+## [80.0.0] — 2026-12-19
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 86.0.0, a new major. (c511e39)
+
+- Show applicable Fable coverage and ship the field reference ([f0c739a](https://github.com/foldrun-io/foldrun-cli/commit/f0c739a))
+- Forget an unconfirmed CLI key under the credential lock ([7668fa9](https://github.com/foldrun-io/foldrun-cli/commit/7668fa9))
+- Acknowledge replayable sign-ins after saving the credential ([677b9a0](https://github.com/foldrun-io/foldrun-cli/commit/677b9a0))
+
+### deps
+
+- @foldrun/core 86.1.0 ([6020d31](https://github.com/foldrun-io/foldrun-cli/commit/6020d31))
+- @foldrun/core 86.0.0 ([c511e39](https://github.com/foldrun-io/foldrun-cli/commit/c511e39))
+
 ## [79.1.0] — 2026-12-19
 
 ### New in the public API
