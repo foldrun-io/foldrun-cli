@@ -39,6 +39,7 @@ import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCo
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
+import { browserTrail, readLiveEvents, reportLiveControl } from "./report-live.mjs";
 import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount } from "./api-shapes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
 
@@ -3411,11 +3412,13 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   const routes = route && groupOf(url) ? credentialsDir() : null;
   const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
   const method = (init.method ?? "GET").toUpperCase();
+  // A live control write is transient. Never cache or repeat it, even on a busy response.
+  const transient = method === "POST" && /\/runs\/[^/]+\/live\/(input|control)$/.test(target.pathname);
   const needsAttachments = method === "GET" && await attachmentRead(target);
   const headers = {
     "user-agent": USER_AGENT,
     "foldrun-version": needsAttachments ? ATTACHMENTS_API : versionFor(target.origin),
-    ...(WRITE_METHODS.has(method) ? { "idempotency-key": crypto.randomUUID() } : {}),
+    ...(!transient && WRITE_METHODS.has(method) ? { "idempotency-key": crypto.randomUUID() } : {}),
     ...(token ? { authorization: `Bearer ${token}` } : {}),
     ...(init.headers ?? {}),
   };
@@ -3497,6 +3500,7 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
     }
     return answer;
   };
+  if (transient) return send();
   let res = await attempt();
   // The door's "busy" (FOL-477): the platform turned the request away before
   // starting anything — a deploy, a run start or an upload past the account's
@@ -41838,6 +41842,41 @@ async function reportLiveCmd(runId, flags, layout) {
   const url = platformFor(flags, "report live");
   if (!runId) throw new Error("`foldrun report <run-id> live [--agent <name>]`");
   const ws = await workspaceOfRun(url, flags, layout, runId);
+  const run = `/v1/projects/${enc(ws)}/runs/${enc(runId)}`;
+  const base = `${run}/live`;
+  if (flags.control) {
+    if (flags.file || flags.agent || flags.follow) throw new Error("Use --control alone with optional --session <id>");
+    flags = pinnedFlags(flags);
+    return reportLiveControl(flags.session, {
+      status: (clientId, session, signal) => remoteCall(url, flags, `${base}/control${session ? `?session=${enc(session)}` : ""}`, { signal, headers: { "x-live-client": clientId } }, { retry: false, seconds: 4 }),
+      control: (data, signal) => remoteCall(url, flags, `${base}/control`, { method: "POST", headers: { "x-live-client": data.clientId }, signal, redirect: "error", body: JSON.stringify(data) }, { retry: false, seconds: data.action === "renew" ? 4 : 12 }),
+      input: (body, signal, clientId) => remoteCall(url, flags, `${base}/input`, { method: "POST", headers: { "x-live-client": clientId }, signal, redirect: "error", body }, { retry: false, seconds: 3 }),
+      stream: (signal, session) => remoteStream(url, flags, `${base}/stream?session=${enc(session)}`, { method: "GET", signal }),
+      run: signal => remoteCall(url, flags, run, { signal }, { seconds: 4, retry: false }),
+      answer: body => remoteCall(url, flags, `${run}/answer`, { method: "POST", redirect: "error", body: JSON.stringify(body) }, { seconds: 6, retry: false }),
+    });
+  }
+  const selected = typeof flags.agent === "string" ? flags.agent : null;
+  const show = browserTrail(selected, (name, line) => (flags.file === "-" ? console.error : console.log)(`  ${plainText(name)}  ${plainText(line)}`));
+  const snapshot = () => remoteCall(url, flags, run, {}, { seconds: 4, retry: false }).then(show).catch(() => {});
+  await snapshot();
+  if (flags.follow === true) {
+    const ctrl = new AbortController();
+    // A quiet phase still has an elapsed time. Snapshots also cover a cut in the run stream.
+    let latest;
+    const refresh = setInterval(() => latest ? show(latest) : void snapshot(), 10_000);
+    void remoteStream(url, flags, `${run}/stream`, { method: "GET", signal: ctrl.signal })
+      .then(res => readLiveEvents(res, (event, data) => { if (event === "run") show(latest = data); })).catch(() => {}).finally(() => { latest = null; });
+    try {
+      const code = await reportLiveWatch(url, flags, ws, runId);
+      await snapshot(); // The last frame may precede the final copy-out.
+      return code;
+    } finally { clearInterval(refresh); ctrl.abort(); }
+  }
+  return reportLiveWatch(url, flags, ws, runId);
+}
+
+async function reportLiveWatch(url, flags, ws, runId) {
   const base = `/v1/projects/${enc(ws)}/runs/${enc(runId)}/live`;
   if (flags.follow === true) return reportLiveFollow(url, flags, ws, runId, typeof flags.agent === "string" ? flags.agent : null);
   const { agents = {} } = await remoteCall(url, flags, base);
@@ -43269,6 +43308,7 @@ export async function run(command, positional, flags, workspace, layout) {
     case "reject":
       return decideCmd(command, positional[0], flags, layout);
     case "report":
+      if (positional[1] === "live" && flags.control && positional.length > 2) throw new Error("Browser input belongs on stdin");
       if (positional[1] === "live") return reportLiveCmd(positional[0], flags, layout);
       if (positional[1] === "call") return reportCallCmd(positional[0], positional[2], flags, layout);
       if (positional[1] === "patch") return reportPatchCmd(positional[0], flags, layout);

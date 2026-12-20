@@ -1719,6 +1719,10 @@ Chrome. For any engine it can name a binary installed in the image at
 A version that is not installed falls back to the default build and says so
 on stderr.
 
+**Budget and memory.** An ordinary browse call has up to 300 s of work including setup, routing and output. Explicit waits, map and crawl can use the longer script allowance (up to 600 s including cleanup). Shorter operation and run limits still apply. On `outcome_unknown` a click or submission may have succeeded. Inspect the page before repeating it.
+
+Granting browse can raise the **whole cloud step’s** reserved memory and cost even if unused. With memory omitted, the larger of the normal default and `runner.memory_browse` (initially 2 GiB) applies before ceilings. An explicit `compute: {memory: 2Gi}` still respects caps. For reading only, use `web: {actions: [search, fetch]}`.
+
 **`live: true` — a page that outlives the call.** Normally each `web action=browse`
 call is its own short-lived process: it opens a fresh page, and when it ends
 the page goes with it. A `session` carries the *login* across calls (cookies
@@ -1819,8 +1823,8 @@ that serves the DevTools protocol — a Chrome started with
 
 On the platform, the page an agent's browser drives is **live on the run
 page** while the agent runs: under the agent, a panel shows what the browser
-shows, with the address it is on, marked `live`, and `last seen` once the
-call ends. The tool streams it — Chromium and Obscura send a frame when the
+shows, with the address it is on, marked `live`, and `last seen` when the
+view stops. The tool streams it — Chromium and Obscura send a frame when the
 page changes, Firefox and WebKit a screenshot a second, at most three frames
 a second either way — through the agent's own egress lease, which is what
 lets the platform put a frame on that run and no other. Frames are held five
@@ -1837,12 +1841,14 @@ frame of that agent it already has; only the newest frame is held, so a client t
 some gets the newest. `foldrun report <run-id> live --follow` follows it from
 a terminal. See [the API](api#runs--the-debug-loop).
 
+With `live: true` on eligible in-step Chrome or Chromium, viewing continues between calls, even on a static page. A cached picture alone cannot confirm that the browser is live. Credential steps suspend viewing for everyone until a fresh safe picture arrives. Controllable sessions disable video, HAR and tracing. For [shared control](browser#driving-the-cloud-browser) a person can take over between calls, or the agent can request help with [`ask_person` and `browser: true`](agents#asking-a-person-while-it-works).
+
 **The recording** is `video=true` on a call, or `web: {browse: video: true}` in
 the block to record every call. Once the run finishes, the run page plays it
 inline under the agent, beside any screenshots the agent took, and a video
 seeks because the archive serves byte ranges.
 
-**A call that signs in is never watched or kept.** A `login` action or a field
+**Automated credential steps suspend viewing.** A `login` action or a field
 filled from a secret turns the live view off for that call, and refuses
 `trace` and `har` (a trace keeps every field's value, a HAR every request
 body); a `video` the block asks for is skipped for that one call and says

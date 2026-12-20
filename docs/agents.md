@@ -135,7 +135,7 @@ their other model in `second_model:`). The gallery adds `docs` and `video`
 | | `history` | `recall_runs()` and `read_run(id)` — the project's last thirty finished runs | — |
 | | `desks` | `recall_desk_runs()` and `read_desk_run(id)` — the same, across the organization's *other* projects: ten recent runs each, named per line, up to 100 runs in all. Run records, not files: the way a digest agent reads what every desk concluded this week | — |
 | **Second opinion** | `debate` · `review` | `debate(topic, position?, context?)` — another provider's model argues an idea back; `review(diff | diff_path, paths?, instructions?)` — it reviews a change and lists what is wrong. Answered by `second_model:` ([below](#a-second-opinion-debate-and-review)) | the model in `second_model:` |
-| **People** | `ask` | `ask_person(question, options?)` — asks the person running the desk while it works and waits for the answer ([below](#asking-a-person-while-it-works)) | — |
+| **People** | `ask` | `ask_person(question, options?, browser?)` — asks the person running the desk while it works and waits for the answer ([below](#asking-a-person-while-it-works)) | — |
 | | `peers` | `peers_list()` and `peers_message(to, text)` — the other agents running beside it in its parallel group, and a message to one of them (or all), which reaches that agent after its next tool call ([below](#asking-a-colleague-beside-you)) | — |
 | **Installing** | `install` — every agent has it | `install(manager, packages)` — installs a missing program or library while it works: Debian packages (`apt`), Python (`pip`), Node (`npm`) ([below](#installing-what-an-agent-needs)) | `disallowedTools: [install]` removes it |
 | **Colleagues** | `agents:` · `subagents:` | not in `tools:` — their own fields: consult a colleague for an answer, or delegate a job to one that works with its own tools ([consult](#consulting-colleagues), [delegate](#delegating-to-a-sub-agent)) | — |
@@ -236,6 +236,14 @@ an agent asks at most three questions per try. An `ask:` on the flow line and an
 gate (`!`) park the run and cost nothing while parked — use `ask_person` for a
 question that only comes up halfway through, the flow line's `ask:` for one you
 know about before the agent starts.
+
+**Paid help in the browser.** Grant `tools: [web, ask]` and open one eligible cloud page with `live: true`. When the agent reaches a choice it cannot make, it can call `ask_person` with this input.
+
+```json
+{"question":"Please choose the delivery slot on the page, then hand it back.","browser":true}
+```
+
+The run stays active. **Needs you** and the inbox link to the waiting step. You can answer with recorded guidance before anyone takes control. After that only the holder can resolve it. Never put passwords or codes in an answer. The shared page stays visible. Waiting and driving share up to 300 paid seconds by default, subject to the remaining ask, funding and run limits. Expiry returns no answer. Inspect the page on handback. Approvals still use their own gate.
 
 **Messages into a running agent.** On the platform, a person can also say
 something to any running agent — the run page's box, `foldrun message
