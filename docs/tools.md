@@ -462,6 +462,7 @@ runtime:
 | `run` | the program beside this file. Omit it and a fenced code block in the body is the program (the single-file form) |
 | `args` | each argument and what it means — this is what the model reads |
 | `timeout` | seconds; without one the program runs until it finishes |
+| `galleryWeb` | The parser sets this flag automatically when it recognizes the gallery `web` tool. Leave it out of frontmatter. |
 | `interpreter` | what runs the file — `python3`, `bash`, `node` — when the extension does not say, or says wrong. `python3` (or `python`) means the tool's own environment when it has a `runtime:`, not the image's bare python |
 | `secrets` | the vault names the program reads, `[RESEND_API_KEY, EMAIL_FROM]` — granting the tool grants them, so the agent does not list them again; or `proxied` when the program sends through the egress proxy itself (reads `FOLDRUN_EGRESS`, sends `${NAME}`); the default, `materialised`, puts the real values in its environment. The names the agent's own model call uses (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, the `ANTHROPIC_*_MODEL` tiers, `CLAUDE_CODE_OAUTH_TOKEN`, `FOLDRUN_MODEL_KEY`) never replace the model's own settings, and `foldrun check` warns: script and API tools and `verify:` get the declared value under that name, but the agent's own shell sees the model's — give it another name (`MY_ANTHROPIC_KEY`), or run the model on it with `provider:` |
 | `outward` | `true` when the program makes something happen outside — sends, posts, orders. On a [test run](runs#test-runs) an agent granting it is handed no real secret at all, whatever their names |
@@ -1311,6 +1312,13 @@ self-hosted path is out for a paid service. Apify is not on this list: it is
 an actor marketplace, not a browser endpoint.
 
 ### The browser, in full
+
+The gallery tool gives a `browse` call a 300 s budget by default. Explicit
+waits can run longer, and crawls and maps have their own limits. A browser
+crash ends the call with `outcome_unknown` if an action may have happened.
+Check the page before repeating it. Steps that can browse get at least
+`runner.memory_browse` (2 GiB by default), subject to explicit memory
+requests and [operator limits](environment#operator-settings).
 
 Every argument, action and mode the gallery `web action=browse` takes. The first seven
 arguments are the original ones, so a call that passed only `url` behaves
