@@ -72,10 +72,11 @@ async function* records() {
 export async function reportLiveControl(selector, api) {
   const clientId = crypto.randomUUID();
   const list = await api.status(clientId, selector);
-  const choices = list.sessions ?? [list];
-  const initial = selector ? choices.find(s => s.session === selector) : choices.length === 1 && choices[0];
-  if (!initial?.session) throw new Error(`Choose --session <id> from the live sessions: ${choices.map(s => s.session).join(", ") || "none"}`);
-  const { session, generation, epoch, warning, creditsPerSec, remainingSec, maxAdditionalCredits } = initial;
+  const choices = list.sessions ?? [list.control];
+  const initial = selector ? choices.find(s => s.sessionId === selector) : choices.length === 1 && choices[0];
+  if (!initial?.sessionId) throw new Error(`Choose --session <id> from the live sessions: ${choices.map(s => s.sessionId).join(", ") || "none"}`);
+  let epoch = initial.epoch;
+  const { sessionId, generation, warning, creditsPerSec, remainingSec, maxAdditionalCredits } = initial;
   if (!warning || ![creditsPerSec, remainingSec, maxAdditionalCredits].every(Number.isFinite)) throw new Error("Missing browser warning or cost");
   console.error(`${warning}\n${creditsPerSec} credits/s · ${remainingSec}s left · at most ${maxAdditionalCredits} additional credits`);
   if (process.stdin.isTTY) throw new Error("Pipe control NDJSON on stdin to prevent terminal echo");
@@ -93,9 +94,11 @@ export async function reportLiveControl(selector, api) {
   const pulse = () => { clearTimeout(idle); idle = setTimeout(lost, 35_000); };
   const follow = (event, data) => {
     if (event === "done") return lost();
-    if (signal.aborted || data.session !== session) return;
+    if (signal.aborted || data.sessionId !== sessionId) return;
     if (event === "end" || event === "suspend" || data.generation !== generation) return lost();
     if (event === "control") {
+      if (data.epoch < epoch) return;
+      epoch = data.epoch;
       if (held && (data.epoch < held.epoch || (data.epoch === held.epoch && data.state === "claiming"))) return;
       if (held && (data.epoch !== held.epoch || data.state !== "held")) return lost();
       emit("status", data);
@@ -108,11 +111,11 @@ export async function reportLiveControl(selector, api) {
   };
   const heartbeat = async () => {
     try {
-      const next = await api.control({ ...held, action: "renew" }, signal);
+      const { control: next } = await api.control({ ...held, action: "renew" }, signal);
       if (!signal.aborted) {
         if (!next.mine || next.state !== "held" || next.epoch !== held.epoch || next.generation !== generation) return lost();
         emit("status", next);
-        renew = setTimeout(heartbeat, 5000);
+        renew = setTimeout(heartbeat, initial.renewMs ?? 5000);
       }
     } catch { if (!signal.aborted) lost(); }
   };
@@ -120,26 +123,27 @@ export async function reportLiveControl(selector, api) {
   process.stdout.on("error", lost);
   try {
     pulse();
-    const response = await api.stream(signal, session);
+    const response = await api.stream(signal, sessionId, clientId);
     void readLiveEvents(response, follow, pulse).then(lost, lost);
     emit("status", initial);
     for await (const r of records()) {
       signal.throwIfAborted();
       if (!held && r?.type === "take") {
         // Finish an in-flight take even on interrupt so we can discard its grant.
-        const grant = await api.control({ session, generation, epoch, clientId, action: "take", acknowledged: true });
+        const { control: grant } = await api.control({ sessionId, generation, epoch, clientId, action: "take", acknowledged: true });
         if (!grant.mine || !grant.controlId || grant.state !== "held") throw new Error("Browser control unavailable");
-        held = { session, generation, epoch: grant.epoch, clientId, controlId: grant.controlId };
+        held = { sessionId, generation, epoch: grant.epoch, clientId, controlId: grant.controlId };
         signal.throwIfAborted();
+        epoch = grant.epoch;
         firstSeq = grant.nextSeq ?? 1;
-        renew = setTimeout(heartbeat, 5000);
+        renew = setTimeout(heartbeat, initial.renewMs ?? 5000);
         emit("status", grant);
       } else if (held && (r?.type === "handback" || r?.type === "discard")) {
         if (r.type === "handback") {
-          const questions = agentsOf(await api.run(signal)).flatMap(step => step.questions ?? []);
-          question = questions.find(q => q.browser?.session === session && q.browser.generation === generation && !q.unanswered && q.answer == null)?.id;
-          signal.throwIfAborted();
           handback = true;
+          const questions = agentsOf(await api.run(signal)).flatMap(step => step.questions ?? []);
+          question = questions.find(q => q.browser?.sessionId === sessionId && q.browser.generation === generation && !q.unanswered && q.answer == null)?.id;
+          signal.throwIfAborted();
         }
         break;
       } else if (held && r?.type === "input") {
@@ -148,24 +152,29 @@ export async function reportLiveControl(selector, api) {
         if (!Array.isArray(events) || !events.length || events.length > 32) throw new Error("Expected 1–32 input events");
         const body = JSON.stringify({ ...held, firstSeq, frameId, pageEpoch, events });
         if (Buffer.byteLength(body) > 16384) throw new Error("Oversized input batch");
-        let ack = await api.input(body, signal, clientId).catch(err => {
+        const receipt = await api.input(body, signal).catch(err => {
           if (err.status >= 400 && err.status < 500) throw new Error(`Input refused (HTTP ${err.status}). Check the current frame and control status.`);
           return null;
         });
-        const until = Date.now() + 2000;
+        if (receipt && (!receipt.input?.batchId || receipt.input.accepted !== events.length || receipt.input.status !== "queued")) throw Error("Invalid input receipt");
+        let ack;
+        const until = Date.now() + 2300;
         while (!signal.aborted && (!ack || ack.outcome === "pending") && Date.now() < until) {
           await new Promise(resolve => setTimeout(resolve, 100));
           signal.throwIfAborted();
-          ack = await api.status(clientId, session, signal).catch(() => null);
+          ack = await api.status(clientId, sessionId, signal).then(r => r.control).catch(() => null);
           if (ack && (!ack.mine || ack.epoch !== held.epoch || ack.generation !== generation)) throw new Error("Browser control lost");
         }
         const applied = ack?.outcome === "applied" && ack.lastAck === firstSeq + events.length - 1;
         emit("ack", { outcome: applied ? "applied" : "outcome_unknown", lastAck: ack?.lastAck });
         if (applied) firstSeq += events.length;
         else {
-          const current = await api.status(clientId, session, signal);
+          const { control: current } = await api.status(clientId, sessionId, signal);
           if (!current.mine || current.generation !== generation || current.epoch !== held.epoch || current.outcome === "pending" || !Number.isSafeInteger(current.nextSeq)) throw new Error("outcome_unknown · control stopped");
-          uncertain = frameId;
+          // Discard even a newer picture seen during this batch. It may
+          // predate the last event. Keep bytes only for a subsequent refresh.
+          uncertain = frame?.frameId;
+          if (frame) frame = { digest: frame.digest, jpeg: frame.jpeg };
           firstSeq = current.nextSeq;
         }
       } else throw new Error("Expected take, then input, handback or discard");
@@ -176,11 +185,19 @@ export async function reportLiveControl(selector, api) {
     clearTimeout(renew);
     ctrl.abort();
     try {
-      if (handback && question) {
-        // The answer route obtains the release acknowledgement before resuming this ask.
-        await api.answer({ question, handback: true, clientId, controlId: held.controlId, epoch: held.epoch });
-        emit("status", { session, state: "idle", question });
-      } else if (held) emit("status", await api.control({ ...held, action: "release", discard: !handback }));
+      if (held) {
+        const mode = handback ? "handback" : "discard";
+        let { control } = await api.control({ ...held, action: "release", mode });
+        const end = Date.now() + 3000;
+        while (["releasing", "held"].includes(control.state) && Date.now() < end) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+          ({ control } = await api.status(clientId, sessionId));
+        }
+        if (control.sessionId !== sessionId || control.generation !== generation || control.epoch !== held.epoch + 1 ||
+            control.state !== (handback ? "idle" : "closed")) throw Error("Browser release unconfirmed. Read control status.");
+        if (question) await api.answer({ question, handback: true });
+        emit("status", { ...control, ...(question && { question }) });
+      }
     } finally {
       process.off("SIGINT", interrupt);
       process.stdout.off("error", lost);

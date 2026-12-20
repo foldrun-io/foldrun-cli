@@ -41848,10 +41848,12 @@ async function reportLiveCmd(runId, flags, layout) {
     if (flags.file || flags.agent || flags.follow) throw new Error("Use --control alone with optional --session <id>");
     flags = pinnedFlags(flags);
     return reportLiveControl(flags.session, {
-      status: (clientId, session, signal) => remoteCall(url, flags, `${base}/control${session ? `?session=${enc(session)}` : ""}`, { signal, headers: { "x-live-client": clientId } }, { retry: false, seconds: 4 }),
-      control: (data, signal) => remoteCall(url, flags, `${base}/control`, { method: "POST", headers: { "x-live-client": data.clientId }, signal, redirect: "error", body: JSON.stringify(data) }, { retry: false, seconds: data.action === "renew" ? 4 : 12 }),
-      input: (body, signal, clientId) => remoteCall(url, flags, `${base}/input`, { method: "POST", headers: { "x-live-client": clientId }, signal, redirect: "error", body }, { retry: false, seconds: 3 }),
-      stream: (signal, session) => remoteStream(url, flags, `${base}/stream?session=${enc(session)}`, { method: "GET", signal }),
+      status: (clientId, sessionId, signal) => remoteCall(url, flags, `${base}/control?clientId=${enc(clientId)}${sessionId ? `&sessionId=${enc(sessionId)}` : ""}`, { signal }, { retry: false, seconds: 4 }),
+      control: (data, signal) => remoteCall(url, flags, `${base}/control`, { method: "POST",
+        headers: data.action === "renew" ? {} : { "Idempotency-Key": crypto.randomUUID() },
+        signal, redirect: "error", body: JSON.stringify(data) }, { retry: false, seconds: data.action === "renew" ? 4 : 12 }),
+      input: (body, signal) => remoteCall(url, flags, `${base}/input`, { method: "POST", signal, redirect: "error", body }, { retry: false, seconds: 3 }),
+      stream: (signal, sessionId, clientId) => remoteStream(url, flags, `${base}/stream?sessionId=${enc(sessionId)}&clientId=${enc(clientId)}`, { method: "GET", signal }),
       run: signal => remoteCall(url, flags, run, { signal }, { seconds: 4, retry: false }),
       answer: body => remoteCall(url, flags, `${run}/answer`, { method: "POST", redirect: "error", body: JSON.stringify(body) }, { seconds: 6, retry: false }),
     });
@@ -41863,10 +41865,10 @@ async function reportLiveCmd(runId, flags, layout) {
   if (flags.follow === true) {
     const ctrl = new AbortController();
     // A quiet phase still has an elapsed time. Snapshots also cover a cut in the run stream.
-    let latest;
-    const refresh = setInterval(() => latest ? show(latest) : void snapshot(), 10_000);
+    let updated = 0;
+    const refresh = setInterval(() => { if (Date.now() - updated >= 10000) void snapshot(); }, 10_000);
     void remoteStream(url, flags, `${run}/stream`, { method: "GET", signal: ctrl.signal })
-      .then(res => readLiveEvents(res, (event, data) => { if (event === "run") show(latest = data); })).catch(() => {}).finally(() => { latest = null; });
+      .then(res => readLiveEvents(res, (event, data) => { if (event === "run") { updated = Date.now(); show(data); } })).catch(() => {}).finally(() => { updated = 0; });
     try {
       const code = await reportLiveWatch(url, flags, ws, runId);
       await snapshot(); // The last frame may precede the final copy-out.

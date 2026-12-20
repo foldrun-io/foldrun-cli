@@ -12,6 +12,8 @@ foldrun while you browse; pages load from your own connection.
 
 ## Driving the cloud browser
 
+The agent must open Chrome or Chromium with `live: true` inside the cloud step. Ordinary live viewing alone does not keep a page available for control between calls.
+
 On the run page, open the live Chrome or Chromium view. Check the site address, sandbox rate, time left and maximum additional credits. Between calls, choose **Take control**. A personal sign-in with permission to start runs and write to this Project is required. One person drives at a time. The agent waits while you use the page.
 
 **The agent uses this same browser. It can see the page and use your signed-in session. Other Project members watching live can see what you type if it appears on screen. The sandbox keeps billing while you take control.**

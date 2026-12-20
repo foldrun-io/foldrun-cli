@@ -761,38 +761,45 @@ test("projects demo POSTs { demo: true }", async () => {
 // returns sequence metadata, never the input or the holder's credentials.
 test("report live --control chooses a session, takes explicitly, drives once and releases on every exit", async () => {
   const shim = `
-    let stream, client, inputs = 0;
-    const page = {session:"s1",generation:1,pageEpoch:3,frameId:"f",jpeg:"AQ=="};
-    const state = {session:"s1",generation:1,epoch:4,state:"idle",warning:"Shared page",creditsPerSec:0.1,remainingSec:60,maxAdditionalCredits:6};
+    let stream, client, inputs = 0, releasing = false;
+    const page = {sessionId:"s1",generation:1,pageEpoch:3,frameId:"f",jpeg:"AQ=="};
+    const state = {sessionId:"s1",generation:1,epoch:4,state:"idle",warning:"Shared page",creditsPerSec:0.1,remainingSec:60,maxAdditionalCredits:6};
     globalThis.fetch = async (url, init) => {
       const {pathname:p, searchParams:q} = new URL(url);
       const data = JSON.parse(init.body || "{}");
       const h = new Headers(init.headers);
       if (p.endsWith("/live/stream")) return new Response(new ReadableStream({start(c) {
         stream = c;
+        if (process.env.MODE === "epoch") c.enqueue(new TextEncoder().encode("event: control\\ndata: "+JSON.stringify({...state,epoch:8})+"\\n\\n"));
         c.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify(page)+"\\n\\n"));
       }}), {headers:{"content-type":"text/event-stream"}});
       if (p.endsWith("/live/control") && !init.body) {
-        client = h.get("x-live-client");
-        return Response.json(!q.has("session") ? {sessions:[state,{...state,session:"s2"}]} : inputs ? {...state,epoch:5,mine:true,outcome:"applied",lastAck:1} : state);
+        client = q.get("clientId");
+        if (releasing) return Response.json({control:{sessionId:"s1",generation:1,epoch:6,state:"idle",inputs}});
+        return Response.json(!q.has("sessionId") ? {sessions:[state,{...state,sessionId:"s2"}]} : {control:inputs ? {...state,epoch:5,state:"held",mine:true,outcome:process.env.MODE === "unknown" ? "outcome_unknown" : "applied",lastAck:1,nextSeq:2} : state});
       }
-      if (p.endsWith("/runs/r")) return Response.json({agents:process.env.MODE === "ask" ? [{questions:[{id:"q1",browser:{session:"s1",generation:1}}]}] : []});
-      if (p.endsWith("/answer") && data.handback && data.question === "q1" && data.clientId === client && data.controlId === "private-id" && data.epoch === 5 && !data.answer) return Response.json({ok:true});
-      if (!client || client !== data.clientId || data.session !== "s1" || data.generation !== 1 || h.has("idempotency-key")) throw Error();
-      if (data.action === "take" && data.acknowledged && data.epoch === 4) {
+      if (p.endsWith("/runs/r")) return Response.json({agents:process.env.MODE === "ask" ? [{questions:[{id:"q1",browser:{sessionId:"s1",generation:1}}]}] : []});
+      if (p.endsWith("/answer") && data.handback && data.question === "q1" && !data.clientId && !data.controlId && !data.epoch && !data.answer) return Response.json({ok:true});
+      if (!client || client !== data.clientId || data.sessionId !== "s1" || data.generation !== 1 || h.has("idempotency-key") !== ["take","release"].includes(data.action)) throw Error();
+      if (data.action === "take" && data.acknowledged && data.epoch === (process.env.MODE === "epoch" ? 8 : 4)) {
         if (process.env.MODE === "lost") setTimeout(()=>stream.close(), 30);
-        return Response.json({...state,state:"held",epoch:5,controlId:"private-id",mine:true});
+        return Response.json({control:{...state,state:"held",epoch:process.env.MODE === "epoch" ? 9 : 5,controlId:"private-id",mine:true}});
       }
-      if (data.epoch !== 5 || data.controlId !== "private-id") throw Error();
+      if (data.epoch !== (process.env.MODE === "epoch" ? 9 : 5) || data.controlId !== "private-id") throw Error();
       if (p.endsWith("/live/input") && data.firstSeq === 1 && data.frameId === "f" && data.pageEpoch === 3 && data.events[0].text === "خصوصی") {
         inputs++;
-        return Response.json({outcome:process.env.MODE === "unknown" ? "outcome_unknown" : "pending"});
+        if (process.env.MODE === "unknown") stream.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify({...page,frameId:"newer"})+"\\n\\n"));
+        return Response.json({input:{batchId:"batch",accepted:1,status:"queued"}});
       }
-      if (data.action === "release") return Response.json({state:data.discard ? "closed" : "idle",inputs});
+      if (data.action === "release" && process.env.MODE === "confirm") {
+        releasing = true;
+        return Response.json({control:{...state,epoch:6,state:"releasing"}});
+      }
+      if (data.action === "release") return Response.json({control:{sessionId:"s1",generation:1,epoch:data.epoch+1,state:data.mode === "discard" ? "closed" : "idle",inputs}});
       throw Error();
     };`;
   const input = '{"type":"input","pageEpoch":3,"frameId":"f","events":[{"type":"text","text":"خصوصی"}]}\n';
-  for (const mode of ["ambiguous", "ask", "handback", "discard", "eof", "invalid", "lost", "signal", "unknown"]) {
+  for (const mode of ["ambiguous", "ask", "epoch", "confirm", "handback", "discard", "eof", "invalid", "lost", "signal", "unknown"]) {
     const bin = mode === "handback" ? path.join(ROOT, "bin/koder.mjs") : CLI;
     const p = spawn(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(shim), bin, "report", "r", "live", "--control", "--url", "https://example.org", "--token", "k", "--to", "desk", ...(mode === "ambiguous" ? [] : ["--session", "s1"])], { env: { ...ENV, MODE: mode }, timeout: 8000 });
     let out = "", err = "", sent = false;
@@ -801,19 +808,27 @@ test("report live --control chooses a session, takes explicitly, drives once and
       out += b;
       if (mode === "signal" && !sent && out.includes('"state":"held"')) { sent = true; p.kill("SIGINT"); }
     });
-    p.stdin.write('{"type":"take"}\n');
-    if (!["lost","signal"].includes(mode)) p.stdin.end(mode === "invalid" ? "خصوصی{\n" : mode === "eof" ? "" : input + JSON.stringify({type:mode === "ask" ? "handback" : mode}) + "\n");
+    if (mode === "epoch") {
+      p.stdout.on("data", () => {
+        if (!sent && out.includes('"epoch":8')) { sent = true; p.stdin.end('{"type":"take"}\n{"type":"handback"}\n'); }
+      });
+    } else {
+      p.stdin.write('{"type":"take"}\n');
+      if (mode === "unknown") p.stdin.end(input + input.replace('"f"', '"newer"'));
+      else if (!["lost","signal"].includes(mode)) p.stdin.end(mode === "invalid" ? "خصوصی{\n" : mode === "eof" ? "" : input + JSON.stringify({type:["ask","confirm"].includes(mode) ? "handback" : mode}) + "\n");
+    }
     const code = await new Promise(resolve => p.on("close", resolve));
     assert.doesNotMatch(out + err, /خصوصی|private-id/);
     if (mode === "ambiguous") { assert.match(err, /--session.*s1.*s2/); continue; }
     assert.match(err, /Shared page[\s\S]*0.1 credits\/s.*60s.*6 additional credits/);
-    assert.equal(code === 0, ["ask", "handback", "discard", "eof"].includes(mode), mode + out + err);
+    assert.equal(code === 0, ["ask", "handback", "discard", "eof", "epoch", "confirm"].includes(mode), mode + out + err);
     const replies = out.trim().split("\n").map(line => JSON.parse(line));
     assert.ok(replies.some(r => r.type === "frame"));
-    const drove = ["ask", "handback", "discard", "unknown"].includes(mode);
+    const drove = ["ask", "handback", "discard", "unknown", "confirm"].includes(mode);
+    if (mode === "unknown") assert.match(err, /Use the current live frame/);
     if (drove) assert.equal(replies.find(r => r.type === "ack")?.outcome, mode === "unknown" ? "outcome_unknown" : "applied");
-    if (mode === "ask") assert.deepEqual(replies.at(-1), { type: "status", state: "idle", session: "s1", question: "q1" });
-    else assert.deepEqual(replies.at(-1), { type: "status", state: mode === "handback" ? "idle" : "closed", inputs: Number(drove) }, mode + out + err);
+    if (mode === "ask") assert.deepEqual(replies.at(-1), { type: "status", state: "idle", sessionId: "s1", generation: 1, epoch: 6, inputs: 1, question: "q1" });
+    else assert.deepEqual(replies.at(-1), { type: "status", sessionId: "s1", generation: 1, epoch: mode === "epoch" ? 10 : 6, state: ["handback", "epoch", "confirm"].includes(mode) ? "idle" : "closed", inputs: Number(drove) }, mode + out + err);
   }
 });
 
