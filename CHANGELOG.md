@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [80.3.4] — 2026-12-20
+
+### docs
+
+- sync checks.md (flow/run-without-bash) ([22aacd4](https://github.com/foldrun-io/foldrun-cli/commit/22aacd4))
+
 ## [80.3.3] — 2026-12-20
 
 ### deps
