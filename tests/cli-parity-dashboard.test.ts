@@ -761,7 +761,7 @@ test("projects demo POSTs { demo: true }", async () => {
 // returns sequence metadata, never the input or the holder's credentials.
 test("report live --control chooses a session, takes explicitly, drives once and releases on every exit", async () => {
   const shim = `
-    let stream, client, inputs = 0, releasing = false, claiming = false;
+    let stream, client, inputs = 0, releasing = false, claiming = false, retryAt = 0;
     const page = {sessionId:"s1",generation:1,pageEpoch:3,frameId:"f",jpeg:"AQ=="};
     const state = {sessionId:"s1",generation:1,epoch:4,state:"idle",warning:"Shared page",creditsPerSec:0.1,remainingSec:60,maxAdditionalCredits:6};
     globalThis.fetch = async (url, init) => {
@@ -793,6 +793,17 @@ test("report live --control chooses a session, takes explicitly, drives once and
           claiming = false;
           return Response.json({control:{...state,epoch:5,state:"held",mine:true,controlId:"private-id"}});
         }
+        if (releasing && !retryAt) {
+          if (process.env.MODE === "forbidden") {
+            retryAt = 1;
+            return Response.json({error:"Status access denied"}, {status:403});
+          }
+          if (process.env.MODE === "confirm") {
+            retryAt = Date.now() + 1000;
+            return Response.json({}, {status:429,headers:{"Retry-After":"1"}});
+          }
+        }
+        if (Date.now() < retryAt) console.error("polled too early");
         if (releasing) return Response.json({control:{sessionId:"s1",generation:1,epoch:process.env.MODE === "wrongRelease" ? 7 : 6,state:"idle",inputs}});
         return Response.json(!q.has("sessionId") ? {sessions:[state,{...state,sessionId:"s2"}]} : {control:inputs ? {...state,epoch:5,state:"held",mine:true,outcome:process.env.MODE === "unknown" ? "outcome_unknown" : "applied",lastAck:1,nextSeq:2} : state});
       }
@@ -821,7 +832,7 @@ test("report live --control chooses a session, takes explicitly, drives once and
         releasing = true;
         throw Error("reply lost");
       }
-      if (data.action === "release" && process.env.MODE === "confirm") {
+      if (data.action === "release" && ["confirm","forbidden"].includes(process.env.MODE)) {
         releasing = true;
         return Response.json({control:{...state,epoch:6,state:"releasing"}});
       }
@@ -829,7 +840,7 @@ test("report live --control chooses a session, takes explicitly, drives once and
       throw Error();
     };`;
   const input = '{"action":"input","pageEpoch":3,"frameId":"f","events":[{"type":"text","text":"خصوصی"}]}\n';
-  for (const mode of ["overtaken", "replace", "wrongRelease", "releaseLost", "ambiguous", "claim", "large", "mismatch", "lookup", "takeLost", "cancel", "ask", "epoch", "confirm", "handback", "discard", "eof", "invalid", "lost", "signal", "unknown"]) {
+  for (const mode of ["forbidden", "overtaken", "replace", "wrongRelease", "releaseLost", "ambiguous", "claim", "large", "mismatch", "lookup", "takeLost", "cancel", "ask", "epoch", "confirm", "handback", "discard", "eof", "invalid", "lost", "signal", "unknown"]) {
     const bin = mode === "handback" ? path.join(ROOT, "bin/koder.mjs") : CLI;
     const p = spawn(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(shim), bin, "report", "r", "live", "--control", "--url", "https://example.org", "--token", "k", "--to", "desk", ...(mode === "ambiguous" ? [] : ["--session", "s1"])], { env: { ...ENV, MODE: mode }, timeout: 8000 });
     let out = "", err = "", sent = false;
@@ -859,6 +870,8 @@ test("report live --control chooses a session, takes explicitly, drives once and
     const replies = out.trim().split("\n").map(line => JSON.parse(line));
     if (mode === "overtaken") { assert.ok(!replies.some(r => r.state === "held")); assert.equal(replies.at(-1)?.epoch, 6); continue; }
     if (mode === "wrongRelease") { assert.match(err, /release unconfirmed/); continue; }
+    if (mode === "forbidden") { assert.match(err, /Status access denied/); continue; }
+    if (mode === "confirm") assert.doesNotMatch(err, /polled too early/);
     if (mode === "replace") assert.match(err, /download cancelled/);
     if (mode === "mismatch") {
       assert.match(err, /JPEG unavailable or changed/);

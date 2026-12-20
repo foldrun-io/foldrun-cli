@@ -258,9 +258,18 @@ export async function reportLiveControl(selector, api) {
           return null;
         });
         const end = Date.now() + 3000;
-        while ((!control || ["releasing", "held"].includes(control.state)) && Date.now() < end) {
-          await new Promise(resolve => setTimeout(resolve, 150));
-          control = await api.status(clientId, sessionId).then(r => r.control).catch(() => null);
+        let delay = 150;
+        while ((!control || ["releasing", "held"].includes(control.state)) && Date.now() + delay < end) {
+          await sleep(delay);
+          const remaining = end - Date.now();
+          if (remaining <= 0) break;
+          delay = 150;
+          control = await api.status(clientId, sessionId, AbortSignal.timeout(remaining)).then(r => r.control, error => {
+            if (error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) throw error;
+            delay = Math.max(delay, error.retryAfterMs ?? (error.status === 429 ? 1000 : 0));
+            if (Date.now() + delay >= end && (error.status === 429 || error.retryAfterMs)) throw error;
+            return null;
+          });
         }
         if (control?.sessionId !== sessionId || control.generation !== generation || control.epoch !== held.epoch + 1 ||
             control.state !== (handback ? "idle" : "closed")) throw Error("Browser release unconfirmed. Read control status.");
