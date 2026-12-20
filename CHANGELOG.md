@@ -12,6 +12,17 @@ edited by a person.
 
 <!-- releases -->
 
+## [80.3.5] — 2026-12-20
+
+### deps
+
+- @foldrun/core 87.0.0 (Claude-name routing, flow/run-without-bash, Bedrock cache points) ([47589f0](https://github.com/foldrun-io/foldrun-cli/commit/47589f0))
+- @foldrun/core 86.5.0 ([4902742](https://github.com/foldrun-io/foldrun-cli/commit/4902742))
+
+### docs
+
+- sync bundled docs (flow budget is a checkpoint; sub-agent jobs and launch caps) (#897) ([8346619](https://github.com/foldrun-io/foldrun-cli/commit/8346619))
+
 ## [80.3.4] — 2026-12-20
 
 ### docs
