@@ -99,7 +99,7 @@ export async function reportLiveControl(selector, api) {
   let fetching;
   const fetchFrame = async pending => {
     try {
-      const res = await api.jpeg(sessionId, signal);
+      const res = await api.jpeg(sessionId, AbortSignal.any([signal, pending.controller.signal]));
       const h = res.headers;
       if (res.status !== 200 || h.get("X-Foldrun-Live-Session") !== sessionId ||
           h.get("X-Foldrun-Live-Generation") !== String(generation)) throw Error();
@@ -132,12 +132,14 @@ export async function reportLiveControl(selector, api) {
       const jpeg = event === "frame" ? data.jpeg : refresh && frame?.jpeg;
       frame = jpeg && { ...data, jpeg };
       if (frame) {
+        fetching?.controller.abort();
         fetching = undefined;
         emit("frame", frame);
       } else if (fetching && refresh) {
         fetching.data = data;
       } else {
-        fetching = { data };
+        fetching?.controller.abort();
+        fetching = { data, controller: new AbortController() };
         void fetchFrame(fetching);
       }
     }
@@ -171,14 +173,14 @@ export async function reportLiveControl(selector, api) {
           // An unanswered POST may have granted control. Recover only our own grant for discard.
           const current = await api.status(clientId, sessionId).then(r => r.control).catch(() => null);
           if (current?.mine && current.sessionId === sessionId && current.generation === generation &&
-              current.epoch === claimEpoch && current.controlId) {
+              epoch <= claimEpoch && current.epoch === claimEpoch && current.controlId) {
             held = { sessionId, generation, epoch: claimEpoch, clientId, controlId: current.controlId };
           }
           throw error;
         }
         const claim = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
         for (;;) {
-          if (grant.sessionId !== sessionId || grant.generation !== generation || grant.epoch !== claimEpoch ||
+          if (grant.sessionId !== sessionId || grant.generation !== generation || grant.epoch !== claimEpoch || epoch > claimEpoch ||
               !grant.mine || !grant.controlId || (held && grant.controlId !== held.controlId) ||
               !["claiming", "held"].includes(grant.state)) throw new Error("Browser control unavailable");
           // A claiming grant can already be discarded, even if its idle ack races us.
@@ -188,7 +190,7 @@ export async function reportLiveControl(selector, api) {
           await sleep(150, undefined, { signal: claim });
           ({ control: grant } = await api.status(clientId, sessionId, claim));
         }
-        epoch = grant.epoch;
+        epoch = Math.max(epoch, grant.epoch);
         firstSeq = grant.nextSeq ?? 1;
         renew = setTimeout(heartbeat, initial.renewMs ?? 5000);
         emit("status", grant);
@@ -229,6 +231,7 @@ export async function reportLiveControl(selector, api) {
           // Discard even a newer picture seen during this batch. It may
           // predate the last event. Keep bytes only for a subsequent refresh.
           uncertain = frame?.frameId ?? frameId;
+          fetching?.controller.abort();
           fetching = undefined;
           if (frame) frame = { digest: frame.digest, jpeg: frame.jpeg };
           firstSeq = current.nextSeq;
@@ -248,13 +251,18 @@ export async function reportLiveControl(selector, api) {
     try {
       if (held) {
         const mode = handback ? "handback" : "discard";
-        let { control } = await api.control({ ...held, action: "release", mode });
+        // A lost reply can mean the owner already handed back. Confirm the
+        // exact transition before answering, without issuing another release.
+        let control = await api.control({ ...held, action: "release", mode }).then(r => r.control, error => {
+          if (error.status >= 400 && error.status < 500) throw error;
+          return null;
+        });
         const end = Date.now() + 3000;
-        while (["releasing", "held"].includes(control.state) && Date.now() < end) {
+        while ((!control || ["releasing", "held"].includes(control.state)) && Date.now() < end) {
           await new Promise(resolve => setTimeout(resolve, 150));
-          ({ control } = await api.status(clientId, sessionId));
+          control = await api.status(clientId, sessionId).then(r => r.control).catch(() => null);
         }
-        if (control.sessionId !== sessionId || control.generation !== generation || control.epoch !== held.epoch + 1 ||
+        if (control?.sessionId !== sessionId || control.generation !== generation || control.epoch !== held.epoch + 1 ||
             control.state !== (handback ? "idle" : "closed")) throw Error("Browser release unconfirmed. Read control status.");
         if (handback && question) await api.answer({ question, handback: true });
         emit("status", { ...control, ...(handback && question && { question }) });

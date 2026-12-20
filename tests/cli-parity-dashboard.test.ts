@@ -768,6 +768,11 @@ test("report live --control chooses a session, takes explicitly, drives once and
       const {pathname:p, searchParams:q} = new URL(url);
       const data = JSON.parse(init.body || "{}");
       const h = new Headers(init.headers);
+      if (process.env.MODE === "replace" && p.endsWith("/live")) {
+        init.signal.addEventListener("abort", () => console.error("download cancelled"));
+        stream.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify(page)+"\\n\\n"));
+        return new Promise(() => {});
+      }
       if (["large","mismatch"].includes(process.env.MODE)) {
         Object.assign(page, {jpeg:null, engine:"chromium", browser:{engine:"chromium",version:"153",fallbackReason:"missing"}, digest:"launch-and-pixels", jpegDigest:process.env.MODE === "mismatch" ? "bad" : "4bf5122f344554c5"});
         if (p.endsWith("/live") && q.get("sessionId") === "s1") return new Response(Uint8Array.of(1),
@@ -775,8 +780,9 @@ test("report live --control chooses a session, takes explicitly, drives once and
       }
       if (p.endsWith("/live/stream")) return new Response(new ReadableStream({start(c) {
         stream = c;
+        if (process.env.MODE === "replace") c.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify({...page,jpeg:null,digest:"old"})+"\\n\\n"));
         if (process.env.MODE === "epoch") c.enqueue(new TextEncoder().encode("event: control\\ndata: "+JSON.stringify({...state,epoch:8})+"\\n\\n"));
-        c.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify(page)+"\\n\\n"));
+        if (process.env.MODE !== "replace") c.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify(page)+"\\n\\n"));
         if (process.env.MODE === "large") c.enqueue(new TextEncoder().encode("event: refresh\\ndata: "+JSON.stringify({
           sessionId:page.sessionId, generation:page.generation, digest:page.digest, pageEpoch:3, frameId:"f"
         })+"\\n\\n"));
@@ -787,14 +793,18 @@ test("report live --control chooses a session, takes explicitly, drives once and
           claiming = false;
           return Response.json({control:{...state,epoch:5,state:"held",mine:true,controlId:"private-id"}});
         }
-        if (releasing) return Response.json({control:{sessionId:"s1",generation:1,epoch:6,state:"idle",inputs}});
+        if (releasing) return Response.json({control:{sessionId:"s1",generation:1,epoch:process.env.MODE === "wrongRelease" ? 7 : 6,state:"idle",inputs}});
         return Response.json(!q.has("sessionId") ? {sessions:[state,{...state,sessionId:"s2"}]} : {control:inputs ? {...state,epoch:5,state:"held",mine:true,outcome:process.env.MODE === "unknown" ? "outcome_unknown" : "applied",lastAck:1,nextSeq:2} : state});
       }
       if (p.endsWith("/runs/r") && process.env.MODE === "lookup") return new Response(null, {status:503});
-      if (p.endsWith("/runs/r")) return Response.json({agents:process.env.MODE === "ask" ? [{questions:[{id:"q1",browser:{sessionId:"s1",generation:1}}]}] : []});
+      if (p.endsWith("/runs/r")) return Response.json({agents:["ask","releaseLost","wrongRelease"].includes(process.env.MODE) ? [{questions:[{id:"q1",browser:{sessionId:"s1",generation:1}}]}] : []});
       if (p.endsWith("/answer") && data.handback && data.question === "q1" && !data.clientId && !data.controlId && !data.epoch && !data.answer) return Response.json({ok:true});
       if (!client || client !== data.clientId || data.sessionId !== "s1" || data.generation !== 1 || h.has("idempotency-key") !== ["take","release"].includes(data.action)) throw Error();
       if (data.action === "take" && data.acknowledged && data.epoch === (process.env.MODE === "epoch" ? 8 : 4)) {
+        if (process.env.MODE === "overtaken") {
+          stream.enqueue(new TextEncoder().encode("event: control\\ndata: "+JSON.stringify({...state,epoch:6})+"\\n\\n"));
+          await new Promise(resolve => setTimeout(resolve, 30));
+        }
         if (process.env.MODE === "lost") setTimeout(()=>stream.close(), 30);
         claiming = ["claim","cancel","takeLost"].includes(process.env.MODE);
         if (process.env.MODE === "takeLost") throw Error("response lost");
@@ -807,6 +817,10 @@ test("report live --control chooses a session, takes explicitly, drives once and
         if (process.env.MODE === "unknown") stream.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify({...page,frameId:"newer"})+"\\n\\n"));
         return Response.json({input:{batchId:"batch",accepted:1,status:"queued"}});
       }
+      if (data.action === "release" && ["releaseLost","wrongRelease"].includes(process.env.MODE)) {
+        releasing = true;
+        throw Error("reply lost");
+      }
       if (data.action === "release" && process.env.MODE === "confirm") {
         releasing = true;
         return Response.json({control:{...state,epoch:6,state:"releasing"}});
@@ -815,7 +829,7 @@ test("report live --control chooses a session, takes explicitly, drives once and
       throw Error();
     };`;
   const input = '{"action":"input","pageEpoch":3,"frameId":"f","events":[{"type":"text","text":"خصوصی"}]}\n';
-  for (const mode of ["ambiguous", "claim", "large", "mismatch", "lookup", "takeLost", "cancel", "ask", "epoch", "confirm", "handback", "discard", "eof", "invalid", "lost", "signal", "unknown"]) {
+  for (const mode of ["overtaken", "replace", "wrongRelease", "releaseLost", "ambiguous", "claim", "large", "mismatch", "lookup", "takeLost", "cancel", "ask", "epoch", "confirm", "handback", "discard", "eof", "invalid", "lost", "signal", "unknown"]) {
     const bin = mode === "handback" ? path.join(ROOT, "bin/koder.mjs") : CLI;
     const p = spawn(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(shim), bin, "report", "r", "live", "--control", "--url", "https://example.org", "--token", "k", "--to", "desk", ...(mode === "ambiguous" ? [] : ["--session", "s1"])], { env: { ...ENV, MODE: mode }, timeout: 8000 });
     let out = "", err = "", sent = false;
@@ -824,7 +838,7 @@ test("report live --control chooses a session, takes explicitly, drives once and
       out += b;
       if (mode === "signal" && !sent && out.includes('"state":"held"')) { sent = true; p.kill("SIGINT"); }
     });
-    if (mode === "large" || mode === "mismatch") {
+    if (mode === "large" || mode === "mismatch" || mode === "replace") {
       p.stdout.on("data", () => {
         if (!sent && out.includes('"jpeg":"AQ=="')) { sent = true; p.stdin.end('{"action":"take"}\n' + input + '{"action":"release","mode":"handback"}\n'); }
       });
@@ -841,8 +855,11 @@ test("report live --control chooses a session, takes explicitly, drives once and
     assert.doesNotMatch(out + err, /خصوصی|private-id/);
     if (mode === "ambiguous") { assert.match(err, /--session.*s1.*s2/); continue; }
     assert.match(err, /Shared page[\s\S]*0.1 credits\/s.*60s.*6 additional credits/);
-    assert.equal(code === 0, ["ask", "claim", "large", "handback", "discard", "eof", "epoch", "confirm"].includes(mode), mode + out + err);
+    assert.equal(code === 0, ["ask", "releaseLost", "replace", "claim", "large", "handback", "discard", "eof", "epoch", "confirm"].includes(mode), mode + out + err);
     const replies = out.trim().split("\n").map(line => JSON.parse(line));
+    if (mode === "overtaken") { assert.ok(!replies.some(r => r.state === "held")); assert.equal(replies.at(-1)?.epoch, 6); continue; }
+    if (mode === "wrongRelease") { assert.match(err, /release unconfirmed/); continue; }
+    if (mode === "replace") assert.match(err, /download cancelled/);
     if (mode === "mismatch") {
       assert.match(err, /JPEG unavailable or changed/);
       assert.ok(!replies.some(r => r.type === "frame"));
@@ -850,11 +867,11 @@ test("report live --control chooses a session, takes explicitly, drives once and
     }
     assert.ok(replies.some(r => r.type === "frame"));
     if (mode === "large") assert.equal(replies.filter(r => r.type === "frame").at(-1)?.browser?.fallbackReason, "missing");
-    const drove = ["ask", "claim", "large", "lookup", "handback", "discard", "unknown", "confirm"].includes(mode);
+    const drove = ["ask", "releaseLost", "replace", "claim", "large", "lookup", "handback", "discard", "unknown", "confirm"].includes(mode);
     if (mode === "unknown") assert.match(err, /Use the current live frame/);
     if (drove) assert.equal(replies.find(r => r.type === "ack")?.outcome, mode === "unknown" ? "outcome_unknown" : "applied");
-    if (mode === "ask") assert.deepEqual(replies.at(-1), { type: "status", state: "idle", sessionId: "s1", generation: 1, epoch: 6, inputs: 1, question: "q1" });
-    else assert.deepEqual(replies.at(-1), { type: "status", sessionId: "s1", generation: 1, epoch: mode === "epoch" ? 10 : 6, state: ["handback", "claim", "large", "epoch", "confirm"].includes(mode) ? "idle" : "closed", inputs: Number(drove) }, mode + out + err);
+    if (mode === "ask" || mode === "releaseLost") assert.deepEqual(replies.at(-1), { type: "status", state: "idle", sessionId: "s1", generation: 1, epoch: 6, inputs: 1, question: "q1" });
+    else assert.deepEqual(replies.at(-1), { type: "status", sessionId: "s1", generation: 1, epoch: mode === "epoch" ? 10 : 6, state: ["handback", "replace", "claim", "large", "epoch", "confirm"].includes(mode) ? "idle" : "closed", inputs: Number(drove) }, mode + out + err);
   }
 });
 
