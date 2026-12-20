@@ -588,8 +588,8 @@ test run. See [Test runs](runs#test-runs).
 
 An agent that declared `output: json` carries its parsed value as `data` beside
 `result`; an agent's `wait: event` carries what released it as `eventPayload`;
-and a run of a flow with `budget:` carries the cap it was held to as
-`budgetUsd`, stamped when it started. `memoryWrites` lists the memory files
+and a run of a flow with `budget:` carries its current checkpoint amount in
+`budgetUsd`, including any increase approved during the run. `memoryWrites` lists the memory files
 the run created or changed, project-relative, so what the agents decided
 to remember can be reviewed without diffing the folder.
 
