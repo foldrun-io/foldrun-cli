@@ -71,14 +71,27 @@ test("web.browse.session: is a warning naming vendor_session:", async () => {
   assert.doesNotMatch(r2.out, /vendor_session/);
 });
 
-test("engine chromium (the default) is compared with the platform's Chromium, not its Google Chrome", async () => {
-  const s = await serve(deployed(reader(`    user_agent: "${UA153}"`), "154.0.8037.58", "153.0.8010.12"));
+test("engine chromium is compared with the platform's Chromium, not its Google Chrome", async () => {
+  const pinned = `    engine: chromium\n    user_agent: "${UA153}"`;
+  const s = await serve(deployed(reader(pinned), "154.0.8037.58", "153.0.8010.12"));
   const r = await at(s.url, "check", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.doesNotMatch(r.out, /pins Chrome/, "Chrome/153 on Chromium 153 agrees");
-  const t = await serve(deployed(reader(`    user_agent: "${UA153}"`), "153.0.7999.1", "154.0.8037.58"));
+  const t = await serve(deployed(reader(pinned), "153.0.7999.1", "154.0.8037.58"));
   const r2 = await at(t.url, "check", "--to", "desk");
   t.close();
   assert.match(r2.out, /web\.browse\.user_agent pins Chrome 153, and the runner image's Chromium is 154/);
 });
+
+test("no engine named is the cloud's Google Chrome when the platform has it (FOL-821)", async () => {
+  const s = await serve(deployed(reader(`    user_agent: "${UA153}"`), "154.0.8037.58", "153.0.8010.12"));
+  const r = await at(s.url, "check", "--to", "desk");
+  s.close();
+  assert.match(r.out, /web\.browse\.user_agent pins Chrome 153, and the runner image's Chrome is 154/);
+  const t = await serve(deployed(reader(`    user_agent: "${UA153}"`), null, "153.0.8010.12"));
+  const r2 = await at(t.url, "check", "--to", "desk");
+  t.close();
+  assert.doesNotMatch(r2.out, /pins Chrome/, "no Chrome on the platform: Chromium 153 agrees");
+});
+

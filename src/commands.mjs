@@ -39,7 +39,6 @@ import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCo
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
-import { browserTrail, readLiveEvents, reportLiveControl } from "./report-live.mjs";
 import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount } from "./api-shapes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
 
@@ -41839,6 +41838,8 @@ async function workspacesDemoCmd(flags) {
  * with the page's address and whether the browser has closed.
  */
 async function reportLiveCmd(runId, flags, layout) {
+  // Loaded here, not at start: a koder session never needs it (cli-code-light ceilings).
+  const { browserTrail, readLiveEvents, reportLiveControl } = await import("./report-live.mjs");
   const url = platformFor(flags, "report live");
   if (!runId) throw new Error("`foldrun report <run-id> live [--agent <name>]`");
   const ws = await workspaceOfRun(url, flags, layout, runId);
