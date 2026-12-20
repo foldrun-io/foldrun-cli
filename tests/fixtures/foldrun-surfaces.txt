@@ -313,6 +313,7 @@ Options
   --customer <id>           invoke, agent run: which of your own users the run is for (FOL-168) — limits and blocks follow it; runs: only that customer's runs
   --reason "<text>"         customers block: why, kept on the block and the audit log
   --context <id>            invoke, agent run, code: a turn of that conversation — the first agent reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
+  --control                 report live: drive the shared page with NDJSON on stdin (action: take, input or release with mode handback or discard). Read status, frame and ack on stdout. Choose --session <id> when several are live. Watch without --control for browser phases, memory pressure and failures.
   --follow                  logs: keep tailing a live run (with --url: on the platform)
   --ws                      logs --follow, invoke --watch: follow over the run socket (one WebSocket) instead of the event stream
   --status <s>              runs, stop, rerun: only these statuses, comma-separated (failed, completed, awaiting-approval…)
@@ -816,6 +817,7 @@ Options
   --customer <id>           invoke, agent run: which of your own users the run is for (FOL-168) — limits and blocks follow it; runs: only that customer's runs
   --reason "<text>"         customers block: why, kept on the block and the audit log
   --context <id>            invoke, agent run, code: a turn of that conversation — the first agent reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
+  --control                 report live: drive the shared page with NDJSON on stdin (action: take, input or release with mode handback or discard). Read status, frame and ack on stdout. Choose --session <id> when several are live. Watch without --control for browser phases, memory pressure and failures.
   --follow                  logs: keep tailing a live run (with --url: on the platform)
   --ws                      logs --follow, invoke --watch: follow over the run socket (one WebSocket) instead of the event stream
   --status <s>              runs, stop, rerun: only these statuses, comma-separated (failed, completed, awaiting-approval…)
@@ -1378,6 +1380,7 @@ Options
   --customer <id>           invoke, agent run: which of your own users the run is for (FOL-168) — limits and blocks follow it; runs: only that customer's runs
   --reason "<text>"         customers block: why, kept on the block and the audit log
   --context <id>            invoke, agent run, code: a turn of that conversation — the first agent reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
+  --control                 report live: drive the shared page with NDJSON on stdin (action: take, input or release with mode handback or discard). Read status, frame and ack on stdout. Choose --session <id> when several are live. Watch without --control for browser phases, memory pressure and failures.
   --follow                  logs: keep tailing a live run (with --url: on the platform)
   --ws                      logs --follow, invoke --watch: follow over the run socket (one WebSocket) instead of the event stream
   --status <s>              runs, stop, rerun: only these statuses, comma-separated (failed, completed, awaiting-approval…)
@@ -2231,6 +2234,7 @@ Options
   --customer <id>           invoke, agent run: which of your own users the run is for (FOL-168) — limits and blocks follow it; runs: only that customer's runs
   --reason "<text>"         customers block: why, kept on the block and the audit log
   --context <id>            invoke, agent run, code: a turn of that conversation — the first agent reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
+  --control                 report live: drive the shared page with NDJSON on stdin (action: take, input or release with mode handback or discard). Read status, frame and ack on stdout. Choose --session <id> when several are live. Watch without --control for browser phases, memory pressure and failures.
   --follow                  logs: keep tailing a live run (with --url: on the platform)
   --ws                      logs --follow, invoke --watch: follow over the run socket (one WebSocket) instead of the event stream
   --status <s>              runs, stop, rerun: only these statuses, comma-separated (failed, completed, awaiting-approval…)
@@ -2770,6 +2774,7 @@ Options
   --customer <id>           invoke, agent run: which of your own users the run is for (FOL-168) — limits and blocks follow it; runs: only that customer's runs
   --reason "<text>"         customers block: why, kept on the block and the audit log
   --context <id>            invoke, agent run, code: a turn of that conversation — the first agent reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
+  --control                 report live: drive the shared page with NDJSON on stdin (action: take, input or release with mode handback or discard). Read status, frame and ack on stdout. Choose --session <id> when several are live. Watch without --control for browser phases, memory pressure and failures.
   --follow                  logs: keep tailing a live run (with --url: on the platform)
   --ws                      logs --follow, invoke --watch: follow over the run socket (one WebSocket) instead of the event stream
   --status <s>              runs, stop, rerun: only these statuses, comma-separated (failed, completed, awaiting-approval…)
@@ -3621,6 +3626,7 @@ Options
   --customer <id>           invoke, agent run: which of your own users the run is for (FOL-168) — limits and blocks follow it; runs: only that customer's runs
   --reason "<text>"         customers block: why, kept on the block and the audit log
   --context <id>            invoke, agent run, code: a turn of that conversation — the first agent reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
+  --control                 report live: drive the shared page with NDJSON on stdin (action: take, input or release with mode handback or discard). Read status, frame and ack on stdout. Choose --session <id> when several are live. Watch without --control for browser phases, memory pressure and failures.
   --follow                  logs: keep tailing a live run (with --url: on the platform)
   --ws                      logs --follow, invoke --watch: follow over the run socket (one WebSocket) instead of the event stream
   --status <s>              runs, stop, rerun: only these statuses, comma-separated (failed, completed, awaiting-approval…)
@@ -4149,6 +4155,7 @@ Options
   --customer <id>           invoke, agent run: which of your own users the run is for (FOL-168) — limits and blocks follow it; runs: only that customer's runs
   --reason "<text>"         customers block: why, kept on the block and the audit log
   --context <id>            invoke, agent run, code: a turn of that conversation — the first agent reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
+  --control                 report live: drive the shared page with NDJSON on stdin (action: take, input or release with mode handback or discard). Read status, frame and ack on stdout. Choose --session <id> when several are live. Watch without --control for browser phases, memory pressure and failures.
   --follow                  logs: keep tailing a live run (with --url: on the platform)
   --ws                      logs --follow, invoke --watch: follow over the run socket (one WebSocket) instead of the event stream
   --status <s>              runs, stop, rerun: only these statuses, comma-separated (failed, completed, awaiting-approval…)
@@ -4361,6 +4368,7 @@ work without one. `koder login` is for the hosted platform, or your own.
 Options:
   --apply                   report patch: put the patch into --dir (default this folder) after git apply --check, asking first unless --yes
   --dir <folder>            report patch: the folder --apply puts the patch into (default this one)
+  --control                 report live: drive the shared page with NDJSON on stdin (action: take, input or release with mode handback or discard). Read status, frame and ack on stdout. Choose --session <id> when several are live. Watch without --control for browser phases, memory pressure and failures.
   --agent <name>            code: the agent that works on the folder (default coder); report patch: whose patch, when several agents ran; export: that agent and what it grants; flow add: the agent a chain, parallel or router line adds; rerun: from the first place that agent has; report live: whose browser frame; source new: the agent the document belongs to
   --yes                     code: send the folder and apply the patch without asking (-p --local: let it change files and run commands in the folder); report patch: apply it without asking; approve, stop, rerun (bulk), pause --stop, flow rotate-hook, flow draft, assistant, history restore, restore <ws>, import, billing plan, project set name, organization remove, organization git disconnect, and every rm/revoke/unshare: skip the confirmation, deliberately (required with no terminal)
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, project vocabulary, flags, projects, projects show, agent ls, flow ls, agent import --list, backups requests, organization members, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
@@ -4897,6 +4905,7 @@ Options
   --customer <id>           invoke, agent run: which of your own users the run is for (FOL-168) — limits and blocks follow it; runs: only that customer's runs
   --reason "<text>"         customers block: why, kept on the block and the audit log
   --context <id>            invoke, agent run, code: a turn of that conversation — the first agent reads the earlier runs started with the same context (any id you choose, 1–200 printable characters); runs: only that conversation's runs
+  --control                 report live: drive the shared page with NDJSON on stdin (action: take, input or release with mode handback or discard). Read status, frame and ack on stdout. Choose --session <id> when several are live. Watch without --control for browser phases, memory pressure and failures.
   --follow                  logs: keep tailing a live run (with --url: on the platform)
   --ws                      logs --follow, invoke --watch: follow over the run socket (one WebSocket) instead of the event stream
   --status <s>              runs, stop, rerun: only these statuses, comma-separated (failed, completed, awaiting-approval…)

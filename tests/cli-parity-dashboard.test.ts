@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { setFlowTrigger, reorderFlowSteps } from "@foldrun/core";
 import { stepSource, pasteSteps, applyPatternEdit } from "@foldrun/core/flow-patterns";
@@ -757,6 +757,158 @@ test("projects demo POSTs { demo: true }", async () => {
   assert.deepEqual(writes(s).map((w) => w.body), [{ demo: true }]);
 });
 
+// Exercise both real entry points with an in-memory transport. The fixture only
+// returns sequence metadata, never the input or the holder's credentials.
+test("report live --control chooses a session, takes explicitly, drives once and releases on every exit", async () => {
+  const shim = `
+    let stream, client, inputs = 0, releasing = false, claiming = false, retryAt = 0;
+    const page = {sessionId:"s1",generation:1,pageEpoch:3,frameId:"f",jpeg:"AQ=="};
+    const state = {sessionId:"s1",generation:1,epoch:4,state:"idle",warning:"Shared page",creditsPerSec:0.1,remainingSec:60,maxAdditionalCredits:6};
+    globalThis.fetch = async (url, init) => {
+      const {pathname:p, searchParams:q} = new URL(url);
+      const data = JSON.parse(init.body || "{}");
+      const h = new Headers(init.headers);
+      if (process.env.MODE === "replace" && p.endsWith("/live")) {
+        init.signal.addEventListener("abort", () => console.error("download cancelled"));
+        stream.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify(page)+"\\n\\n"));
+        return new Promise(() => {});
+      }
+      if (["large","mismatch"].includes(process.env.MODE)) {
+        Object.assign(page, {jpeg:null, engine:"chromium", browser:{engine:"chromium",version:"153",fallbackReason:"missing"}, digest:"launch-and-pixels", jpegDigest:process.env.MODE === "mismatch" ? "bad" : "4bf5122f344554c5"});
+        if (p.endsWith("/live") && q.get("sessionId") === "s1") return new Response(Uint8Array.of(1),
+          {headers:{"X-Foldrun-Live-Session":"s1","X-Foldrun-Live-Generation":"1"}});
+      }
+      if (p.endsWith("/live/stream")) return new Response(new ReadableStream({start(c) {
+        stream = c;
+        if (process.env.MODE === "replace") c.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify({...page,jpeg:null,digest:"old"})+"\\n\\n"));
+        if (process.env.MODE === "epoch") c.enqueue(new TextEncoder().encode("event: control\\ndata: "+JSON.stringify({...state,epoch:8})+"\\n\\n"));
+        if (process.env.MODE !== "replace") c.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify(page)+"\\n\\n"));
+        if (process.env.MODE === "large") c.enqueue(new TextEncoder().encode("event: refresh\\ndata: "+JSON.stringify({
+          sessionId:page.sessionId, generation:page.generation, digest:page.digest, pageEpoch:3, frameId:"f"
+        })+"\\n\\n"));
+      }}), {headers:{"content-type":"text/event-stream"}});
+      if (p.endsWith("/live/control") && !init.body) {
+        client = q.get("clientId");
+        if (claiming) {
+          claiming = false;
+          return Response.json({control:{...state,epoch:5,state:"held",mine:true,controlId:"private-id"}});
+        }
+        if (releasing && !retryAt) {
+          if (process.env.MODE === "forbidden") {
+            retryAt = 1;
+            return Response.json({error:"Status access denied"}, {status:403});
+          }
+          if (process.env.MODE === "confirm") {
+            retryAt = Date.now() + 1000;
+            return Response.json({}, {status:429,headers:{"Retry-After":"1"}});
+          }
+        }
+        if (Date.now() < retryAt) console.error("polled too early");
+        if (releasing) return Response.json({control:{sessionId:"s1",generation:1,epoch:process.env.MODE === "wrongRelease" ? 7 : 6,state:"idle",inputs}});
+        return Response.json(!q.has("sessionId") ? {sessions:[state,{...state,sessionId:"s2"}]} : {control:inputs ? {...state,epoch:5,state:"held",mine:true,outcome:process.env.MODE === "unknown" ? "outcome_unknown" : "applied",lastAck:1,nextSeq:2} : state});
+      }
+      if (p.endsWith("/runs/r") && process.env.MODE === "lookup") return new Response(null, {status:503});
+      if (p.endsWith("/runs/r")) return Response.json({agents:["ask","releaseLost","wrongRelease"].includes(process.env.MODE) ? [{questions:[{id:"q1",browser:{sessionId:"s1",generation:1}}]}] : []});
+      if (p.endsWith("/answer") && data.handback && data.question === "q1" && !data.clientId && !data.controlId && !data.epoch && !data.answer) return Response.json({ok:true});
+      if (!client || client !== data.clientId || data.sessionId !== "s1" || data.generation !== 1 || h.has("idempotency-key") !== ["take","release"].includes(data.action)) throw Error();
+      if (data.action === "take" && data.acknowledged && data.epoch === (process.env.MODE === "epoch" ? 8 : 4)) {
+        if (process.env.MODE === "overtaken") {
+          stream.enqueue(new TextEncoder().encode("event: control\\ndata: "+JSON.stringify({...state,epoch:6})+"\\n\\n"));
+          await new Promise(resolve => setTimeout(resolve, 30));
+        }
+        if (process.env.MODE === "lost") setTimeout(()=>stream.close(), 30);
+        claiming = ["claim","cancel","takeLost"].includes(process.env.MODE);
+        if (process.env.MODE === "takeLost") throw Error("response lost");
+        if (process.env.MODE === "cancel") setTimeout(()=>stream.close(), 30);
+        return Response.json({control:{...state,state:claiming ? "claiming" : "held",epoch:process.env.MODE === "epoch" ? 9 : 5,controlId:"private-id",mine:true}});
+      }
+      if (data.epoch !== (process.env.MODE === "epoch" ? 9 : 5) || data.controlId !== "private-id") throw Error();
+      if (p.endsWith("/live/input") && data.firstSeq === 1 && data.frameId === "f" && data.pageEpoch === 3 && data.events[0].text === "خصوصی") {
+        inputs++;
+        if (process.env.MODE === "unknown") stream.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify({...page,frameId:"newer"})+"\\n\\n"));
+        return Response.json({input:{batchId:"batch",accepted:1,status:"queued"}});
+      }
+      if (data.action === "release" && ["releaseLost","wrongRelease"].includes(process.env.MODE)) {
+        releasing = true;
+        throw Error("reply lost");
+      }
+      if (data.action === "release" && ["confirm","forbidden"].includes(process.env.MODE)) {
+        releasing = true;
+        return Response.json({control:{...state,epoch:6,state:"releasing"}});
+      }
+      if (data.action === "release") return Response.json({control:{sessionId:"s1",generation:1,epoch:data.epoch+1,state:data.mode === "discard" ? "closed" : "idle",inputs}});
+      throw Error();
+    };`;
+  const input = '{"action":"input","pageEpoch":3,"frameId":"f","events":[{"type":"text","text":"خصوصی"}]}\n';
+  for (const mode of ["forbidden", "overtaken", "replace", "wrongRelease", "releaseLost", "ambiguous", "claim", "large", "mismatch", "lookup", "takeLost", "cancel", "ask", "epoch", "confirm", "handback", "discard", "eof", "invalid", "lost", "signal", "unknown"]) {
+    const bin = mode === "handback" ? path.join(ROOT, "bin/koder.mjs") : CLI;
+    const p = spawn(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(shim), bin, "report", "r", "live", "--control", "--url", "https://example.org", "--token", "k", "--to", "desk", ...(mode === "ambiguous" ? [] : ["--session", "s1"])], { env: { ...ENV, MODE: mode }, timeout: 8000 });
+    let out = "", err = "", sent = false;
+    p.stderr.on("data", b => err += b);
+    p.stdout.on("data", b => {
+      out += b;
+      if (mode === "signal" && !sent && out.includes('"state":"held"')) { sent = true; p.kill("SIGINT"); }
+    });
+    if (mode === "large" || mode === "mismatch" || mode === "replace") {
+      p.stdout.on("data", () => {
+        if (!sent && out.includes('"jpeg":"AQ=="')) { sent = true; p.stdin.end('{"action":"take"}\n' + input + '{"action":"release","mode":"handback"}\n'); }
+      });
+    } else if (mode === "epoch") {
+      p.stdout.on("data", () => {
+        if (!sent && out.includes('"epoch":8')) { sent = true; p.stdin.end('{"action":"take"}\n{"action":"release","mode":"handback"}\n'); }
+      });
+    } else {
+      p.stdin.write('{"action":"take"}\n');
+      if (mode === "unknown") p.stdin.end(input + input.replace('"f"', '"newer"'));
+      else if (!["lost","signal","cancel"].includes(mode)) p.stdin.end(mode === "invalid" ? "خصوصی{\n" : mode === "eof" ? "" : input + JSON.stringify({action:"release",mode:mode === "discard" ? "discard" : "handback"}) + "\n");
+    }
+    const code = await new Promise(resolve => p.on("close", resolve));
+    assert.doesNotMatch(out + err, /خصوصی|private-id/);
+    if (mode === "ambiguous") { assert.match(err, /--session.*s1.*s2/); continue; }
+    assert.match(err, /Shared page[\s\S]*0.1 credits\/s.*60s.*6 additional credits/);
+    assert.equal(code === 0, ["ask", "releaseLost", "replace", "claim", "large", "handback", "discard", "eof", "epoch", "confirm"].includes(mode), mode + out + err);
+    const replies = out.trim().split("\n").map(line => JSON.parse(line));
+    if (mode === "overtaken") { assert.ok(!replies.some(r => r.state === "held")); assert.equal(replies.at(-1)?.epoch, 6); continue; }
+    if (mode === "wrongRelease") { assert.match(err, /release unconfirmed/); continue; }
+    if (mode === "forbidden") { assert.match(err, /Status access denied/); continue; }
+    if (mode === "confirm") assert.doesNotMatch(err, /polled too early/);
+    if (mode === "replace") assert.match(err, /download cancelled/);
+    if (mode === "mismatch") {
+      assert.match(err, /JPEG unavailable or changed/);
+      assert.ok(!replies.some(r => r.type === "frame"));
+      continue;
+    }
+    assert.ok(replies.some(r => r.type === "frame"));
+    if (mode === "large") assert.equal(replies.filter(r => r.type === "frame").at(-1)?.browser?.fallbackReason, "missing");
+    const drove = ["ask", "releaseLost", "replace", "claim", "large", "lookup", "handback", "discard", "unknown", "confirm"].includes(mode);
+    if (mode === "unknown") assert.match(err, /Use the current live frame/);
+    if (drove) assert.equal(replies.find(r => r.type === "ack")?.outcome, mode === "unknown" ? "outcome_unknown" : "applied");
+    if (mode === "ask" || mode === "releaseLost") assert.deepEqual(replies.at(-1), { type: "status", state: "idle", sessionId: "s1", generation: 1, epoch: 6, inputs: 1, question: "q1" });
+    else assert.deepEqual(replies.at(-1), { type: "status", sessionId: "s1", generation: 1, epoch: mode === "epoch" ? 10 : 6, state: ["handback", "replace", "claim", "large", "epoch", "confirm"].includes(mode) ? "idle" : "closed", inputs: Number(drove) }, mode + out + err);
+  }
+});
+
+test("report live shows current-attempt browser evidence once, even without pictures", () => {
+  const shim = `
+    const events = ["browser.oom","browse.phase","browser.memory","browser.crash","browse.timeout","browser.oom","browser.copy_out_lost"]
+      .map(kind => ({browser:{kind,phase:"navigate",edge:"end",percent:90,limitBytes:1073741824,ms:123}}));
+    const run = {id:"r",status:"running",agents:[{agent:"scout",tryEventsFrom:1,events}]};
+    const sse = text => new Response(text,{headers:{"content-type":"text/event-stream"}});
+    globalThis.fetch = async url => {
+      const p = new URL(url).pathname;
+      if (p.endsWith("/live")) return Response.json({agents:{}});
+      if (p.endsWith("/live/stream")) return sse('event: done\\ndata: {"status":"completed"}\\n\\n');
+      if (p.endsWith("/stream")) return sse("event: run\\ndata: "+JSON.stringify(run)+"\\n\\n");
+      return Response.json(process.argv.includes("--follow") ? {agents:[]} : run);
+    };`;
+  for (const flags of [[], ["--follow"]]) {
+    const r = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(shim), CLI, "report", "r", "live", "--to", "desk", "--url", "https://example.org", "--token", "k", ...flags], { encoding:"utf8", env:ENV });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /navigate end · 123 ms[\s\S]*90%[\s\S]*browser.crash[\s\S]*browse.timeout[\s\S]*out of memory \(1 GiB\)[\s\S]*copy-out failed/);
+    assert.equal(r.stdout.match(/out of memory/g)?.length, 1);
+  }
+});
+
 test("report live lists the agents with frames and saves the newest one", async () => {
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
   const s = await serve({
@@ -850,7 +1002,7 @@ test("workspace vocabulary prints each list the editor completes", async () => {
 });
 
 test("help names every new verb, and never runs one", async () => {
-  for (const [cmd, want] of [["flow", /flow set[\s\S]*flow trigger[\s\S]*flow move[\s\S]*flow copy[\s\S]*flow paste[\s\S]*flow draft/], ["library", /foldrun library/], ["find", /foldrun find/], ["changelog", /foldrun changelog/], ["preferences", /foldrun preferences/], ["api", /api version/], ["billing", /billing plans[\s\S]*top-up[\s\S]*billing card/], ["history", /history restore/], ["secrets", /--kind file\|ssh\|api\|service-account\|m2m[\s\S]*secrets clients/], ["schedule", /schedule tick/], ["projects", /projects demo/], ["report", /report <run-id> live[\s\S]*--follow/]] as const) {
+  for (const [cmd, want] of [["flow", /flow set[\s\S]*flow trigger[\s\S]*flow move[\s\S]*flow copy[\s\S]*flow paste[\s\S]*flow draft/], ["library", /foldrun library/], ["find", /foldrun find/], ["changelog", /foldrun changelog/], ["preferences", /foldrun preferences/], ["api", /api version/], ["billing", /billing plans[\s\S]*top-up[\s\S]*billing card/], ["history", /history restore/], ["secrets", /--kind file\|ssh\|api\|service-account\|m2m[\s\S]*secrets clients/], ["schedule", /schedule tick/], ["projects", /projects demo/], ["report", /report <run-id> live[\s\S]*--follow[\s\S]*--control/]] as const) {
     const r = await cli([cmd, "--help"]);
     assert.equal(r.code, 0);
     assert.match(r.out, want, cmd);
