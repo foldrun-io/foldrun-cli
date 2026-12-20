@@ -18,6 +18,18 @@ test("cloudBrowseBlock: the site locks are kept, other settings named, a vendor 
   assert.match((cloudBrowseBlock({ error: "bad" }) as any).problem, /bad/);
 });
 
+test("a supported call overrides an unsupported default while keeping both locks", () => {
+  const block = cloudBrowseBlock({ settings: { engine: "firefox", allowed_domains: ["*.example.com"], deny: ["click"] } });
+  assert.ok("notes" in block);
+  const call = { action: "browse", url: "https://a.example.com" };
+  assert.ok("problem" in cloudBrowseBody(call, block));
+  assert.deepEqual(cloudBrowseBody({ ...call, browser: "chrome" }, block), {
+    body: { url: call.url, mode: "markdown", engine: "chrome", allowed_domains: ["*.example.com"] },
+  });
+  const denied = cloudBrowseBody({ ...call, engine: "chromium", steps: [{ click: "#go" }] }, block);
+  assert.ok("problem" in denied && /deny holds click/.test(denied.problem));
+});
+
 test("cloudBrowseBody: browse only, http(s), known keys, at most 5 steps; locks go with every call", () => {
   assert.deepEqual(cloudBrowseBody({ action: "browse", url: "https://a.example/x", steps: [{ click: "#go" }] }, { allowed: ["*.a.example"] }), {
     body: { url: "https://a.example/x", mode: "markdown", steps: [{ click: "#go" }], allowed_domains: ["*.a.example"] },

@@ -61,8 +61,6 @@ export function cloudBrowseBlock(read) {
       const l = list(v);
       if (!l) return { problem: "this agent's web.browse deny is not a list of actions" };
       deny = l.map((x) => x.toLowerCase());
-    } else if (k === "engine" && !["chrome", "chromium"].includes(v)) {
-      return { problem: "This cloud browser supports chrome and chromium. Run this agent in a cloud turn for other engines." };
     } else if (k !== "engine" && k !== "version") notes.push(`${k}: not applied by the cloud browse door`);
   }
   const { engine, version } = read?.settings ?? {};
