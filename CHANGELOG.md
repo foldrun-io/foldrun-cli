@@ -12,6 +12,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [80.3.6] — 2026-12-20
+
+### docs
+
+- sync tools.md — browse budget, crash and memory (FOL-820) ([049e6f2](https://github.com/foldrun-io/foldrun-cli/commit/049e6f2))
+
 ## [80.3.5] — 2026-12-20
 
 ### deps
