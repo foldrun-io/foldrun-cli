@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
-import { CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
+import { browserDetails, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
@@ -41840,21 +41840,23 @@ async function reportLiveCmd(runId, flags, layout) {
   const ws = await workspaceOfRun(url, flags, layout, runId);
   const base = `/v1/projects/${enc(ws)}/runs/${enc(runId)}/live`;
   if (flags.follow === true) return reportLiveFollow(url, flags, ws, runId, typeof flags.agent === "string" ? flags.agent : null);
-  const { agents = {} } = await remoteCall(url, flags, base);
+  const { agents = {}, browsers = {} } = await remoteCall(url, flags, base);
   const names = Object.keys(agents);
   let agent = typeof flags.agent === "string" ? flags.agent : names.length === 1 ? names[0] : null;
   if (!agent) {
     if (!names.length) {
+      for (const n of Object.keys(browsers)) console.log(`  ${c.bold(plainText(n))}  ${browserDetails(browsers[n])}`);
       console.log(`\n  ${c.dim(`no live browser frames for ${runId} — a step's browser posts them while it runs`)}\n`);
       return 0;
     }
     console.log();
-    for (const n of names) console.log(`  ${c.bold(n)}  ${c.dim(`last frame ${when(agents[n])}`)}`);
+    for (const n of names) console.log(`  ${c.bold(n)}  ${c.dim(`last frame ${when(agents[n])}${browsers[n] ? " · " + browserDetails(browsers[n]) : ""}`)}`);
     console.log(`\n  ${c.dim(`foldrun report ${runId} live --agent <name> saves its newest frame`)}\n`);
     return 0;
   }
   const res = await remoteFetch(url, `${base}?agent=${enc(agent)}`, {}, { token: await renewedToken(url, flags), seconds: timeoutSeconds(flags) });
   if (res.status === 204) {
+    if (browsers[agent] && flags.file !== "-") console.log(browserDetails(browsers[agent]));
     console.log(`\n  ${c.dim(`${agent} has no frame — its browser has not shown anything yet`)}\n`);
     return 0;
   }
@@ -41874,8 +41876,10 @@ async function reportLiveCmd(runId, flags, layout) {
       return res.headers.get("x-live-url") ?? "";
     }
   })();
+  const engine = browserDetails({ engine: res.headers.get("x-live-engine") ?? browsers[agent]?.engine, version: res.headers.get("x-live-version"), fallbackReason: res.headers.get("x-live-fallback-reason") });
   const code = writeDownload(bytes, `${runId}-${agent}.jpg`, flags, `${runId} · ${agent} live`);
-  if (flags.file !== "-") console.log(`  ${c.dim(`${page || "(no address)"} · ${res.headers.get("x-live-engine") ?? "?"} · ${when(res.headers.get("x-live-at"))}${res.headers.get("x-live-ended") === "1" ? " · browser closed" : ""}`)}\n`);
+  if (flags.file === "-") console.error(engine);
+  else console.log(`  ${c.dim(`${page || "(no address)"} · ${engine} · ${when(res.headers.get("x-live-at"))}${res.headers.get("x-live-ended") === "1" ? " · browser closed" : ""}`)}\n`);
   return code;
 }
 
@@ -42039,13 +42043,14 @@ async function reportLiveFollow(url, flags, ws, runId, agent) {
             if (event === "frame") {
               const page = plainText(String(d.url ?? "")) || "(no address)";
               const stamp = c.dim(String(d.at ?? "").slice(11, 19));
+              const engine = browserDetails(d.browser ?? d);
               if (typeof d.jpeg !== "string") {
-                console.log(`  ${stamp}  ${c.bold(who)}  ${page}  ${c.dim(`frame too large to send here — foldrun report ${runId} live --agent ${who} saves it`)}`);
+                console.log(`  ${stamp}  ${c.bold(who)}  ${page}  ${c.dim(`${engine} · frame too large to send here — foldrun report ${runId} live --agent ${who} saves it`)}`);
                 continue;
               }
               const bytes = Buffer.from(d.jpeg, "base64");
               const to = save(who, bytes);
-              console.log(`  ${stamp}  ${c.bold(who)}  ${page}  ${c.dim(`${plainText(String(d.engine ?? ""))} · ${humanBytes(bytes.length)} → ${to}`)}`);
+              console.log(`  ${stamp}  ${c.bold(who)}  ${page}  ${c.dim(`${engine} · ${humanBytes(bytes.length)} → ${to}`)}`);
             } else if (event === "end") {
               console.log(`  ${c.dim(String(d.at ?? "").slice(11, 19))}  ${c.bold(who)}  ${c.dim("browser closed")}`);
             } else if (event === "done") {

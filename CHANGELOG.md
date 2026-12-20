@@ -10,6 +10,14 @@ changes. Pre-releases (`1.3.0-rc.1`) are published under npm's `next` tag.
 Entries are drafted from the commit subjects by `npm run release` and then
 edited by a person.
 
+## [Unreleased]
+
+### Changed
+
+- Cloud browsing defaults to Google Chrome stable. `foldrun report <run-id> live`
+  and `--follow` show the actual browser, its version and why it switched to
+  Chromium when applicable. Local browser defaults are unchanged.
+
 <!-- releases -->
 
 ## [81.0.0] — 2026-12-20

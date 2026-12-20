@@ -608,10 +608,13 @@ failure comes as the error object (`{"type": "error", ...}`) in that `200`
 body, not as an error status. Check `type` when a request may run that long,
 or stream.
 
-The result block is `web_browse_tool_result`, with content
-`{type: "web_browse_result", url, text}` (or `screenshot: {media_type,
-data}`), or `{type: "web_browse_tool_result_error", error_code}`; the
-stock Anthropic SDKs keep it and send it back as it is. `usage.server_tool_use`
+The `web_browse_tool_result` block contains
+`{type: "web_browse_result", url, text, browser?}`. A screenshot replaces
+`text` with `screenshot: {media_type, data}`. The optional [`browser`
+record](api#browser-launch-details) identifies the engine and version that
+ran and any fallback reason. An error returns
+`{type: "web_browse_tool_result_error", error_code}`.
+The stock Anthropic SDKs keep the block and send it back as it is. `usage.server_tool_use`
 adds `web_browse_requests`. **`outcome_unknown`** means the browser
 may already have acted (an action ran, then something failed or was cut off):
 the call is never repeated for you, and should not be repeated without
@@ -815,9 +818,13 @@ curl "$GATEWAY/v1/code?wait=30" -H "x-api-key: $KEY" -H "content-type: applicati
   -d '{"input": {"command": "uname -a && python3 --version"}}'
 ```
 
-The same browser call without a model: `POST $GATEWAY/v1/browse` with
-`{url, steps?, mode?, allowed_domains?, blocked_domains?}` answers `{url,
-text}` or `{url, screenshot}` (what `foldrun code`'s cloud browser uses).
+To browse without a model, use the same endpoint as the cloud browser in
+`foldrun code`. Send `POST $GATEWAY/v1/browse` with
+`{url, steps?, mode?, allowed_domains?, blocked_domains?, engine?, browser?, version?}`.
+Set `engine` (or its alias `browser`) to `chrome` or `chromium`. An optional
+`version` requires that build or channel. The response is `{url, text, browser?}`
+or `{url, screenshot, browser?}`. The optional [`browser` record](api#browser-launch-details)
+reports the actual engine, version and any fallback reason.
 Errors are the same codes, as `400` (`invalid_tool_input`), `429`, `502`
 (`outcome_unknown`, `url_not_accessible`), `504` (`timeout`). Send an
 `Idempotency-Key` header to make a retry safe: the same key (from the same

@@ -17,7 +17,11 @@ agent the same browser as a tool: `web` with `action: browse`, the same tool
 and the same arguments a deployed agent's `web` tool takes, run in this
 window. You see every page it opens, and you can take over. It is offered once
 `foldrun browser setup` has run; each call is asked like any other tool.
-A session in the cloud browses in the cloud, as any agent in a run does.
+A cloud session uses Google Chrome stable by default. The host checks Chrome
+before opening the page. If Chrome is unavailable or a feature such as
+unpacked extensions needs Chromium, the browser view shows Chromium and
+the reason. Reconnecting to a live page keeps that browser. See
+[Engines](tools.md#engines) for explicit choices and strict version pins.
 
 ### Who is driving the window
 
@@ -51,7 +55,7 @@ What a call cannot do on this computer is refused by name, never dropped:
 | On this computer | In the cloud |
 |---|---|
 | `browse`, every option below | `search`, `fetch`, `crawl`, `map`, `extract`, `answer`, `monitor` too |
-| Google Chrome (`browser: chrome`) | chromium, firefox, safari (webkit), lightpanda, obscura |
+| Google Chrome (`browser: chrome`) | Google Chrome stable by default, plus Chromium, Firefox, Safari (WebKit), Lightpanda and Obscura |
 | the page stays open between calls (`live: true`); `live: end` closes the window | `live` as you choose |
 | — | `session` (a browser and profile of its own for the run): here every call shares the one window and its sign-ins; a page of its own is a tab, `actions: [{"tab": "new", "label": "prices", "url": "…"}]`, then `[{"tab": "prices"}]` |
 | — | options that name a secret from the vault: `proxy`, `captcha` (and `captcha_solver`), `cookies`, `auth`, `state_key` |

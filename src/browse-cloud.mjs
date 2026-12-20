@@ -25,6 +25,9 @@ export const CLOUD_WEB_DEFINITION = {
       action: { type: "string", enum: ["browse"], description: "browse" },
       url: { type: "string", description: "The page, http(s)" },
       steps: { type: "array", maxItems: STEPS_MAX, items: { type: "object" }, description: "What to do on the page before reading it" },
+      engine: { type: "string", enum: ["chrome", "chromium"], description: "Cloud default is Google Chrome stable" },
+      browser: { type: "string", enum: ["chrome", "chromium"], description: "Same as engine" },
+      version: { type: "string", description: "Require an installed build or Chrome release channel" },
       mode: { type: "string", enum: ["markdown", "text", "screenshot"], description: "What comes back. Default: markdown" },
     },
     required: ["action", "url"],
@@ -36,7 +39,7 @@ export const CLOUD_WEB_DEFINITION = {
  * The agent's web.browse block in a cloud browser: its site lock is sent with every call and its denied actions are
  * held here; any other setting is not kept by this door and is named, never silently dropped.
  * @param {{ settings?: Record<string, any>, rest?: unknown, error?: string }} read core readBrowseSettings
- * @returns {{ allowed?: string[], deny?: string[], notes: string[] } | { problem: string }}
+ * @returns {{ allowed?: string[], deny?: string[], engine?: string, version?: string, notes: string[] } | { problem: string }}
  */
 export function cloudBrowseBlock(read) {
   if (read?.error) return { problem: `this agent's web.browse block: ${read.error}` };
@@ -58,14 +61,15 @@ export function cloudBrowseBlock(read) {
       const l = list(v);
       if (!l) return { problem: "this agent's web.browse deny is not a list of actions" };
       deny = l.map((x) => x.toLowerCase());
-    } else notes.push(`${k}: not applied by the cloud browse door`);
+    } else if (k !== "engine" && k !== "version") notes.push(`${k}: not applied by the cloud browse door`);
   }
-  return { ...(allowed ? { allowed } : {}), ...(deny ? { deny } : {}), notes };
+  const { engine, version } = read?.settings ?? {};
+  return { ...(engine ? { engine } : {}), ...(version ? { version } : {}), ...(allowed ? { allowed } : {}), ...(deny ? { deny } : {}), notes };
 }
 
 /**
  * The request body for one call, or why it may not go.
- * @param {any} input @param {{ allowed?: string[], deny?: string[] }} block
+ * @param {any} input @param {{ allowed?: string[], deny?: string[], engine?: string, version?: string }} block
  * @returns {{ body: Record<string, unknown> } | { problem: string }}
  */
 export function cloudBrowseBody(input, block) {
@@ -73,7 +77,12 @@ export function cloudBrowseBody(input, block) {
   if (action !== "browse") return { problem: `web action=${action || "(none)"}: in a cloud browser from this computer the web tool browses (action=browse)` };
   const url = typeof input?.url === "string" ? input.url.trim() : "";
   if (!/^https?:\/\//i.test(url)) return { problem: "url is an http(s) address" };
-  for (const k of Object.keys(input ?? {})) if (!["action", "url", "steps", "mode"].includes(k)) return { problem: `web action=browse in a cloud browser does not take ${k}` };
+  for (const k of Object.keys(input ?? {})) if (!["action", "url", "steps", "mode", "engine", "browser", "version"].includes(k)) return { problem: `web action=browse in a cloud browser does not take ${k}` };
+  const engine = input.engine ?? input.browser ?? block.engine;
+  const version = input.version ?? block.version;
+  if (input.browser !== undefined && input.browser !== engine) return { problem: "browser and engine disagree" };
+  if (engine !== undefined && !["chrome", "chromium"].includes(engine)) return { problem: "engine is chrome or chromium" };
+  if (version !== undefined && (typeof version !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(version) || version.includes(".."))) return { problem: "version is a build label" };
   const mode = input?.mode ?? "markdown";
   if (!["markdown", "text", "screenshot"].includes(mode)) return { problem: "mode is markdown, text or screenshot" };
   const steps = input?.steps;
@@ -88,7 +97,7 @@ export function cloudBrowseBody(input, block) {
   }
   return {
     body: {
-      url, mode,
+      url, mode, ...(engine ? { engine } : {}), ...(version ? { version } : {}),
       ...(Array.isArray(steps) && steps.length ? { steps } : {}),
       ...(block.allowed?.length ? { allowed_domains: block.allowed } : {}),
 
@@ -165,7 +174,7 @@ export async function cloudBrowse(o, body, signal) {
     return { text: `the cloud browser refused (${why}): ${msg}${unknown ? " — the outcome is unknown: the page may have been opened and paid for; not repeated" : ""}`, isError: true };
   }
   if (!j || typeof j !== "object") return { text: "the cloud browser answered with something that is not a page — it may have run and cost; it was not repeated", isError: true };
-  const at = typeof j.url === "string" ? j.url : String(body.url);
+  const at = (typeof j.url === "string" ? j.url : String(body.url)) + (j.browser?.engine ? "\nBrowser: " + browserDetails(j.browser) : "");
   if (j.screenshot && typeof j.screenshot.data === "string") {
     try {
       fs.mkdirSync(o.shotsDir, { recursive: true, mode: 0o700 });
@@ -190,4 +199,13 @@ export function isThisComputer(/** @type {unknown} */ url) {
   if (u.protocol !== "http:" && u.protocol !== "https:") return false;
   const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   return h === "localhost" || h.endsWith(".localhost") || /^127(\.\d{1,3}){3}$/.test(h) || h === "::1" || h === "0.0.0.0";
+}
+
+/** The same launch details accompany a page, a screenshot and a live frame.
+ * @param {{ engine?: string, version?: string | null, fallbackReason?: string | null }} b */
+export function browserDetails(b) {
+  const safe = (v) => typeof v === "string" && /^[a-z0-9._-]{1,36}$/i.test(v) ? v : "";
+  const version = safe(b.version);
+  const reason = safe(b.fallbackReason);
+  return (safe(b.engine) || "?") + (version && version !== "unknown" ? " " + version : "") + (reason ? ` (Chrome fallback: ${reason})` : "");
 }
