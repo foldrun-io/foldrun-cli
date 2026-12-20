@@ -39,21 +39,21 @@ none. Usually the agent wrote its list to a file and replied with a sentence.
 Either have it reply with the list, or use `each: rows of <file>` — a file
 has no turns and is the better contract for a list that must arrive exactly.
 
-## "over budget — $x spent of the flow's $y"
+## "paused: the run has spent $x of its $y budget" {#over-budget--x-spent-of-the-flows-y}
 
-The run crossed its `budget:` between two groups; the remaining agents were
-skipped. Look at which agent spent it: a fast-tier agent writing a file one
-line per call, re-sending its whole context each time, is the usual culprit.
-Set `model:` in that agent's file, tell the agent to write each file once, and set
-the cap at two or three times a normal run so real work never trips it.
+The group finished and the run reached its current budget. A lower
+`--budget` at launch can trigger this pause before the flow’s configured
+`budget:` is reached. Open the
+[budget gate](flows#a-runs-budget) to let the next group run once, add more
+to this run’s budget, or stop. Choosing **Stop** skips the remaining work
+and marks the run as failed. Check the cost of each step in the run record
+to see where the money went.
 
-## "over budget — nothing left to spend before this step (budget: on the … agent)"
+## "over budget — nothing left to spend before this agent (budget: on the … agent)" {#over-budget--nothing-left-to-spend-before-this-step-budget-on-the--agent}
 
-The agent's own `budget:` — the most it may spend in one run — was used up
-by its earlier work in this run, so this turn was refused before it started.
-Raise the number in that agent's `agent.md`, or take it out: unset is no
-limit. The same line with `budget: in the flow file` is the flow's cap and
-lives there instead.
+The agent has spent its own per-run `budget:`, or another instance of the
+same agent has reserved what remains. This attempt failed before starting.
+To change that agent’s cap for future runs, edit `budget:` in its `agent.md`.
 
 ## "is at its budget — $x spent today of $y/day"
 

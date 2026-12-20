@@ -167,8 +167,9 @@ second_model: openai/gpt-5.5
 - **What it costs.** That model's tokens, at its listed price, on the same
   meter as every model call: your plan's allowance, then the wallet. No
   separate charge. In a cloud run each call is on the run's record with
-  its cost, and counts against the flow's `budget:` and the agent's: a call
-  that could cost more than the agent has left is refused before it is sent.
+  its cost. The run includes that cost when it checks the flow’s budget before
+  the next group. If a call could exceed the agent’s own remaining budget,
+  the runner refuses it before sending it.
   An agent asks one at a time; a second call while one is still out is
   refused, and asked again once the first answers. An agent that is retried
   after a debate or review answered (a busy or refused model) is not run
@@ -495,16 +496,18 @@ What holds:
   write one path, the parent, finishing later, wins — as between two agents of
   a parallel group.
 - **One level deep.** Its own `subagents:` are not offered to it.
-- **Bounded by its parent.** A job runs within the parent's `timeout:`
-  and under two budgets. The sub-agent's own `budget:`: a job holds what is
-  left of it while it runs, so a second job for the same agent at the same
-  moment, or one after the budget is spent, is not started and comes back as
-  failed. The flow's `budget:`: a job gets only what is neither spent nor held
-  by the agents and jobs running now — and a running agent holds its whole
-  share, so in a flow with a `budget:` a job usually finds nothing left and is
-  not started. Give the sub-agent its own `budget:` and leave the flow's off,
-  or expect the job to be refused. The parent's work ends only when its jobs have. A stopped run
-  stops them.
+- **Time and spend.** A job runs within its parent’s `timeout:`. The parent
+  waits for its jobs to finish, and stopping the run stops them too.
+  If the sub-agent has its own `budget:`, the job reserves what remains of
+  that agent’s per-run allowance. A second job for the same agent fails
+  before starting if the first has reserved or spent the rest.
+  In a flow, the job runs in its parent’s group and counts toward the
+  [run’s budget](flows#a-runs-budget). The budget check lets the group finish.
+  Once the run has spent that budget, a person decides before the next group
+  whether to continue once, add more, or stop.
+  When you launch the parent agent directly with a budget, each job can use
+  only the unspent, unreserved launch budget. If none remains, the job is
+  refused before it starts, even if the sub-agent has no budget of its own.
 - **Out of memory or disk.** A job whose sandbox the platform ends for want
   of memory or disk comes back as failed, and its reply says so first: the
   size it ran at, and that anything it had already done outside still
