@@ -396,6 +396,14 @@ true` tool, with no `verify:` and no approval. Give it a `verify:` that reads
 what it did, or a `!`, so a wrong post or send is caught before it happens
 again. An error in `foldrun check`, a warning at deploy.
 
+### flow/run-without-bash
+
+*warn.* A flow step's `run:` command runs with the named agent's permissions.
+An agent whose `agent.md` contains only prose has no Bash grant. Give it
+`code` in `tools:`. If `permissionMode: plan` or a `disallowedTools:` entry
+blocks Bash, the warning names the setting. You can run the command as
+another agent that can use Bash.
+
 ### supply-chain/pipe-to-shell
 
 *warn · ASI04, ASI05.* `curl … | sh` (or `wget`, `bash`, `zsh`) runs whatever
