@@ -299,12 +299,12 @@ claude.ai or Claude Code there, nor any MCP configuration on disk.
 Start `foldrun report <run-id> live --control` with a pipe on stdin. Read the shared-browser warning and cost on stderr before sending `take`. Stdout carries one JSON record per line with `type` set to `status`, `frame` (base64 JPEG) or `ack`. Wait for your held status and a fresh frame. Substitute its actual `pageEpoch` and `frameId` in the next line. Wait for the applied ack before continuing.
 
 ```text
-{"type":"take"}
-{"type":"input","pageEpoch":3,"frameId":"f","events":[{"type":"key","action":"down","key":"Tab"},{"type":"key","action":"up","key":"Tab"}]}
-{"type":"handback"}
+{"action":"take"}
+{"action":"input","pageEpoch":3,"frameId":"f","events":[{"type":"key","action":"down","key":"Tab"},{"type":"key","action":"up","key":"Tab"}]}
+{"action":"release","mode":"handback"}
 ```
 
-Use `{"type":"discard"}` to close instead. EOF, Ctrl-C or a lost stream stops input and attempts to discard. Control writes no frame files and echoes no input. Protect stdout because the shared page can show what you typed. See [input limits and recovery](api#browser-control).
+Use `{"action":"release","mode":"discard"}` to end control without answering a browser question. EOF, Ctrl-C or a lost stream stops input and attempts to discard. Control writes no frame files and echoes no input. Protect stdout because the shared page can show what you typed. See [input limits and recovery](api#browser-control).
 
 ## Patterns
 

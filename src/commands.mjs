@@ -41853,6 +41853,8 @@ async function reportLiveCmd(runId, flags, layout) {
         headers: data.action === "renew" ? {} : { "Idempotency-Key": crypto.randomUUID() },
         signal, redirect: "error", body: JSON.stringify(data) }, { retry: false, seconds: data.action === "renew" ? 4 : 12 }),
       input: (body, signal) => remoteCall(url, flags, `${base}/input`, { method: "POST", signal, redirect: "error", body }, { retry: false, seconds: 3 }),
+      jpeg: async (sessionId, signal) => remoteFetch(url, `${base}?sessionId=${enc(sessionId)}`, { signal, redirect: "error" },
+        { token: await renewedToken(url, flags), retry: false, seconds: 4 }),
       stream: (signal, sessionId, clientId) => remoteStream(url, flags, `${base}/stream?sessionId=${enc(sessionId)}&clientId=${enc(clientId)}`, { method: "GET", signal }),
       run: signal => remoteCall(url, flags, run, { signal }, { seconds: 4, retry: false }),
       answer: body => remoteCall(url, flags, `${run}/answer`, { method: "POST", redirect: "error", body: JSON.stringify(body) }, { seconds: 6, retry: false }),
