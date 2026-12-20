@@ -157,7 +157,7 @@ The routes are `GET /v1/projects/<ws>/export` and
 
 In **Project Settings → General**, the **Move project** card: choose an organization you
 administer and select **Preview move** to check impact, blockers and capacity.
-When offers are enabled, select **Send offer**. You can also enter the exact
+When offers are enabled, select **Send offer**; sending needs a fresh sign-in in the browser (a `foldrun login` key cannot send), and every owner and admin with access to every project in your organization gets an email about it. You can also enter the exact
 organization ID or the verified email of its owner. If the owner has several
 organizations, they receive a private request to give you the exact ID. The
 sender's receipt stays **Requested** until a decision is made.
