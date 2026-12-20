@@ -12,6 +12,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [80.3.0] — 2026-12-19
+
+- Show trust limits and spendable credits in billing commands ([180528a](https://github.com/foldrun-io/foldrun-cli/commit/180528a))
+
 ## [80.2.0] — 2026-12-19
 
 ### New in the public API
