@@ -20,6 +20,17 @@ edited by a person.
 
 <!-- releases -->
 
+## [81.1.1] — 2026-12-20
+
+### deps
+
+- @foldrun/core 88.1.1 ([9cfd0eb](https://github.com/foldrun-io/foldrun-cli/commit/9cfd0eb))
+
+### docs
+
+- sync api-usage (alias sunset) ([2fc5949](https://github.com/foldrun-io/foldrun-cli/commit/2fc5949))
+- sync api-usage (R1 aliases) ([5faaad9](https://github.com/foldrun-io/foldrun-cli/commit/5faaad9))
+
 ## [81.1.0] — 2026-12-20
 
 ### New in the public API
