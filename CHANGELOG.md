@@ -20,6 +20,29 @@ edited by a person.
 
 <!-- releases -->
 
+## [81.1.0] — 2026-12-20
+
+### New in the public API
+
+- the `--control` flag
+
+- fix(cli): report live loads on use; web-warning test follows the cloud Chrome default (FOL-821/822) (#905) ([261b8bb](https://github.com/foldrun-io/foldrun-cli/commit/261b8bb))
+- fix(live): respect release status errors and retry delays (FOL-822) ([ace7f34](https://github.com/foldrun-io/foldrun-cli/commit/ace7f34))
+- fix(live): reconcile uncertain handback and drop stale grants and downloads (FOL-822) ([e91f644](https://github.com/foldrun-io/foldrun-cli/commit/e91f644))
+- Sync session discovery and live picture filters (FOL-822) ([cc0efdd](https://github.com/foldrun-io/foldrun-cli/commit/cc0efdd))
+- fix(browse): review round — engine overrides, identity pins, slim recovery, WebMCP live, labels, docs (FOL-821) ([b688dc8](https://github.com/foldrun-io/foldrun-cli/commit/b688dc8))
+- Use final live control receipts, recovery and confirmed handback (FOL-822) ([77450e9](https://github.com/foldrun-io/foldrun-cli/commit/77450e9))
+- wip(fol-822e): slice as built and fixed by Codex (FOL-822) ([cd01b45](https://github.com/foldrun-io/foldrun-cli/commit/cd01b45))
+- wip(fol-821): slice as built and fixed by Codex (FOL-821) ([835a82e](https://github.com/foldrun-io/foldrun-cli/commit/835a82e))
+
+### deps
+
+- @foldrun/core 88.1.0 ([dfaa250](https://github.com/foldrun-io/foldrun-cli/commit/dfaa250))
+
+### fix
+
+- verify live frames and discard interrupted browser claims (FOL-822) ([3fe21af](https://github.com/foldrun-io/foldrun-cli/commit/3fe21af))
+
 ## [81.0.0] — 2026-12-20
 
 ### Breaking changes
