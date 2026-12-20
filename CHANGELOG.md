@@ -12,6 +12,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [80.3.1] — 2026-12-20
+
+### deps
+
+- @foldrun/core 86.4.0 ([a87739b](https://github.com/foldrun-io/foldrun-cli/commit/a87739b))
+
+### docs
+
+- sync projects.md (links section) (#889) ([55619a5](https://github.com/foldrun-io/foldrun-cli/commit/55619a5))
+
 ## [80.3.0] — 2026-12-19
 
 - Show trust limits and spendable credits in billing commands ([180528a](https://github.com/foldrun-io/foldrun-cli/commit/180528a))
