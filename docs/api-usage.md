@@ -56,7 +56,7 @@ The versions so far:
 |---|---|
 | `2026-12-27` | HTTP JSON responses use project and organization field names. Earlier pins receive their previous response names. |
 | `2026-12-25` | New Claude Code keys use `modelAccess` on an API key. Requests to create or rotate the older gateway-only kind return 400 on every pin. |
-| `2026-12-24` | Organization and project replace older names in API fields, OAuth scopes and audit actions. Earlier pins receive the legacy response fields and audit action names on supported endpoints. The renamed routes take effect for every pin; the old paths answer as deprecated aliases until 2027-01-19 ([old paths](#old-paths-until-2027-01-19)). See [request fields by version](#organization-request-fields). |
+| `2026-12-24` | Organization and project replace older names in API fields, OAuth scopes and audit actions. Earlier pins receive the legacy response fields and audit action names on supported endpoints. The renamed routes take effect for every pin; the old paths answer as deprecated aliases for 30 days ([old paths](#old-paths-for-30-days)). See [request fields by version](#organization-request-fields). |
 | `2026-12-23` | Eval starts can enforce launch budgets and caps. The acceptance confirms enforcement with `launchCapsHeld: true`. |
 | `2026-12-22` | Project vocabulary omits loose scripts. Earlier pins receive empty script lists. As an exception to the usual sunset policy, for every pin the loose-script library and history, script asset creation and script sharing have been removed. Use folder tools for callable programs. |
 | `2026-12-21` | `GET /v1/billing` reports spendable credits in `paysFrom.creditsUsd`. Earlier pins receive the remaining top-up balance as `paysFrom.toppedUpUsd`. |
@@ -122,7 +122,7 @@ The deployed storefront can still send an unversioned signed request with
   answering), plus `Link: <…>; rel="deprecation"` to where the replacement is
   described. The sunset is at least six months after the deprecation.
 
-### Old paths until 2027-01-19
+### Old paths for 30 days
 
 The routes renamed on `2026-12-24` still answer at their old paths for 30 days:
 `/v1/workspaces/…` as `/v1/projects/…`, `/v1/account` as
@@ -135,10 +135,11 @@ reaches exactly what it reaches on the new path. A call that names no
 API version and has no pin gets the shapes of `2026-12-14`, what these
 paths answered before the rename.
 
-Every answer carries `Deprecation`, `Sunset` and
-`Link: <new path>; rel="successor-version"`, and **API keys → API** lists the
-old routes your keys still call. From 2027-01-19 an old path answers `404`
-with code `route_moved`, naming its new route. Move to the new paths, or
+Every answer carries `Deprecation`, `Sunset` (the day the alias ends, 30
+days after the release) and `Link: <new path>; rel="successor-version"`, and
+**API keys → API** lists the old routes your keys still call with that day.
+From the sunset an old path answers `404` with code `route_moved`, naming its
+new route. Move to the new paths, or
 update the CLI to 75 or later.
 
 Sender URLs are not aliased: `/v1/hooks/<organization>/<project>/<flow>`,
