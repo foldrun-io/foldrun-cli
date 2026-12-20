@@ -762,22 +762,22 @@ test("report live lists the agents with frames and saves the newest one", async 
   const s = await serve({
     "/v1/projects/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
     "/v1/projects/blog-desk/runs/run-1/live": (_b, q) =>
-      q.get("agent") ? raw(jpeg, "image/jpeg", { "x-live-url": encodeURIComponent("https://example.com/a b"), "x-live-at": "2026-10-02T00:00:00Z", "x-live-ended": "1", "x-live-engine": "chromium" }) : { agents: { scout: "2026-10-02T00:00:00Z", reader: "2026-10-02T00:00:01Z" } },
+      q.get("agent") ? raw(jpeg, "image/jpeg", { "x-live-url": encodeURIComponent("https://example.com/a b"), "x-live-at": "2026-10-02T00:00:00Z", "x-live-ended": "1", "x-live-engine": "chromium", "x-live-version": "153", "x-live-fallback-reason": "missing" }) : { browsers: { scout: { engine: "chromium", version: "153", fallbackReason: "missing" } }, agents: { scout: "2026-10-02T00:00:00Z", reader: "2026-10-02T00:00:01Z" } },
   });
   const list = await at(s.url, "report", "run-1", "live", "--to", "blog-desk");
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-live-")), "f.jpg");
   const got = await at(s.url, "report", "run-1", "live", "--to", "blog-desk", "--agent", "scout", "--file", file);
   s.close();
-  assert.match(list.out, /scout[\s\S]*reader/);
+  assert.match(list.out, /scout.*chromium 153 .*Chrome fallback: missing[\s\S]*reader/);
   assert.equal(got.code, 0, got.out);
   assert.deepEqual(fs.readFileSync(file), jpeg);
-  assert.match(got.out, /https:\/\/example\.com\/a b · chromium · .* · browser closed/);
+  assert.match(got.out, /https:\/\/example\.com\/a b · chromium 153 .*Chrome fallback: missing.* · browser closed/);
 });
 
 test("report live --follow saves each new frame over the file, resumes after a cut with Last-Event-ID, and ends with the run (FOL-659)", async () => {
   const jpeg = (n: number) => Buffer.from([0xff, 0xd8, n, 0xff, 0xd9]);
   const ev = (event: string, data: unknown, id?: string) => `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  const frame = (n: number) => ev("frame", { agent: "scout", at: `2026-12-04T00:00:0${n}Z`, url: `https://example.com/p${n}`, engine: "chromium", ended: false, digest: `${n}`.repeat(16), size: 5, jpeg: jpeg(n).toString("base64") }, `f~scout~${`${n}`.repeat(16)}~2026-12-04T00:00:0${n}Z`);
+  const frame = (n: number) => ev("frame", { agent: "scout", at: `2026-12-04T00:00:0${n}Z`, url: `https://example.com/p${n}`, engine: "chromium", browser: { engine: "chromium", version: "153", fallbackReason: "architecture" }, ended: false, digest: `${n}`.repeat(16), size: 5, jpeg: jpeg(n).toString("base64") }, `f~scout~${`${n}`.repeat(16)}~2026-12-04T00:00:0${n}Z`);
   const resumes: (string | undefined)[] = [];
   const s = await serve({
     "/v1/projects/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
@@ -806,7 +806,7 @@ test("report live --follow saves each new frame over the file, resumes after a c
   assert.deepEqual(resumes, [undefined, "f~scout~2222222222222222~2026-12-04T00:00:02Z"], "the reconnect names the last frame it had");
   assert.equal(asked[0]!.query.get("agent"), "scout");
   assert.deepEqual(fs.readFileSync(file), jpeg(3), "the newest frame is the file");
-  assert.match(got.out, /p1[\s\S]*p2[\s\S]*following again[\s\S]*p3[\s\S]*browser closed[\s\S]*completed/);
+  assert.match(got.out, /p1.*chromium 153 .*Chrome fallback: architecture[\s\S]*p2[\s\S]*following again[\s\S]*p3[\s\S]*browser closed[\s\S]*completed/);
   const dash = await at(s.url, "report", "run-1", "live", "--to", "blog-desk", "--follow", "--file", "-");
   assert.notEqual(dash.code, 0);
   assert.match(dash.out, /--file - is for one frame/);

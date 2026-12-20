@@ -10,6 +10,9 @@ const res = (status: number, body: unknown) => new Response(typeof body === "str
 
 test("cloudBrowseBlock: the site locks are kept, other settings named, a vendor refused", () => {
   assert.deepEqual(cloudBrowseBlock({ settings: { allowed_domains: ["*.example.com"], deny: ["eval", "Fill"], stealth: true } }), { allowed: ["*.example.com"], deny: ["eval", "fill"], notes: ["stealth: not applied by the cloud browse door"] });
+  const block = cloudBrowseBlock({ settings: { engine: "chrome", version: "beta" } });
+  assert.ok("notes" in block);
+  assert.deepEqual(cloudBrowseBody({ action: "browse", url: "https://a" }, block), { body: { url: "https://a", mode: "markdown", engine: "chrome", version: "beta" } });
   assert.match((cloudBrowseBlock({ settings: { allowed_domains: ["example.com"] } }) as any).problem, /names example\.com alone[\s\S]*\*\.example\.com/, "an exact host is never widened to its sub-domains");
   assert.match((cloudBrowseBlock({ settings: {}, rest: "steel" }) as any).problem, /vendor/);
   assert.match((cloudBrowseBlock({ error: "bad" }) as any).problem, /bad/);
@@ -32,7 +35,7 @@ test("cloudBrowse: the key, an Idempotency-Key per call, the page back; a screen
   const seen: any[] = [];
   const ok = async (url: any, init: any) => {
     seen.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
-    return init.body.includes("screenshot") ? res(200, { url: "https://a.example/", screenshot: { media_type: "image/png", data: Buffer.from("PNG!").toString("base64") } }) : res(200, { url: "https://a.example/", text: "# Hello" });
+    return init.body.includes("screenshot") ? res(200, { url: "https://a.example/", browser: { engine: "chromium", version: "153", fallbackReason: "missing" }, screenshot: { media_type: "image/png", data: Buffer.from("PNG!").toString("base64") } }) : res(200, { url: "https://a.example/", text: "# Hello" });
   };
   try {
     const page = await cloudBrowse({ gatewayUrl: "https://gw.example/", key: "k1", shotsDir: shots, fetchImpl: ok as any }, { url: "https://a.example/", mode: "markdown" });
@@ -40,6 +43,7 @@ test("cloudBrowse: the key, an Idempotency-Key per call, the page back; a screen
     assert.equal(seen[0].url, "https://gw.example/v1/browse");
     assert.equal(seen[0].headers["x-api-key"], "k1");
     const shot = await cloudBrowse({ gatewayUrl: "https://gw.example", key: "k1", shotsDir: shots, fetchImpl: ok as any }, { url: "https://a.example/", mode: "screenshot" });
+    assert.match(shot.text, /Browser: chromium 153 \(Chrome fallback: missing\)/);
     const file = /screenshot saved: (\S+)/.exec(shot.text)?.[1] as string;
     assert.equal(fs.readFileSync(file, "utf8"), "PNG!");
     assert.notEqual(seen[0].headers["idempotency-key"], seen[1].headers["idempotency-key"], "a fresh key per call");
