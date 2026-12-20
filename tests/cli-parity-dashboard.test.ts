@@ -769,7 +769,7 @@ test("report live --control chooses a session, takes explicitly, drives once and
       const data = JSON.parse(init.body || "{}");
       const h = new Headers(init.headers);
       if (["large","mismatch"].includes(process.env.MODE)) {
-        Object.assign(page, {jpeg:null, digest:process.env.MODE === "mismatch" ? "bad" : "4bf5122f344554c5"});
+        Object.assign(page, {jpeg:null, engine:"chromium", browser:{engine:"chromium",version:"153",fallbackReason:"missing"}, digest:"launch-and-pixels", jpegDigest:process.env.MODE === "mismatch" ? "bad" : "4bf5122f344554c5"});
         if (p.endsWith("/live") && q.get("sessionId") === "s1") return new Response(Uint8Array.of(1),
           {headers:{"X-Foldrun-Live-Session":"s1","X-Foldrun-Live-Generation":"1"}});
       }
@@ -777,6 +777,9 @@ test("report live --control chooses a session, takes explicitly, drives once and
         stream = c;
         if (process.env.MODE === "epoch") c.enqueue(new TextEncoder().encode("event: control\\ndata: "+JSON.stringify({...state,epoch:8})+"\\n\\n"));
         c.enqueue(new TextEncoder().encode("event: frame\\ndata: "+JSON.stringify(page)+"\\n\\n"));
+        if (process.env.MODE === "large") c.enqueue(new TextEncoder().encode("event: refresh\\ndata: "+JSON.stringify({
+          sessionId:page.sessionId, generation:page.generation, digest:page.digest, pageEpoch:3, frameId:"f"
+        })+"\\n\\n"));
       }}), {headers:{"content-type":"text/event-stream"}});
       if (p.endsWith("/live/control") && !init.body) {
         client = q.get("clientId");
@@ -846,6 +849,7 @@ test("report live --control chooses a session, takes explicitly, drives once and
       continue;
     }
     assert.ok(replies.some(r => r.type === "frame"));
+    if (mode === "large") assert.equal(replies.filter(r => r.type === "frame").at(-1)?.browser?.fallbackReason, "missing");
     const drove = ["ask", "claim", "large", "lookup", "handback", "discard", "unknown", "confirm"].includes(mode);
     if (mode === "unknown") assert.match(err, /Use the current live frame/);
     if (drove) assert.equal(replies.find(r => r.type === "ack")?.outcome, mode === "unknown" ? "outcome_unknown" : "applied");
@@ -880,22 +884,22 @@ test("report live lists the agents with frames and saves the newest one", async 
   const s = await serve({
     "/v1/projects/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
     "/v1/projects/blog-desk/runs/run-1/live": (_b, q) =>
-      q.get("agent") ? raw(jpeg, "image/jpeg", { "x-live-url": encodeURIComponent("https://example.com/a b"), "x-live-at": "2026-10-02T00:00:00Z", "x-live-ended": "1", "x-live-engine": "chromium" }) : { agents: { scout: "2026-10-02T00:00:00Z", reader: "2026-10-02T00:00:01Z" } },
+      q.get("agent") ? raw(jpeg, "image/jpeg", { "x-live-url": encodeURIComponent("https://example.com/a b"), "x-live-at": "2026-10-02T00:00:00Z", "x-live-ended": "1", "x-live-engine": "chromium", "x-live-version": "153", "x-live-fallback-reason": "missing" }) : { browsers: { scout: { engine: "chromium", version: "153", fallbackReason: "missing" } }, agents: { scout: "2026-10-02T00:00:00Z", reader: "2026-10-02T00:00:01Z" } },
   });
   const list = await at(s.url, "report", "run-1", "live", "--to", "blog-desk");
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-live-")), "f.jpg");
   const got = await at(s.url, "report", "run-1", "live", "--to", "blog-desk", "--agent", "scout", "--file", file);
   s.close();
-  assert.match(list.out, /scout[\s\S]*reader/);
+  assert.match(list.out, /scout.*chromium 153 .*Chrome fallback: missing[\s\S]*reader/);
   assert.equal(got.code, 0, got.out);
   assert.deepEqual(fs.readFileSync(file), jpeg);
-  assert.match(got.out, /https:\/\/example\.com\/a b · chromium · .* · browser closed/);
+  assert.match(got.out, /https:\/\/example\.com\/a b · chromium 153 .*Chrome fallback: missing.* · browser closed/);
 });
 
 test("report live --follow saves each new frame over the file, resumes after a cut with Last-Event-ID, and ends with the run (FOL-659)", async () => {
   const jpeg = (n: number) => Buffer.from([0xff, 0xd8, n, 0xff, 0xd9]);
   const ev = (event: string, data: unknown, id?: string) => `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  const frame = (n: number) => ev("frame", { agent: "scout", at: `2026-12-04T00:00:0${n}Z`, url: `https://example.com/p${n}`, engine: "chromium", ended: false, digest: `${n}`.repeat(16), size: 5, jpeg: jpeg(n).toString("base64") }, `f~scout~${`${n}`.repeat(16)}~2026-12-04T00:00:0${n}Z`);
+  const frame = (n: number) => ev("frame", { agent: "scout", at: `2026-12-04T00:00:0${n}Z`, url: `https://example.com/p${n}`, engine: "chromium", browser: { engine: "chromium", version: "153", fallbackReason: "architecture" }, ended: false, digest: `${n}`.repeat(16), size: 5, jpeg: jpeg(n).toString("base64") }, `f~scout~${`${n}`.repeat(16)}~2026-12-04T00:00:0${n}Z`);
   const resumes: (string | undefined)[] = [];
   const s = await serve({
     "/v1/projects/blog-desk/runs/run-1": () => ({ id: "run-1", status: "running", steps: [] }),
@@ -924,7 +928,7 @@ test("report live --follow saves each new frame over the file, resumes after a c
   assert.deepEqual(resumes, [undefined, "f~scout~2222222222222222~2026-12-04T00:00:02Z"], "the reconnect names the last frame it had");
   assert.equal(asked[0]!.query.get("agent"), "scout");
   assert.deepEqual(fs.readFileSync(file), jpeg(3), "the newest frame is the file");
-  assert.match(got.out, /p1[\s\S]*p2[\s\S]*following again[\s\S]*p3[\s\S]*browser closed[\s\S]*completed/);
+  assert.match(got.out, /p1.*chromium 153 .*Chrome fallback: architecture[\s\S]*p2[\s\S]*following again[\s\S]*p3[\s\S]*browser closed[\s\S]*completed/);
   const dash = await at(s.url, "report", "run-1", "live", "--to", "blog-desk", "--follow", "--file", "-");
   assert.notEqual(dash.code, 0);
   assert.match(dash.out, /--file - is for one frame/);

@@ -901,7 +901,14 @@ web:
     user_agent: "Mozilla/5.0 (Macintosh; …) Chrome/153.0.0.0 Safari/537.36"
 ```
 
-`engine` is one of six: `chromium` (the default), `chrome`, `firefox`, `safari`, `lightpanda` or `obscura` — what each can do, and what `check` refuses to pair with it, is the table under [Engines](tools#engines) (a call names the same setting `browser=`); `version` picks a build (`stable`/`beta`/`dev` for Chrome, or a binary installed in the image); `live: true` keeps the page open between calls so a form of several pages can be driven one page per call; `user_agent`,
+Cloud browsing defaults to Google Chrome stable (`chrome`). The standalone
+tool defaults to `chromium`. You can also set `engine` to `firefox`, `safari`,
+`lightpanda` or `obscura`. A call names the same setting `browser=` or
+`engine=`. See [Engines](tools#engines) for what each can do and which
+combinations `check` refuses. `version` picks a build (`stable`/`beta`/`dev`
+for Chrome, or a binary installed in the image). `live: true` keeps the page
+open between calls so you can fill in a multi-page form one page per call.
+`user_agent`,
 `cookies` (a vault name, never the cookies), `cookie_domain`, `storage` and
 `storage_origin` (the same, for a login kept in localStorage or IndexedDB
 rather than a cookie), `device`, `locale` and `timezone` complete the picture. `headless: false`

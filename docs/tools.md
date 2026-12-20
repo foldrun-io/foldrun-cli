@@ -462,6 +462,7 @@ runtime:
 | `run` | the program beside this file. Omit it and a fenced code block in the body is the program (the single-file form) |
 | `args` | each argument and what it means — this is what the model reads |
 | `timeout` | seconds; without one the program runs until it finishes |
+| `galleryWeb` | The parser sets this flag automatically when it recognizes the gallery `web` tool. Leave it out of frontmatter. |
 | `interpreter` | what runs the file — `python3`, `bash`, `node` — when the extension does not say, or says wrong. `python3` (or `python`) means the tool's own environment when it has a `runtime:`, not the image's bare python |
 | `secrets` | the vault names the program reads, `[RESEND_API_KEY, EMAIL_FROM]` — granting the tool grants them, so the agent does not list them again; or `proxied` when the program sends through the egress proxy itself (reads `FOLDRUN_EGRESS`, sends `${NAME}`); the default, `materialised`, puts the real values in its environment. The names the agent's own model call uses (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, the `ANTHROPIC_*_MODEL` tiers, `CLAUDE_CODE_OAUTH_TOKEN`, `FOLDRUN_MODEL_KEY`) never replace the model's own settings, and `foldrun check` warns: script and API tools and `verify:` get the declared value under that name, but the agent's own shell sees the model's — give it another name (`MY_ANTHROPIC_KEY`), or run the model on it with `provider:` |
 | `outward` | `true` when the program makes something happen outside — sends, posts, orders. On a [test run](runs#test-runs) an agent granting it is handed no real secret at all, whatever their names |
@@ -874,7 +875,7 @@ are what turn a list of clicks into something a flow can trust.
 Around that it carries what a real browser carries: a named `session` so a
 login done once holds for the rest of the run, `state` so it holds for the
 next run too, `cookies` from a secret for sites that sign in without a
-password, six engines (`browser=chromium` — the default — `| chrome |
+password, six engines (`browser=chrome` — the cloud default — `| chromium |
 firefox | safari | lightpanda | obscura`; the last two are light browsers of
 their own, and what each can do is the table under [Engines](#engines)),
 phone emulation, `block` to drop images and trackers on heavy pages, `proxy` and
@@ -1141,7 +1142,7 @@ The one to know is `web action=browse`: a real headless browser that opens a pag
 renders its JavaScript, and can then click, fill, press keys, select, scroll,
 screenshot, print to PDF, paste HTML into a rich editor, hand a file to a
 file picker, save a download, enter an iframe or a popup tab, and pull
-structured rows out — all from one `actions` list. Chromium by default;
+structured rows out — all from one `actions` list. Cloud calls use Google Chrome stable by default.
 `browser: firefox` or `browser: webkit` (Safari's engine) render a page the
 way those do, and `device: "iPhone 15"` serves the mobile layout. `block:
 "image,font,media"` makes a heavy page render in a fraction of the time, and
@@ -1312,6 +1313,13 @@ an actor marketplace, not a browser endpoint.
 
 ### The browser, in full
 
+The gallery tool gives a `browse` call a 300 s budget by default. Explicit
+waits can run longer, and crawls and maps have their own limits. A browser
+crash ends the call with `outcome_unknown` if an action may have happened.
+Check the page before repeating it. Steps that can browse get at least
+`runner.memory_browse` (2 GiB by default), subject to explicit memory
+requests and [operator limits](environment#operator-settings).
+
 Every argument, action and mode the gallery `web action=browse` takes. The first seven
 arguments are the original ones, so a call that passed only `url` behaves
 exactly as it always did.
@@ -1327,7 +1335,7 @@ exactly as it always did.
 | `session` | a name; cookies and logins persist across calls in the run |
 | `cookies` | the NAME of a secret holding a site's sign-in cookies |
 | `cookie_domain` | the domain those cookies belong to |
-| `browser` | `chromium` (the default, the open-source build), `chrome` (real Google Chrome; falls back to Chromium where the image lacks it), `firefox`, `safari` (WebKit; `webkit` also works), `lightpanda` (runs the JavaScript, never draws) or `obscura` (as light, draws, cannot intercept requests). What each cannot do is under [Engines](#engines); a call that asks for it is refused by name |
+| `browser` | `chrome` (Google Chrome stable, the cloud default), `chromium` (the open-source build), `firefox`, `safari` (WebKit; `webkit` also works), `lightpanda` (runs the JavaScript, never draws) or `obscura` (as light, draws, cannot intercept requests). What each cannot do is under [Engines](#engines); a call that asks for it is refused by name |
 | `engine` | the same setting, under the name the `web.browse:` block uses; either on a call, both only if they agree |
 | `device` | a device to emulate by Playwright name: `"iPhone 15"`, `"Pixel 7"` |
 | `block` | resource types and host globs not to load: `"image,font,*.doubleclick.net"` |
@@ -1543,9 +1551,22 @@ The agent's file names the engine as `engine:` in its `web.browse:` block;
 a call names it as `browser=` (or `engine=`, the same setting). Both take
 every spelling below, and `webkit` is accepted for `safari`.
 
+Cloud calls start with **Google Chrome stable** (Playwright channel `chrome`).
+An explicit browser, engine, identity or version takes precedence. A vendor
+still supplies its own browser. The standalone tool defaults to Chromium
+on a laptop, and `foldrun browser` still opens your installed Chrome.
+
+The host that opens the page checks its own image and executable. If Chrome
+is missing, incompatible or cannot handle the requested feature, the host
+switches once to Chromium before navigation. For example, a call with
+`extensions` shows Chromium and the reason in the run's browser view and
+`foldrun report <run-id> live`. A strict pin stops the call if it cannot be
+honoured. A timeout, memory failure, policy denial or profile error never
+triggers a switch. The tool never repeats a page action to change engines.
+
 | | `chromium` | `chrome` | `firefox` | `safari` | `lightpanda` | `obscura` |
 |---|---|---|---|---|---|---|
-| what it is | the open-source build — **the default** | real Google Chrome; Chromium where the image lacks it | Firefox | WebKit, Safari's engine | runs the JavaScript, never draws | draws, cannot intercept requests |
+| what it is | the open-source build | Google Chrome stable — **the cloud default** | Firefox | WebKit, Safari's engine | runs the JavaScript, never draws | draws, cannot intercept requests |
 | read, drive, `aria`, actions | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `screenshot`, `vitals`, `annotate`, `visual` | ✓ | ✓ | ✓ | ✓ | — | ✓ |
 | `pdf` (mode or action) | ✓ | ✓ | — | — | — | ✓ (a raster picture of the page) |
@@ -1555,7 +1576,8 @@ every spelling below, and `webkit` is accepted for `safari`.
 | `headless: false` | ✓ | ✓ | ✓ | ✓ | — | — |
 | `proxy` | ✓ | ✓ | ✓ | ✓ | — | — |
 | `block`, `routes`, `mock`, `captcha`, `allowed_domains` | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `live`, `webgpu`, `extensions`, `webmcp`, `cpu_profile` | ✓ | ✓ | — | — | — | — |
+| `live`, `webgpu`, `webmcp`, `cpu_profile` | ✓ | ✓ | — | — | — | — |
+| unpacked `extensions` | ✓ | switches to Chromium | — | — | — | — |
 | `foldrun login --engine` | ✓ | ✓ (real Chrome when installed, else Chromium — it says which) | ✓ | ✓ | — | — |
 
 A call that asks an engine for something marked — is refused before a browser opens, in a
@@ -1605,7 +1627,7 @@ name: publisher
 tools: [web]
 web:
   browse:
-    engine: chrome             # chromium (default) | chrome | firefox | safari | lightpanda | obscura
+    engine: chrome             # chrome (cloud default) | chromium | firefox | safari | lightpanda | obscura
     user_agent: "Mozilla/5.0 (Macintosh; …) Chrome/154.0.0.0 Safari/537.36"   # optional — see below
     cookies: MEDIUM_COOKIES    # the vault NAME, never the cookies
     cookie_domain: .medium.com
@@ -1617,7 +1639,7 @@ web:
 ```
 
 `headless:` picks whether the browser has a window. Unset or `true` is the
-usual: the full Chromium build with no window, pages 1366×900. `headless:
+usual setting. The browser opens without a window, with pages at 1366×900. `headless:
 false` is the same browser **with a window**, 1920×1080, and pages take the
 window's size instead of an emulated one. It is for a site that renders
 differently or breaks without a window, and for watching or recording a
@@ -1682,7 +1704,9 @@ may do rather than how it looks: `allowed_domains:` and `deny:` are locks
 
 **A pinned user agent has to keep up with Chrome.** Leave `user_agent:` out
 and the tool sends a desktop one carrying the version of the Chrome (or
-Chromium) that is actually running, so it always agrees with the browser.
+Chromium) that is actually running. If a host runs Chromium 153 instead of
+Chrome 154, the header carries `Chrome/153.0.0.0`. Both browsers use the
+`Chrome/` token. The `browser.launch` event identifies the actual engine.
 Pin one and it is a string in a file, while Chrome in the runner image is
 the current stable release, not a pinned one — a new major about every four
 weeks. The day they part, a site sees `Chrome/153` in the User-Agent header
@@ -1692,7 +1716,7 @@ for. So `foldrun check` (when signed in, from the platform's
 `/v1/version`) and the deploy warn when a pinned `user_agent:` — the
 block's or an identity's — claims another Chrome major than the browser
 that sends it: on `engine: chrome` the image's Google Chrome, on
-`chromium` (the default) the image's Playwright Chromium, which is often a
+`chromium` the image's Playwright Chromium, which is often a
 major behind stable. The run log says so on the call. Drop the pin, or raise it. Pin one only
 where a cookie was earned with that exact string (a Cloudflare clearance),
 and then sign in again when the warning comes.
@@ -1716,8 +1740,8 @@ other at your own risk — the user agent is part of what a site checked.
 channel — `stable` (the default), `beta` or `dev`, each a real concurrent
 Chrome. For any engine it can name a binary installed in the image at
 `/opt/browser/<engine>/<version>/` (drop an exact build there to pin it).
-A version that is not installed falls back to the default build and says so
-on stderr.
+Cloud calls require the pinned build. An unavailable pin fails before the
+page opens. The standalone tool can use its default build and warn on stderr.
 
 **Budget and memory.** An ordinary browse call has up to 300 s of work including setup, routing and output. Explicit waits, map and crawl can use the longer script allowance (up to 600 s including cleanup). Shorter operation and run limits still apply. On `outcome_unknown` a click or submission may have succeeded. Inspect the page before repeating it.
 

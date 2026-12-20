@@ -1,6 +1,6 @@
 {
   "name": "foldrun",
-  "version": "80.3.5",
+  "version": "81.0.0",
   "description": "Agents are just folders. Write them, check them, run them — on your machine.",
   "license": "FSL-1.1-ALv2",
   "type": "module",
@@ -17,7 +17,7 @@
     "checksNodeAtHandOver": true
   },
   "dependencies": {
-    "@foldrun/core": "87.0.0",
+    "@foldrun/core": "88.0.0",
     "gray-matter": "^4.0.3",
     "js-yaml": "^3.15.2"
   },

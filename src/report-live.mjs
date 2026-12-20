@@ -105,7 +105,7 @@ export async function reportLiveControl(selector, api) {
           h.get("X-Foldrun-Live-Generation") !== String(generation)) throw Error();
       const bytes = Buffer.from(await res.arrayBuffer());
       if (signal.aborted || fetching !== pending) return;
-      if (createHash("sha256").update(bytes).digest("hex").slice(0, 16) !== pending.data.digest) throw Error();
+      if (createHash("sha256").update(bytes).digest("hex").slice(0, 16) !== (pending.data.jpegDigest ?? pending.data.digest)) throw Error();
       fetching = undefined;
       frame = { ...pending.data, jpeg: bytes.toString("base64") };
       emit("frame", frame);
@@ -125,12 +125,16 @@ export async function reportLiveControl(selector, api) {
       emit("status", data);
     }
     if (event === "frame" || event === "refresh") {
-      const jpeg = event === "frame" ? data.jpeg : frame?.digest === data.digest && frame?.jpeg;
+      const previous = fetching?.data ?? frame;
+      const refresh = event === "refresh" && previous && previous.digest === data.digest;
+      // Reuse launch details for identical pixels. Only the new capture can supply input geometry.
+      if (refresh) data = { browser: previous.browser, engine: previous.engine, jpegDigest: previous.jpegDigest, ...data };
+      const jpeg = event === "frame" ? data.jpeg : refresh && frame?.jpeg;
       frame = jpeg && { ...data, jpeg };
       if (frame) {
         fetching = undefined;
         emit("frame", frame);
-      } else if (fetching) {
+      } else if (fetching && refresh) {
         fetching.data = data;
       } else {
         fetching = { data };
