@@ -6052,10 +6052,11 @@ async function openCmd(positional, flags) {
   const target = new URL(`/dashboard/${ws}${page}`, appFor(url, flags)).toString();
   console.log(target);
   if (flags.print === true) return 0;
-  const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
+  // `start` is a cmd built-in, not a program: spawned on Windows it fails and nothing opens.
+  const [opener, openArgs] = process.platform === "darwin" ? ["open", []] : process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler"]] : ["xdg-open", []];
   try {
     const { spawn } = await import("node:child_process");
-    spawn(opener, [target], { detached: true, stdio: "ignore" }).unref();
+    spawn(opener, [...openArgs, target], { detached: true, stdio: "ignore" }).unref();
   } catch {
     // printed above; that is enough
   }
@@ -7695,10 +7696,11 @@ function openInBrowser(target) {
   } catch {
     return Promise.resolve(false);
   }
-  const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
+  // `start` is a cmd built-in, not a program: spawned on Windows it fails and nothing opens.
+  const [opener, openArgs] = process.platform === "darwin" ? ["open", []] : process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler"]] : ["xdg-open", []];
   return import("node:child_process")
     .then(({ spawn }) => {
-      const child = spawn(opener, [target], { detached: true, stdio: "ignore" });
+      const child = spawn(opener, [...openArgs, target], { detached: true, stdio: "ignore" });
       child.on("error", () => {});
       child.unref();
       return true;
