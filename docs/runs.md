@@ -576,8 +576,8 @@ foldrun agent run analyst --to sales --task "and April?" --context order-42
 ```
 
 The API takes the same field: `context` on `POST …/agents/<agent>/run` and
-`POST …/flows/<flow>/run` (not with `from`), and on MCP's `run_agent` and
-`run_flow`. Over [A2A](a2a), a task's `contextId` is its context.
+`POST …/flows/<flow>/run` (not with `from`), and on MCP's `agent_run` and
+`flow_run`. Over [A2A](a2a), a task's `contextId` is its context.
 
 **What counts as an earlier turn:** a run of the same project and context,
 completed or failed, that had finished before this run was started. A test
@@ -874,8 +874,8 @@ foldrun agent run analyst --to sales --task "what changed?" --file ./local/v2.pd
 A `--file` written as a local path (`./`, `../`, `/` or `~`) is uploaded to
 `storage/inputs/<upload id>/` first; anything else is a storage path. The API
 takes `inputs: ["briefs/brief.pdf"]` on `POST …/agents/<agent>/run` and
-`POST …/flows/<flow>/run` (not with `from`), and so do MCP's `run_agent` and
-`run_flow`. In the dashboard, **Run with…** on a flow has a **Files** list.
+`POST …/flows/<flow>/run` (not with `from`), and so do MCP's `agent_run` and
+`flow_run`. In the dashboard, **Run with…** on a flow has a **Files** list.
 
 - **Fixed when the run is made.** The run holds the bytes each path named
   then. Overwriting or deleting the storage file afterwards changes nothing
@@ -958,7 +958,7 @@ foldrun agent run support --to helpdesk --task "summarise the ticket" --customer
 ```
 
 The API takes `customer` on `POST …/agents/<agent>/run` and
-`POST …/flows/<flow>/run`, and so do MCP's `run_agent` and `run_flow`. A
+`POST …/flows/<flow>/run`, and so do MCP's `agent_run` and `flow_run`. A
 re-run is for the same customer.
 
 What follows from it:

@@ -79,10 +79,10 @@ caller: it is in the project's **Flows → Triggers** tab.
 
 | | Flows | Agents | How, or why not |
 |---|---|---|---|
-| Start | Yes | Yes | Each flow and agent the key may run is a tool of its own, `flow__<ws>__<flow>` and `agent__<ws>__<agent>`, with its input schema (a flow's `a2a: input:` when it has one), 100 to a page. Left out: a name past 64 characters or not made of letters, digits, `-` and `_`, and anything past the first 2,000 in the organization; `run_flow` and `run_agent` take any by name. |
-| Follow live | No | No | foldrun's MCP endpoint is stateless (one JSON answer per request, no session), so a tool call cannot stream progress. Follow the run with `get_run`, or with the REST stream. |
-| Result | Yes | Yes | `get_run`: the run, its result and why it failed, cut at 100,000 characters; `GET …/runs/<id>` over REST has it whole. |
-| Cancel | Yes | Yes | `stop_run`. |
+| Start | Yes | Yes | Each flow and agent the key may run is a tool of its own, `flow__<ws>__<flow>` and `agent__<ws>__<agent>`, with its input schema (a flow's `a2a: input:` when it has one), 100 to a page. Left out: a name past 64 characters or not made of letters, digits, `-` and `_`, and anything past the first 2,000 in the organization; `flow_run` and `agent_run` take any by name. |
+| Follow live | No | No | foldrun's MCP endpoint is stateless (one JSON answer per request, no session), so a tool call cannot stream progress. Follow the run with `run_get`, or with the REST stream. |
+| Result | Yes | Yes | `run_get`: the run, its result and why it failed, cut at 100,000 characters; `GET …/runs/<id>` over REST has it whole. |
+| Cancel | Yes | Yes | `run_stop`. |
 | Sent twice, one run | Yes | Yes | The `Idempotency-Key` header of the MCP request reaches the run route: a retried tool call starts one run. |
 
 ## A2A

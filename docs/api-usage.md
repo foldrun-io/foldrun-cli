@@ -466,9 +466,8 @@ Anthropic does with `allowed_callers: ["direct"]`, with no filtering in code
 first, so `response_inclusion` changes nothing and every fetch is fresh.
 Anthropic's tools that your own program runs (`bash`, `text_editor`,
 `memory`, `computer`, `computer_toolset`, `browser_toolset`, `wait`) pass
-through to Claude models as they are. **foldrun runs them, never the model's provider:**
-the provider is given a plain tool, foldrun runs each search or fetch itself,
-and the reply comes back in Anthropic's shape: `server_tool_use` and
+through to Claude models as they are. **foldrun runs web search and fetch.**
+The model provider sees a plain tool. The reply uses Anthropic's format with `server_tool_use` and
 `web_search_tool_result` / `web_fetch_tool_result` blocks, `pause_turn` for a
 long turn (send the conversation back to go on), `usage.server_tool_use` for
 the counts. Streaming works too, with the text arriving as it is written.
@@ -484,10 +483,33 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
        "messages": [{"role": "user", "content": "What changed in Node 24?"}]}'
 ```
 
-The options are Anthropic's: `max_uses`, `allowed_domains` or
-`blocked_domains` (a path narrows search; fetch matches the domain only),
-`user_location` (search), `max_content_tokens` (fetch). Fetch reads only a
-URL that is already in the conversation (from the user, a tool result, or an
+For each versioned tool, use the exact `type` and required `name`. Omit
+`name` on `computer_toolset_20260801` and `browser_toolset_20260801`. Unknown
+versions, mismatched names and missing required `anthropic-beta` values return
+HTTP 400 with `invalid_request_error`. This version and name check also applies
+to foldrun's own tools. The earlier `computer_20250124` and `computer_20251124`
+require `computer-use-2025-01-24` and `computer-use-2025-11-24`, respectively.
+
+- **Search and fetch** accept a positive integer `max_uses`. Choose one of
+  `allowed_domains` or `blocked_domains`. Invalid entries or sending both lists
+  yields HTTP 400. Use bare domains such as `example.org` (includes subdomains).
+  Search accepts paths such as `example.org/*/news`. Entries with a path never
+  match fetch URLs. Fetch checks every redirect.
+- **Search** accepts `user_location` such as
+  `{"type":"approximate","city":"Sydney","region":"New South Wales","country":"AU","timezone":"Australia/Sydney"}`.
+  Include at least one location field besides `type`. Use a two-letter ISO
+  country code and an IANA time zone. The search route uses the country, city
+  and region when available. For country-only searches, SearXNG uses a
+  language and region hint based on the country's default locale. Neither
+  route has a time zone setting.
+- **Fetch** accepts `max_content_tokens` as an approximate text limit.
+  With `"citations":{"enabled":true}`, the document carries this setting.
+  The answer can cite verified passages using `char_location` with a zero-based
+  document index, start and exclusive end character offsets, title and cited text.
+  Streams deliver these as `citations_delta`. From `web_fetch_20260309`,
+  `"use_cache":false` asks HTTP caches for fresh content on every hop.
+
+Fetch reads only a URL that is already in the conversation (from the user, a tool result, or an
 earlier search or fetch), never one the model made up, and a URL carrying a
 credential only when a person wrote that credential. Search, fetch and the
 model all run on foldrun's own organizations; to use your own search or scraping
@@ -822,7 +844,7 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
 ```
 
 On success, `code_run_tool_result.content` is
-`{type: "bash_code_execution_result", stdout, stderr, return_code, content: []}`.
+`{type: "bash_code_execution_result", stdout, stderr, return_code, content}`, where `content` lists the files the command wrote (below).
 A nonzero `return_code` is still a command result. Truncation notices appear
 in the affected stream. On tool failure, `content` is `{type: "code_run_tool_result_error",
 error_code}`: `not_enabled`, `too_large` (the size can never fit this
@@ -902,7 +924,7 @@ and `text_editor_code_execution` (`command`: `view`, `create` or
 `str_replace`, with `path`, `file_text`, `old_str`, `new_str`,
 `view_range`). The reply carries Anthropic's blocks: `server_tool_use` with
 the sub-tool's name, then `bash_code_execution_tool_result` (`{type:
-"bash_code_execution_result", stdout, stderr, return_code, content: []}`) or
+"bash_code_execution_result", stdout, stderr, return_code, content}`) or
 `text_editor_code_execution_tool_result` (`..._view_result`,
 `..._create_result`, `..._str_replace_result`). A command ended by a signal has
 `return_code` 128 + its number. `usage.server_tool_use` adds
@@ -955,10 +977,26 @@ and a call over `max_uses`, a rate limit or the sandbox cap gives
 `too_many_requests`. A credit refusal carries the billing code (normally
 `credits_empty`) and a message. The fallback code is `wallet_only_unfunded`.
 
-The Files API stores project files separately. A `container_upload` block
+**Returning files from bash.** Each `code_run`, `POST /v1/code` or
+`bash_code_execution` command gets a fresh, empty `$OUTPUT_DIR`. Write or copy
+files directly into it, for example `cp report.csv "$OUTPUT_DIR/" && ls "$OUTPUT_DIR"`.
+Only regular files at its top level are collected. Inputs, links, subdirectories
+and files left elsewhere stay out of the result. The model sees the listing
+you print. Your application gets one `{"type":"bash_code_execution_output","file_id":"file_…"}`
+per saved file in the result's `content` array, or `[]` when none were saved.
+
+Use a key with project write access. Set `anthropic-workspace-id` to the project
+name unless the key covers just one project. Without a writable project the
+command still runs and returns text only. Download the bytes with
+`GET /v1/files/{file_id}/content` using the same key and project. Normal
+project storage quotas and charges apply. The console settings
+`pods.code_output_files` (default 10, maximum 50) and `pods.code_output_bytes`
+(default and maximum 2,097,152 bytes combined) limit each call. Files that
+do not fit are skipped whole.
+
+A `container_upload` block
 gets HTTP `400` (`provider_state_not_offered`). A nonempty
-`container.skills` gets HTTP `400` (`server_tool_not_offered`). Bash returns
-text only (`content: []`), including when a command writes to `$OUTPUT_DIR`.
+`container.skills` gets HTTP `400` (`server_tool_not_offered`).
 Persistent REPL state and programmatic tool calling are unsupported.
 
 ```sh
@@ -975,7 +1013,7 @@ with `mcp_servers` gets HTTP `400` (`provider_state_not_offered`).
 
 ### Server tool: an advisor model
 
-Anthropic's advisor tool works here by its own name: `{"type": "advisor_20260301", "name": "advisor", "model": "claude-opus-5-5"}`. A faster executor model calls `advisor` (with no input) when it wants a plan; foldrun calls the advisor model with the whole conversation so far (the system prompt, the tool list, every turn, the executor's latest step; thinking left out, images and files named but not sent) and hands the advice back. Claude Code's `/advisor` uses it as it is. The advisor may be any model foldrun serves, the executor's own provider included. Its beta header (`advisor-tool-2026-03-01`) is accepted and never sent on.
+Send `anthropic-beta: advisor-tool-2026-03-01` when declaring Anthropic's advisor tool as `{"type": "advisor_20260301", "name": "advisor", "model": "claude-opus-5-5"}`. A faster executor model calls `advisor` (with no input) when it wants a plan; foldrun calls the advisor model with the whole conversation so far (the system prompt, the tool list, every turn, the executor's latest step; thinking left out, images and files named but not sent) and hands the advice back. Claude Code's `/advisor` uses it as it is. The advisor may be any model foldrun serves, the executor's own provider included. Its beta header (`advisor-tool-2026-03-01`) is accepted and never sent on.
 
 Fields: `model` (required), `max_uses` (no limit when unset or `null`; counted over a turn, `pause_turn` resends included), `max_tokens` (1024 to 32,000; 4,096 when unset; the advisor is told its budget), `caching` (`{"type": "ephemeral", "ttl": "5m" | "1h"}` or `null`: the advisor's prompt is cached from call to call), `allowed_callers` (must include `"direct"`). `defer_loading` is refused for now.
 
