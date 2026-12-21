@@ -122,7 +122,10 @@ const CEILING = {
   // 16 Dec 2026: 86 → 87. The same src/api-shapes.mjs (see idle), counted after a turn too.
   // 16 Dec 2026: 87 → 90. core #458 (FOL-436, rarely used tools load on demand): a turn reads
   // tool-search, deferred-tools and mcp-specs to offer the tool search; idle is unchanged.
-  turn: { modules: 90, heapMb: 60, rssMb: 200 },
+  // 22 Dec 2026: 90 → 97. core 91 (#580, file tools match Claude Code): engine-tools imports confine.js (Glob and
+  // symlinks kept inside the workspace), which brings copy-back, input-text, kinds, platform and trigger-filter,
+  // and grep-types (Grep's type: table). CI's turn count went to 97 (dev deploy 50832400269). Still nothing of NEVER.
+  turn: { modules: 97, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
 const NEVER = [/@foldrun\/core\/dist\/index\.js$|core[^/]*\/dist\/index\.js$/, /engine-mcp\.js$/, /step-exec\.js$/, /runner\.js$/];

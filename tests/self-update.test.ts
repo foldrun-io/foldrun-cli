@@ -290,8 +290,10 @@ test("backgroundCheck: a major that asks for a newer Node is never made active, 
 });
 
 test("skipReason (Codex r12): a release refused for another Node's sake does not stop this Node looking the same day", () => {
-  const base = { env: { FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-skip-node-")) } as NodeJS.ProcessEnv, tty: true, pkgRoot: npmCopy, now: Date.now() };
-  const at = new Date().toISOString();
+  // One clock reading for both: a millisecond between them made checkedAt later than now (CI, 22 Dec 2026).
+  const now = Date.now();
+  const base = { env: { FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-skip-node-")) } as NodeJS.ProcessEnv, tty: true, pkgRoot: npmCopy, now };
+  const at = new Date(now).toISOString();
   assert.equal(skipReason({ ...base, state: { checkedAt: at, state: "failed", node: "v1.0.0" } }), null);
   assert.equal(skipReason({ ...base, state: { checkedAt: at, state: "failed", node: process.version } }), "checked today");
 });
