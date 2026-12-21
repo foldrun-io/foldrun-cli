@@ -190,3 +190,16 @@ test("own keys off on the platform (models.byok): the view says so, offers no ow
     s.close();
   }
 });
+
+test("unfunded cloud models stay discoverable with the API payer, alias and price", async () => {
+  const model = { provider: "anthropic", model: "claude-x", inputPerMTok: 3, outputPerMTok: 15 };
+  const row = { ...model, id: "anthropic/claude-x", walletSupply: "bedrock", available: false, topUp: true, aliases: ["sonnet"], api: { covered: true } };
+  const s = await serve({ "GET /v1/organization/model": () => ({ ...mine, foldrunModels: { ...offered, offered: false, prices: [model], catalog: [row] } }) });
+  try {
+    const r = await at(s.url, "organization", "model", "prices");
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /anthropic\/claude-x.*Amazon Bedrock.*sonnet.*top up to run.*direct API: plan credit/);
+    const j = await at(s.url, "organization", "model", "prices", "--json");
+    assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("{"))).catalog, [row]);
+  } finally { s.close(); }
+});

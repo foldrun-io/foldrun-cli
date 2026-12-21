@@ -100,3 +100,10 @@ test("a row priced by the platform names its provider: a Claude model through an
   assert.equal(row.provider, "openrouter");
   assert.equal(sessionStats([row], null).claudeOnly, false);
 });
+
+test("recorded payers replace the local estimate across the subscription boundary", async () => {
+  const { applyCallCosts } = await import("../src/code-cost.mjs");
+  const row = { kind: "local" as const, turn: 1, calls: 2, read: 10, cacheRead: 0, cacheWrite: 0, output: 1, paidBy: "estimate", at: "today" };
+  assert.ok(applyCallCosts([row], ["subscription", "wallet"].map(payer => ({ payer, model: "claude-x", status: "closed", listUsd: 1, chargedUsd: 1.2 }))));
+  assert.equal(row.paidBy, "subscription + wallet");
+});
