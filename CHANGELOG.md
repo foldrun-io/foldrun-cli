@@ -20,6 +20,25 @@ edited by a person.
 
 <!-- releases -->
 
+## [83.0.0] — 2026-12-21
+
+### Breaking changes
+
+- feat(cli): foldrun mcp names its tools area_verb; docs synced (#928) (bbee642)
+- the old debate/review names are no longer granted. (8deb8be)
+
+- feat(cli)!: foldrun mcp names its tools area_verb; docs synced (#928) ([bbee642](https://github.com/foldrun-io/foldrun-cli/commit/bbee642))
+- feat(cli)!: core 91: tools match Claude Code; model_debate and code_review (#927) ([8deb8be](https://github.com/foldrun-io/foldrun-cli/commit/8deb8be))
+- fix(cli): storage put on large files, deploy errors in words, storage text says when a job is not done (#925) ([2e7a130](https://github.com/foldrun-io/foldrun-cli/commit/2e7a130))
+
+### deps
+
+- @foldrun/core 91.1.0 ([c3ca0b3](https://github.com/foldrun-io/foldrun-cli/commit/c3ca0b3))
+
+### test
+
+- turn module ceiling 90 → 97 for core 91's confined file tools; one clock reading in the self-update test (#929) ([0c0f889](https://github.com/foldrun-io/foldrun-cli/commit/0c0f889))
+
 ## [82.0.0] — 2026-12-21
 
 ### Breaking changes
