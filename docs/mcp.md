@@ -136,32 +136,32 @@ and that automatic disconnect are in the audit log (`mcp.connected`,
 
 | tool | does | route |
 |---|---|---|
-| `whoami` | the organization, role and projects this key acts for | `GET /v1/me` |
-| `list_projects` | the projects it may open | `GET /v1/projects` |
-| `inbox` | what waits on you: approvals, questions, issues, proposed fixes, your failed runs (`bucket`, `kind`, `project`) | `GET /v1/me/inbox` |
-| `list_approvals` | every gate waiting on a person, and every question an agent is asking | `GET /v1/approvals` |
-| `list_flows` | a project's flows | `GET …/flows` |
-| `list_agents` | a project's agents: what each is for and when it last ran | `GET …/agents` |
-| `list_runs` | recent runs, with outcome, summary and failure (`limit` up to 100, default 20; `flow` keeps that flow's among the newest 500) | `GET …/runs` |
-| `get_run` | one run in full | `GET …/runs/<id>` |
-| `read_file` | one file of a project's source (with its `sha256`), or the tree | `GET …/source` |
-| `check_project` | what `foldrun check` says about a project: findings with rule ids (`security: true` for the security rules alone) | `GET …/check` |
-| `run_flow` | start a flow (`task`, `test: true` for a [test run](runs#test-runs), `context` for a turn of a [conversation](runs#conversations), `inputs` for [files](runs#inputs)) | `POST …/flows/<flow>/run` |
-| `run_agent` | run one agent on a task of your own, in its own sandbox, no flow needed (`task`, `test: true` for a [test run](runs#test-runs), `context` for a turn of a [conversation](runs#conversations), `inputs` for [files](runs#inputs)); answers a run id at once — read it with `get_run` | `POST …/agents/<agent>/run` |
-| `decide_approval` | approve or reject a gate (`note`, `step` — which waiting agent, its index in the run from 0; `gate` — the opening's id from `list_approvals`, so the decision never reaches one that opened since) | `POST …/runs/<id>/approve` |
-| `answer_question` | answer an agent's question while it works | `POST …/runs/<id>/answer` |
-| `message_run` | say something to a running agent | `POST …/runs/<id>/message` |
-| `stop_run` | stop a run | `POST …/runs/<id>/stop` |
-| `list_sessions` | the project's conversations — koder sessions, local and cloud — newest first | `GET …/sessions` |
-| `send_session_message` | message a koder session (`to`, `text`, `from` your return address); it reads it at its next turn | `POST …/sessions/<id>/messages` |
-| `session_messages` | what a conversation was sent — your inbox with `waiting: true`, a thread with `with` | `GET …/sessions/<id>/messages` |
-| `mark_session_messages_read` | mark the ids you read, so they stop showing as waiting | `POST …/sessions/<id>/messages/take` |
-| `create_project` | a new, blank project — an `AGENTS.md` and nothing else; refused when the name is taken | `POST /v1/projects` |
-| `write_file` | create or replace one file — an agent, a flow, knowledge, a skill, `AGENTS.md` (`message` for the revision, `if_match` below) | `PUT …/source` |
-| `delete_file` | delete one file or folder | `DELETE …/source` |
+| `account_get` | the organization, role and projects this key acts for | `GET /v1/me` |
+| `project_list` | the projects it may open | `GET /v1/projects` |
+| `inbox_list` | what waits on you: approvals, questions, issues, proposed fixes, your failed runs (`bucket`, `kind`, `project`) | `GET /v1/me/inbox` |
+| `approval_list` | every gate waiting on a person, and every question an agent is asking | `GET /v1/approvals` |
+| `flow_list` | a project's flows | `GET …/flows` |
+| `agent_list` | a project's agents: what each is for and when it last ran | `GET …/agents` |
+| `run_list` | recent runs, with outcome, summary and failure (`limit` up to 100, default 20; `flow` keeps that flow's among the newest 500) | `GET …/runs` |
+| `run_get` | one run in full | `GET …/runs/<id>` |
+| `file_read` | one file of a project's source (with its `sha256`), or the tree | `GET …/source` |
+| `project_check` | what `foldrun check` says about a project: findings with rule ids (`security: true` for the security rules alone) | `GET …/check` |
+| `flow_run` | start a flow (`task`, `test: true` for a [test run](runs#test-runs), `context` for a turn of a [conversation](runs#conversations), `inputs` for [files](runs#inputs)) | `POST …/flows/<flow>/run` |
+| `agent_run` | run one agent on a task of your own, in its own sandbox, no flow needed (`task`, `test: true` for a [test run](runs#test-runs), `context` for a turn of a [conversation](runs#conversations), `inputs` for [files](runs#inputs)); answers a run id at once — read it with `run_get` | `POST …/agents/<agent>/run` |
+| `approval_decide` | approve or reject a gate (`note`, `step` — which waiting agent, its index in the run from 0; `gate` — the opening's id from `approval_list`, so the decision never reaches one that opened since) | `POST …/runs/<id>/approve` |
+| `question_answer` | answer an agent's question while it works | `POST …/runs/<id>/answer` |
+| `run_message` | say something to a running agent | `POST …/runs/<id>/message` |
+| `run_stop` | stop a run | `POST …/runs/<id>/stop` |
+| `session_list` | the project's conversations — koder sessions, local and cloud — newest first | `GET …/sessions` |
+| `session_send` | message a koder session (`to`, `text`, `from` your return address); it reads it at its next turn | `POST …/sessions/<id>/messages` |
+| `session_message_list` | what a conversation was sent — your inbox with `waiting: true`, a thread with `with` | `GET …/sessions/<id>/messages` |
+| `session_mark_read` | mark the ids you read, so they stop showing as waiting | `POST …/sessions/<id>/messages/take` |
+| `project_create` | a new, blank project — an `AGENTS.md` and nothing else; refused when the name is taken | `POST /v1/projects` |
+| `file_write` | create or replace one file — an agent, a flow, knowledge, a skill, `AGENTS.md` (`message` for the revision, `if_match` below) | `PUT …/source` |
+| `file_delete` | delete one file or folder | `DELETE …/source` |
 
-The first ten read. The other nine act, and are marked so for the app
-(`readOnlyHint: false`; `stop_run` and `delete_file` also
+Twelve tools read. The other eleven act, and are marked so for the app
+(`readOnlyHint: false`; `run_stop` and `file_delete` also
 `destructiveHint: true`), which is what an app uses to ask you before
 calling one.
 
@@ -172,17 +172,17 @@ a tool of its own, so an app sees what your organization does by name:
 
 | tool | takes | does |
 |---|---|---|
-| `flow__<project>__<flow>` | `task`; `input`, an object matching the flow's `a2a: input:` schema when it has one (then required); `test`, `context`, `inputs`, `customer` | `run_flow` on that flow; `input` reaches the first agent as JSON |
-| `agent__<project>__<agent>` | `task` (required); `test`, `context`, `inputs`, `customer` | `run_agent` on that agent |
+| `flow__<project>__<flow>` | `task`; `input`, an object matching the flow's `a2a: input:` schema when it has one (then required); `test`, `context`, `inputs`, `customer` | `flow_run` on that flow; `input` reaches the first agent as JSON |
+| `agent__<project>__<agent>` | `task` (required); `test`, `context`, `inputs`, `customer` | `agent_run` on that agent |
 
 The description is the flow's or agent's own. An `input` that does not match
 the schema is refused (`-32602`, naming each field), and starts nothing. Each
-answers a run id at once: read the run with `get_run`, stop it with
-`stop_run`. A key scoped to some projects lists only theirs; a viewer's key,
+answers a run id at once: read the run with `run_get`, stop it with
+`run_stop`. A key scoped to some projects lists only theirs; a viewer's key,
 and `?readonly=1`, list none (they cannot start runs). A flow that calls no agent,
 a name too long for a tool name (64 characters) or with characters a tool
 name cannot hold, and anything past the first 2,000 in the organization are left
-out; `run_flow` and `run_agent` still reach them.
+out; `flow_run` and `agent_run` still reach them.
 
 They follow the fixed tools, 100 to a page: when there are more,
 `tools/list` answers a `nextCursor` to pass back as `cursor`. `?targets=0` on
@@ -195,15 +195,15 @@ role the key lost since the first page drops from the later ones.
 
 MCP over foldrun answers each request with one JSON reply and keeps no
 session, so a tool call does not stream the run's progress: follow it with
-`get_run`, or with the [REST stream](runs). Every door and what it does:
+`run_get`, or with the [REST stream](runs). Every door and what it does:
 [ways in](doors).
 
 ## Building with it
 
 The last three tools let an app with no shell, such as Claude Desktop,
-build an automation, not only drive one: `create_project`, then
-`write_file` for each agent (`agents/<name>/agent.md`) and flow
-(`flows/<name>.md`), then `check_project`, then `run_flow` with
+build an automation, not only drive one: `project_create`, then
+`file_write` for each agent (`agents/<name>/agent.md`) and flow
+(`flows/<name>.md`), then `project_check`, then `flow_run` with
 `test: true`.
 
 - **A file written is live at once.** The next run reads it; there is no
@@ -214,7 +214,7 @@ build an automation, not only drive one: `create_project`, then
   refused with `HTTP 422` and its issues, and nothing is written. Warnings
   come back as `issues` on a save that went through.
 - **A change never overwrites someone else's.** Pass the `sha256` that
-  `read_file` gave as `if_match`: a file changed since is refused with
+  `file_read` gave as `if_match`: a file changed since is refused with
   `HTTP 409`. `if_match: "absent"` creates only, and is refused when a file
   is already there.
 
@@ -231,7 +231,7 @@ every check, limit and refusal is the route's own. A tool whose route refused
 answers `isError: true` with the route's words: `HTTP 403: this project is
 not one you were given access to`.
 
-`inbox` is a person's: a key minted by a person (every key from Settings, and
+`inbox_list` is a person's: a key minted by a person (every key from Settings, and
 the CLI's sign-in) has one; a key nobody minted is refused, as the route
 refuses it.
 
