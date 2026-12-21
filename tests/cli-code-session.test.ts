@@ -203,7 +203,7 @@ test("a session on a terminal: /help, !command sent with the next message, a pas
 
     t.send("/quit\r");
     await t.until(/foldrun code --continue/, at);
-    assert.equal(await t.done, 0);
+    assert.equal(await t.ended(30_000), 0);
     if (process.env.SHOW_SCREEN) console.log(t.out());
   } finally {
     t.child.kill();
@@ -242,7 +242,7 @@ test("the status line under the prompt (FOL-269): the conversation, its id and w
     t.send("/theme line on\r");
     at = await t.until(/fix login · code-me · cloud/, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -265,7 +265,7 @@ test("/theme jobs off hides the background jobs' rows under the working line, fo
     t.send("/theme jobs on\r");
     at = await t.until(/background jobs shown/, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -296,7 +296,7 @@ test("/permissions cloud ask|bypass (FOL-382): starting cloud jobs is unasked un
     t.send("/permissions cloud\r");
     at = await t.until(/cloud jobs start without a question — \/permissions cloud ask/, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -324,7 +324,7 @@ test("/permissions steps (FOL-600): 25 tool steps in a row by default; a number 
     at = await t.until(/no limit: a turn goes on until the model is done .* · kept for you/, at);
     assert.equal(prefs().turnSteps, 0, "off is kept, as 0: nothing kept is the default of 25");
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -356,7 +356,7 @@ test("a bracketed paste is one message however slowly it arrives; Enter after it
     t.send("n\r");
     at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
     assert.match(t.out().slice(at), /\x1b\[\?2004l/, "paste mode off when the session ends");
   } finally {
     t.child.kill();
@@ -389,7 +389,7 @@ for (const [how, env, paste] of [
       t.send("n\r");
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      await t.done;
+      await t.ended(30_000);
     } finally {
       t.child.kill();
       s.close();
@@ -600,7 +600,7 @@ test("/model: shows the agent's model; /model max changes its file's model: line
     t.send("/model bad name!\r");
     at = await t.until(/is not a model/, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -622,7 +622,7 @@ test("the start box and /status name the same session, and /status says where it
     const shown = /session\s+(code-[0-9a-f]{16})/.exec(t.out().slice(before))?.[1];
     assert.equal(shown, id, "the same id in both");
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -713,7 +713,7 @@ test("/model second (FOL-418): another provider's model for tools: [debate, revi
     at = await t.until(/opens its frontmatter with something beside ---/, at);
     assert.equal(puts.length, 2);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -796,7 +796,7 @@ test("/model effort (FOL-256, FOL-263): the effort: line of the agent's file —
     t.send("/model thinking maybe\r");
     at = await t.until(/how hard it thinks is \/model effort \(low to max\)/, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -854,7 +854,7 @@ test("token hints (FOL-262): a new model, a break past the cache's life — each
     t.send("/status explain\r");
     at = await t.until(/hints given[\s\S]*back after[\s\S]*another model/, at);
     t.send("/quit\r");
-    assert.equal(await t.done, 0);
+    assert.equal(await t.ended(30_000), 0);
   } finally {
     t.child.kill();
     s.close();
@@ -916,7 +916,7 @@ test("/model effort on this computer (FOL-256): the next turn's model call carri
     at = await t.until(/\(no more\)/, at);
     assert.equal("output_config" in asked[2], false, "no effort: line, no effort sent — the model decides");
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -974,7 +974,7 @@ test("/model with the platform's list (23 Nov 2026): tiers say what they run, ev
     at = await t.until(/not a model behind foldrun's proxy — did you mean anthropic\/claude-opus-5-5/, at);
     assert.equal(puts.length, 1, "nothing written for a refused name");
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -1027,7 +1027,7 @@ test("/model's list (owner's yes, 9 Dec 2026): the fold opens the models not usa
     at = await t.until(/could not be read \([^)]*\): mistral\/large is kept as typed, not checked[\s\S]*mistral\/large from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: mistral\/large$/m);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -1078,7 +1078,7 @@ test("/model on the organization's own key in the cloud: names go to its endpoin
     t.send("\x1b");
     at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -1110,7 +1110,7 @@ test("/model in the cloud under a provider: block the project's AGENTS.md sets: 
     at = await t.until(/gpt-5-mini from your next message/, at);
     assert.match(puts.at(-1)!.content, /^model: gpt-5-mini$/m);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -1184,7 +1184,7 @@ test("/model in the cloud: a provider: block in project.md (no AGENTS.md) or beh
     t.send("/model opus\r");
     at = await t.until(/this organization has no cloud provider; only an agent's own provider: block runs[\s\S]*Opus from your next message/, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -1224,7 +1224,7 @@ test("/model in the cloud on a key that cannot read the account's AGENTS.md: can
     t.send("\x1b");
     at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -1758,7 +1758,7 @@ test("Ctrl-R: search what was typed before, Ctrl-R again for older, Enter puts i
     t.send("n\r");
     at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -1870,7 +1870,7 @@ test("typing during a turn: kept for the next message, never answers 'apply it?'
     t.send("n\r");
     at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     server.closeAllConnections();
@@ -1899,7 +1899,7 @@ test("each cloud turn's start line carries one quiet 'cloud' marker (FOL-608)", 
     assert.equal(starts.length, 2, t.out());
     for (const l of starts) assert.equal((l.match(/cloud/g) ?? []).length, 1, l);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -2032,7 +2032,7 @@ test("typing during a turn: ←/→, Home/End, Ctrl-A/Ctrl-E, Backspace and Dele
     t.send("n\r");
     at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
     assert.ok(t.out().lastIndexOf("\x1b[?25h") > t.out().lastIndexOf("\x1b[?25l"), "the cursor shown again at the end");
     const { inputView } = await import("../src/commands.mjs");
     // By display cell: a wide character is two, the end kept in view while the cursor is there.
@@ -2169,7 +2169,7 @@ test("a session on a terminal leaves what was sent as a ❯ block, the answer un
     t.send("n\r");
     at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
-    await t.done;
+    await t.ended(30_000);
   } finally {
     t.child.kill();
     s.close();
@@ -2308,7 +2308,7 @@ test("/status explain ranks what used the model, its figures add up, and foldrun
     t.send("/status explain\r");
     at = await t.until(/where it went\s+2 rows, the largest first[\s\S]*turn 1 · on this computer\s+claude-sonnet-test\s+1 call\s+100 read\s+0% cached\s+0 written\s+5 out\s+≈\$0\.002[\s\S]*turn 2 · on this computer[\s\S]*in all: 2 model calls · 200 tokens read, 0% from the cache, 0 written to it · 10 out[\s\S]*\$0\.000 the cloud runs' cost, as their records hold it — the figure \/status cost shows[\s\S]*≈\$0\.003 on this computer[\s\S]*an estimate[\s\S]*foldrun usage --session code-cx/, at);
     t.send("/quit\r");
-    assert.equal(await t.done, 0);
+    assert.equal(await t.ended(30_000), 0);
     // A terminal that continues the conversation counts its turns on from the ones kept.
     const t2 = onTerminal([...args, "--continue"], home, { TERM: "dumb", COLUMNS: "220" });
     try {
@@ -2390,7 +2390,7 @@ test("a background job (FOL-293): started as a command is, its input asked every
     assert.match(result(3), /got-hi/, "the wait read what the job printed, unasked");
     assert.match(result(4), /stopped|SIGTERM/, "the stop ran unasked");
     t.send("/quit\r");
-    assert.equal(await t.done, 0);
+    assert.equal(await t.ended(30_000), 0);
   } finally {
     t.child.kill();
     s.close();
@@ -2489,7 +2489,7 @@ test("/resume find finds a conversation by a line only a tool printed and goes b
     t.send("/resume find nothing-like-this\r");
     at = await t.until(/nothing found in the 2 conversations of this folder kept on this computer — turns in the cloud/, at);
     t.send("/quit\r");
-    assert.equal(await t.done, 0);
+    assert.equal(await t.ended(30_000), 0);
     const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
     const env = { ...outerEnv(), FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" };
     const j = JSON.parse(execFileSync((process.env.KODER_RUNTIME || process.execPath), [cli, "sessions", "search", "ERR-ZX81", "--json"], { env, encoding: "utf8", cwd: os.tmpdir() }));
@@ -2570,7 +2570,7 @@ test("a cloud patch taken file by file: two of three go in, the third is left ou
     assert.equal(fs.readFileSync(path.join(d, "a.txt"), "utf8"), "a\n");
     assert.equal(fs.existsSync(path.join(d, "three.txt")), false);
     t.send("/quit\r");
-    assert.equal(await t.done, 0);
+    assert.equal(await t.ended(30_000), 0);
   } finally {
     t.child.kill();
     s.close();
@@ -2598,7 +2598,7 @@ test("every new session asks where (last answer ticked, Enter keeps it); the pro
     at = await t.until(/project\s+desk/, at);
     at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
-    assert.equal(await t.done, 0);
+    assert.equal(await t.ended(30_000), 0);
   } finally {
     t.child.kill();
   }
@@ -2705,7 +2705,7 @@ test("--local: foldrun's own agent; the sign-in is the model key, nothing made o
       at = await t.until(/Yes, b\.txt\./, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      assert.equal(await t.done, 0);
+      assert.equal(await t.ended(30_000), 0);
     } finally {
       t.child.kill();
     }
@@ -2794,7 +2794,7 @@ test("--local, cloud_jobs with /permissions cloud ask: starting is asked (no sen
       at = await t.until(/applied[\s\S]*The cloud agent added b\.[\s\S]*✓ done[\s\S]*changed a\.txt/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      assert.equal(await t.done, 0);
+      assert.equal(await t.ended(30_000), 0);
     } finally {
       t.child.kill();
     }
@@ -2863,7 +2863,7 @@ test("--local, cloud_jobs (FOL-564): reads of the run that fail (500 without a r
       at = await t.until(/The cloud agent added b\.[\s\S]*✓ done/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      assert.equal(await t.done, 0);
+      assert.equal(await t.ended(30_000), 0);
     } finally {
       t.child.kill();
     }
@@ -2911,7 +2911,7 @@ test("--local, cloud_jobs (FOL-564): a 403 on the run's reads reaches the model 
       at = await t.until(/The cloud job is unknown\./, at, 40_000);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      assert.equal(await t.done, 0);
+      assert.equal(await t.ended(30_000), 0);
     } finally {
       t.child.kill();
     }
@@ -3003,7 +3003,7 @@ test("--local, cloud_jobs in a folder of repositories (FOL-351): no path is refu
       assert.equal(fs.readFileSync(path.join(root, "repo-b", "a.txt"), "utf8"), "a\n");
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      assert.equal(await t.done, 0);
+      assert.equal(await t.ended(30_000), 0);
     } finally {
       t.child.kill();
     }
@@ -3050,7 +3050,7 @@ test("--local: a reply cut off at the output limit says so, is shown, and the ne
       at = await t.until(/and the rest\.[\s\S]*✓ done/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      assert.equal(await t.done, 0);
+      assert.equal(await t.ended(30_000), 0);
     } finally {
       t.child.kill();
     }
@@ -3097,7 +3097,7 @@ test("--local, cloud_jobs: Ctrl-C while they work stops every run on the platfor
       at = await t.until(/stopping/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      await t.done;
+      await t.ended(30_000);
     } finally {
       t.child.kill();
     }
@@ -3161,7 +3161,7 @@ test("--local, cloud_jobs (FOL-382): one call starts many jobs without the folde
       assert.doesNotMatch(t.out(), /allow\?/, "not asked: cloud jobs start without a question unless /permissions cloud ask");
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      assert.equal(await t.done, 0);
+      assert.equal(await t.ended(30_000), 0);
     } finally {
       t.child.kill();
     }
@@ -3201,7 +3201,7 @@ test("--local with no bought credits: says so in one line before any key is made
       at = await t.until(/need credits — this organization has none: \S+\/dashboard\/billing\r?\n/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      await t.done;
+      await t.ended(30_000);
     } finally {
       t.child.kill();
     }
@@ -3237,7 +3237,7 @@ for (const [code, title] of [["pro", "Pro"], ["starter", "Starter"]]) test(`--lo
       at = await t.until(new RegExp(`Hello\\.[\\s\\S]*on foldrun ${title} plan`), at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
-      assert.equal(await t.done, 0);
+      assert.equal(await t.ended(30_000), 0);
     } finally {
       t.child.kill();
     }
