@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [81.1.9] — 2026-12-21
+
+### deps
+
+- @foldrun/core 88.2.1 ([9965c8d](https://github.com/foldrun-io/foldrun-cli/commit/9965c8d))
+
 ## [81.1.8] — 2026-12-21
 
 ### docs
