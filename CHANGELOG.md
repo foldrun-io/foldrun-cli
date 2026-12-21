@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [81.2.0] — 2026-12-21
+
+### feat
+
+- wallet calls on Bedrock, every path, IAM, dashboard, CLI, docs (wallet-bedrock slices 4, 7–11) (#922) ([b560147](https://github.com/foldrun-io/foldrun-cli/commit/b560147))
+
 ## [81.1.9] — 2026-12-21
 
 ### deps
