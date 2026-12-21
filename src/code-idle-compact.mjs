@@ -342,7 +342,7 @@ export async function withEngineLockAsync(lockFile, fn, o = {}) {
         o.signal?.removeEventListener("abort", done);
         resolve(undefined);
       };
-      const timer = setTimeout(done, Math.min(waitMs, left));
+      const timer = setTimeout(done, Math.ceil(Math.min(waitMs, left)));
       o.signal?.addEventListener("abort", done, { once: true });
     });
   }

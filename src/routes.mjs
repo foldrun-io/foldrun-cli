@@ -286,7 +286,7 @@ export async function switchAfterStall(dir, origin, stalled, o = {}) {
 /** GET <origin>/v1/version, no credential, no redirect, bounded. */
 export async function askVersion(doFetch, origin, seconds = 6) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), seconds * 1000);
+  const t = setTimeout(() => ctl.abort(), Math.ceil(seconds * 1000));
   try {
     const res = await doFetch(`${origin}/v1/version`, { redirect: "manual", signal: ctl.signal, headers: { accept: "application/json" } });
     if (res.status !== 200) return null;

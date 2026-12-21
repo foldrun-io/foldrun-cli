@@ -169,7 +169,7 @@ const sleepMs = (/** @type {number} */ ms, /** @type {AbortSignal | undefined} *
       signal?.removeEventListener("abort", done);
       resolve(undefined);
     };
-    const timer = setTimeout(done, ms);
+    const timer = setTimeout(done, Math.ceil(ms));
     signal?.addEventListener("abort", done, { once: true });
   });
 
@@ -222,7 +222,7 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
       let openTimer;
       const opening = Promise.resolve().then(() => open(lastId, afterDrop, attempt.signal));
       opening.catch(() => {});
-      const raced = await Promise.race([opening, new Promise((resolve) => { openTimer = setTimeout(() => resolve(null), idleMs); })]);
+      const raced = await Promise.race([opening, new Promise((resolve) => { openTimer = setTimeout(() => resolve(null), Math.ceil(idleMs)); })]);
       clearTimeout(openTimer);
       /** @type {any} */
       let res = raced;
@@ -268,7 +268,7 @@ export async function followShared({ open, onState, onLive, onDown, onUnsupporte
             // No bytes at all (keepalive comments count) for idleMs: the connection is cancelled and counted as a drop.
             /** @type {any} */
             let timer;
-            const r = await Promise.race([reader.read(), new Promise((resolve) => { timer = setTimeout(() => resolve(null), idleMs); })]);
+            const r = await Promise.race([reader.read(), new Promise((resolve) => { timer = setTimeout(() => resolve(null), Math.ceil(idleMs)); })]);
             clearTimeout(timer);
             if (r === null) {
               idle = true;
@@ -533,7 +533,7 @@ export async function sharedCmd(args, flags, d) {
     }
     console.log(`\n  ${c.dim("send \"…\" takes a turn · watch follows live · pull/publish move the code")}\n`);
   };
-  const timeoutMs = Number(flags.timeout) > 0 ? Number(flags.timeout) * 1000 : 60 * 60_000;
+  const timeoutMs = Number(flags.timeout) > 0 ? Math.ceil(Number(flags.timeout) * 1000) : 60 * 60_000;
   // Follows the stream until `onState` aborts, SIGINT or the timeout. Returns "ended" | "unsupported" | "interrupted" | "timeout".
   const follow = async (onState, onLive, ac, quiet, hasTimeout) => {
     let why = "ended";

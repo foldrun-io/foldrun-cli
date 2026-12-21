@@ -781,7 +781,7 @@ async function connectWithin(/** @type {any} */ o, /** @type {string} */ name, /
   const link = () => ac.abort(signal.reason);
   if (signal.aborted) ac.abort(signal.reason);
   else signal.addEventListener("abort", link, { once: true });
-  const ms = mcpStartMs();
+  const ms = Math.ceil(mcpStartMs());
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   const attempt = Promise.resolve(o.connect({ [name]: resolved.spec }, { env: {}, toolEnv: baseEnv(o.env()), cwd: o.dir, signal: ac.signal, killOnClose: true, maxTools: MCP_TOOLS_MAX, ...(walls ? { sandbox: walls } : {}) }));

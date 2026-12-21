@@ -162,7 +162,7 @@ const persian = (/** @type {string} */ l) => /^fa([-_.@]|$)/i.test(l.trim());
  */
 export async function reachable(origin, o = {}) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), (o.seconds ?? 3) * 1000);
+  const t = setTimeout(() => ctl.abort(), Math.ceil((o.seconds ?? 3) * 1000));
   try {
     const res = await (o.fetchImpl ?? fetch)(`${origin}/v1/version`, { signal: ctl.signal, redirect: "manual" });
     await res.body?.cancel().catch(() => {});

@@ -691,7 +691,7 @@ async function driveWindow(ctx, program, args, { timeoutMs, env, signal, held = 
       child.stdout.on("data", (d) => { stdout += d; });
       child.stderr.on("data", (d) => { stderr += d; });
       signal?.addEventListener("abort", stop, { once: true });
-      const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
+      const timer = setTimeout(() => { timedOut = true; stop(); }, Math.ceil(timeoutMs));
       child.on("error", (err) => done(1, `${err.message}\n`));
       child.on("close", (code) => {
         if (!later.length) leftover = false;
@@ -835,7 +835,7 @@ const textResult = (text, isError = false) => ({ content: [{ type: "text", text 
  * One tool call → its MCP result.
  * @param {{ browse: string, paths: ReturnType<typeof browserPaths> }} ctx
  */
-export async function callTool(ctx, name, args = {}, { sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() } = {}) {
+export async function callTool(ctx, name, args = {}, { sleep = (ms) => new Promise((r) => setTimeout(r, Math.ceil(ms))), now = () => Date.now() } = {}) {
   const live = ["--live", "true"];
   switch (name) {
     case "browser_open": {

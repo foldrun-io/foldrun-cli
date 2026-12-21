@@ -63,12 +63,25 @@ test("a session cookie says so rather than printing a date nobody meant", () => 
   assert.match(whenItDies({ name: "sid", httpOnly: true, expires: -1 }), /when the browser session ends/);
 });
 
-test("a site with no --url is refused before any window opens", async () => {
-  await assert.rejects(run("login", ["medium"], {}), /which site\?/);
+test("missing site details and platform hosts explain token login before any request", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => { throw new Error("unexpected request"); });
+  const hint = /^(foldrun|koder) login <site> signs in to a website for the browser tool\. To sign in to the platform with a token, leave out the site: \1 login --url <api> --token <key>$/;
+  for (const [site, url] of [
+    ["medium", ""],
+    ["  ", "https://medium.com"],
+    ["cloudagent", "https://api.cloudagent.ir"],
+    ["example", "https://api.foldrun.io/v1/me"],
+    ["example", "https://dash.cloudagent.ir"],
+    ["example", "https://d3c69doqudkyqv.cloudfront.net"],
+    ["example", "http://API.FOLDRUN.IO.:8080"],
+  ]) {
+    await assert.rejects(run("login", [site], { url, token: "key_acme" }), { message: hint });
+  }
+  assert.equal(fetch.mock.callCount(), 0);
 });
 
-test("an engine that does not exist is refused by the names people use", async () => {
-  await assert.rejects(run("login", ["medium"], { url: "https://medium.com", engine: "opera" }), /chrome, firefox or safari/);
+test("an external site with a platform token still validates the browser engine", async () => {
+  await assert.rejects(run("login", ["medium"], { url: "https://medium.com", token: "key_acme", print: true, engine: "opera" }), /chrome, firefox or safari/);
 });
 
 // A fake Playwright: each engine records how it was launched, and the "chrome"

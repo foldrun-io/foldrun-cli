@@ -16,7 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { serve, at, cli, failing } from "./fake-platform.ts";
-import { a2aPatchFor, a2aBlockFor, a2aExitCode } from "../src/commands.mjs";
+import { a2aPatchFor, a2aBlockFor, a2aExitCode, run } from "../src/commands.mjs";
 
 // In variables: a literal would fail the typecheck against an older core.
 const PUBLISH_MODULE: string = "@foldrun/core/a2a-publish";
@@ -308,6 +308,18 @@ test("a2a publish on a core without a2a-publish refuses clearly and writes nothi
 });
 
 // ------------------------------------------------------------------ the card
+
+test("a2a card rounds a fractional --timeout up to whole milliseconds", async (t) => {
+  const url = "https://platform.test";
+  const timeout = t.mock.method(AbortSignal, "timeout");
+  t.mock.method(globalThis, "fetch", async (input: URL | string) => {
+    if (String(input) === url + "/a2a/a2a_publish") return Response.json({ name: "Lead finder" });
+    return Response.json(view(url, { publicCard: true }));
+  });
+  const code = await run("a2a", ["card", "publish"], { to: "blog-desk", url, token: "k", timeout: "5.0005" });
+  assert.equal(code, 0);
+  assert.equal(timeout.mock.calls.at(-1)!.arguments[0], 5001);
+});
 
 test("a2a card: a public card is fetched with no Authorization at all — never this CLI's API key", async () => {
   let base = "";

@@ -45,7 +45,7 @@ export function listening(/** @type {string} */ host, /** @type {number} */ port
       s.destroy();
       resolve(ok);
     };
-    s.setTimeout(ms, () => done(false));
+    s.setTimeout(Math.ceil(ms), () => done(false));
     s.once("connect", () => done(true));
     s.once("error", () => done(false));
   });

@@ -114,7 +114,7 @@ export function cloudBrowseBody(input, block) {
 export async function cloudBrowse(o, body, signal) {
   const doFetch = o.fetchImpl ?? fetch;
   const timer = new AbortController();
-  const t = setTimeout(() => timer.abort(), o.timeoutMs ?? TIMEOUT_MS);
+  const t = setTimeout(() => timer.abort(), Math.ceil(o.timeoutMs ?? TIMEOUT_MS));
   const both = signal ? AbortSignal.any([signal, timer.signal]) : timer.signal;
   let res;
   try {

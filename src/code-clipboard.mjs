@@ -128,7 +128,7 @@ function run(cmd, args, max, ms, signal) {
     timer = setTimeout(() => {
       try { proc.kill(); } catch { /* gone */ }
       end({ error: "the clipboard did not answer in time" });
-    }, ms);
+    }, Math.ceil(ms));
     signal?.addEventListener("abort", stop, { once: true });
     proc.on("error", (err) => end({ error: /** @type {any} */ (err)?.code === "ENOENT" ? `${cmd} was not found` : String(err.message) }));
     proc.stdout.on("data", (/** @type {Buffer} */ d) => {

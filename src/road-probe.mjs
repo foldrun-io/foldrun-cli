@@ -24,12 +24,12 @@ export async function probe(doFetch, url, o = {}) {
   const t0 = performance.now();
   const ms = () => Math.round(performance.now() - t0);
   const ctl = new AbortController();
-  const overall = setTimeout(() => ctl.abort(), (o.seconds ?? 20) * 1000);
+  const overall = setTimeout(() => ctl.abort(), Math.ceil((o.seconds ?? 20) * 1000));
   /** @type {ReturnType<typeof setTimeout> | null} */
   let idle = null;
   const fed = () => {
     if (idle) clearTimeout(idle);
-    idle = setTimeout(() => ctl.abort(), (o.idleSeconds ?? 10) * 1000);
+    idle = setTimeout(() => ctl.abort(), Math.ceil((o.idleSeconds ?? 10) * 1000));
   };
   /** @type {"connect" | "headers" | "body" | "done"} */
   let phase = "connect";

@@ -150,7 +150,7 @@ export async function reportLiveControl(selector, api) {
       if (!signal.aborted) {
         if (!next.mine || next.state !== "held" || next.epoch !== held.epoch || next.generation !== generation) return lost();
         emit("status", next);
-        renew = setTimeout(heartbeat, initial.renewMs ?? 5000);
+        renew = setTimeout(heartbeat, Math.ceil(initial.renewMs ?? 5000));
       }
     } catch { if (!signal.aborted) lost(); }
   };
@@ -192,7 +192,7 @@ export async function reportLiveControl(selector, api) {
         }
         epoch = Math.max(epoch, grant.epoch);
         firstSeq = grant.nextSeq ?? 1;
-        renew = setTimeout(heartbeat, initial.renewMs ?? 5000);
+        renew = setTimeout(heartbeat, Math.ceil(initial.renewMs ?? 5000));
         emit("status", grant);
       } else if (held && r?.action === "release" && (r.mode === "handback" || r.mode === "discard")) {
         if (r.mode === "handback") {

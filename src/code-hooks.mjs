@@ -693,7 +693,7 @@ export function runHook(/** @type {Hook} */ h, /** @type {Record<string, unknown
       kill();
       retire();
       finish(exited ?? null);
-    }, h.timeout * 1000);
+    }, Math.ceil(h.timeout * 1000));
     timer.unref?.();
     if (o.signal?.aborted) return onAbort();
     o.signal?.addEventListener("abort", onAbort, { once: true });

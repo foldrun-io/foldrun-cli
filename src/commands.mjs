@@ -2614,9 +2614,6 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved, previ
   }
 
   const body = /** @type {any} */ (flatError(await res.json().catch(() => ({}))));
-  if (res.status === 401) throw new Error(`${body.error ?? "unauthorized"} — run \`foldrun login\` again, or check FOLDRUN_TOKEN`);
-  // 422 is a refusal the caller has to read, not a transport failure: the
-  // issues are in the body and reported like any other refused deploy.
   if (res.status === 409 && Array.isArray(body.unexpectedRemovals)) {
     return {
       version, added: [], updated: [], issues: [], warnings: [], blockedBy: [], preserved: 0, commit: null,
@@ -2624,8 +2621,13 @@ async function deployOverHttp(url, workspace, files, flags, expectRemoved, previ
       unexpectedRemovals: body.unexpectedRemovals,
     };
   }
-  if (!res.ok && res.status !== 422) {
-    throw new Error(body.error ?? `${url} returned ${res.status}`);
+  // A 422 with a deploy plan is reported by the caller, including individual issues.
+  const refusedPlan = res.status === 422 && (body?.issues?.length || body?.blockedBy?.length);
+  if (!res.ok && !refusedPlan) {
+    const code = errorField(body, "code");
+    const message = errorText(body) || (res.status === 401 ? "unauthorized" : `${url} returned ${res.status}`);
+    const hint = res.status === 401 ? " — run `foldrun login` again, or check FOLDRUN_TOKEN" : "";
+    throw new Error(`${typeof code === "string" && code ? code + ": " : ""}${message}${hint}`);
   }
 
   return {
@@ -3383,6 +3385,8 @@ function retryAfterMs(res, seconds) {
   return Math.min(Math.max(ms, 0), seconds * 1000);
 }
 
+class RequestDeadlineError extends Error {}
+
 /**
  * One request to a platform: the auth header, a User-Agent, and a clock.
  *
@@ -3405,9 +3409,9 @@ function retryAfterMs(res, seconds) {
  * up no route probing (switchAfterStall's /v1/version asks) runs after a stall — the next request still switches when
  * the API's fronts are already known.
  * A refusal's JSON body comes back flat (api-shapes.mjs flatRefusal): the one shape every reader here reads.
- * @param {{ token?: string, seconds?: number, route?: boolean, retry?: boolean, deadline?: number }} [opts]
+ * @param {{ token?: string, seconds?: number, route?: boolean, retry?: boolean, deadline?: number, isTerminal?: (body: any) => boolean }} [opts]
  */
-async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, route = true, retry = true, deadline } = {}) {
+async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, route = true, retry = true, deadline, isTerminal } = {}) {
   const routes = route && groupOf(url) ? credentialsDir() : null;
   const target = new URL(apiPath, routes ? routeFor(routes, url) : url);
   const method = (init.method ?? "GET").toUpperCase();
@@ -3439,11 +3443,18 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
     return `${unknown}${next ? `${unknown ? "; " : " — "}the next request goes through ${hostOf(next)}` : ""}`;
   };
   // Whole milliseconds: AbortSignal.timeout refuses 1000.9999999999999 (1.001 s × 1000), before fetch runs (FOL-563).
+  // Leave time for the next send, including when a timer wakes up late.
+  const checkDeadline = (delayMs = 0) => {
+    if (deadline !== undefined && Date.now() + delayMs >= deadline) {
+      throw Object.assign(new RequestDeadlineError(`no time left for ${method} ${target.pathname}`), { retryAfterMs: delayMs });
+    }
+  };
   const timeoutMs = () => Math.max(1, Math.floor(Math.min(seconds * 1000, deadline !== undefined ? deadline - Date.now() : Infinity)));
   /** The clock as said in an error: what this request was actually given. */
   let saidSeconds = seconds;
   const send = async (endpoint = targetInVersion(target, headers["foldrun-version"])) => {
     if (stop?.aborted || stopBefore?.aborted) throw Object.assign(new Error(`stopped before ${method} ${target.pathname} was sent`), { notSent: true });
+    checkDeadline();
     try {
       const ms = timeoutMs();
       saidSeconds = ms === Math.floor(seconds * 1000) ? seconds : ms / 1000;
@@ -3508,8 +3519,15 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   // FOLDRUN_BUSY_WAIT seconds in all (90; 0 asks only once).
   let busyWaited = 0;
   for (let tries = 1; ; tries++) {
+    // A completed job can carry a retryable HTTP status. Check before either retry path.
+    if (isTerminal && RETRY_STATUS.has(res.status) && isTerminal(flatError(await res.clone().json().catch(() => null)))) {
+      retry = false;
+      break;
+    }
     const busy = await doorBusy(res);
-    if (!busy || tries >= BUSY_TRIES || busyWaited + busy.seconds > busyBudget()) break;
+    if (!busy) break;
+    checkDeadline(busy.seconds * 1000);
+    if (tries >= BUSY_TRIES || busyWaited + busy.seconds > busyBudget()) break;
     busyWaited += busy.seconds;
     process.stderr.write(`${c.dim(`foldrun is busy — ${method} ${target.pathname} will be sent again in ${busy.seconds}s (waited ${busyWaited}s of at most ${busyBudget()}s)`)}\n`);
     // A stop (Ctrl-C) ends the wait at once; the next attempt() then sends nothing.
@@ -3522,7 +3540,9 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
   // platform answers the second with the first's result, never a second run).
   const repeatable = !WRITE_METHODS.has(method) || method === "PUT" || method === "DELETE" || Boolean(/** @type {any} */ (headers)["idempotency-key"]);
   if (retry && ((method === "GET" && RETRY_STATUS.has(res.status) && !(await doorBusy(res))) || (res.status === 429 && repeatable && !(await doorBusy(res))))) {
-    await sleep(retryAfterMs(res, seconds));
+    const delay = retryAfterMs(res, Infinity);
+    checkDeadline(delay);
+    await sleep(Math.min(delay, seconds * 1000));
     res = await attempt();
   }
   if (routes) noteWorked(routes, url, target.origin);
@@ -4230,7 +4250,7 @@ const pause = (ms, signal) =>
       signal?.removeEventListener("abort", done);
       res(undefined);
     };
-    const timer = setTimeout(done, ms);
+    const timer = setTimeout(done, Math.ceil(ms));
     signal?.addEventListener("abort", done, { once: true });
   });
 
@@ -5650,7 +5670,7 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
     const wait = Math.min(idle * 1000, until ? until() - Date.now() : Infinity);
     // Cut by the budget, it says how long it actually waited.
     const said = wait === idle * 1000 ? idle : Math.max(1, Math.round(wait / 1000));
-    timer = setTimeout(() => ctrl.abort(new StreamIdle(said)), Math.max(0, wait));
+    timer = setTimeout(() => ctrl.abort(new StreamIdle(said)), Math.ceil(Math.max(0, wait)));
   };
   arm();
   try {
@@ -5800,7 +5820,7 @@ export async function socketOnce(url, flags, ws, runId, seen, open = new Map(), 
       const wait = Math.min(idle * 1000, until ? until() - Date.now() : Infinity);
       const said = wait === idle * 1000 ? idle : Math.max(1, Math.round(wait / 1000));
       // A handshake that has not finished by then is a socket that did not open: asked why, and counted.
-      timer = setTimeout(() => (opened ? finish(new StreamIdle(said)) : notOpened()), Math.max(0, wait));
+      timer = setTimeout(() => (opened ? finish(new StreamIdle(said)) : notOpened()), Math.ceil(Math.max(0, wait)));
     };
     let diagnosed = false;
     /** The socket did not open (it closed, or the handshake ran out of time): once per attempt. */
@@ -5824,7 +5844,7 @@ export async function socketOnce(url, flags, ws, runId, seen, open = new Map(), 
       /** Not a refusal: retried as a 503 inside the watch's budget, at most SOCKET_MISSES_MAX times, then given up on. */
       const miss = (/** @type {string} */ detail) =>
         finish(misses >= SOCKET_MISSES_MAX ? new Error(`${why}; ${misses} tries`) : new HttpError(`${why}${detail}`, 503, {}));
-      void fetchInVersion(target, { method: "GET", headers: { authorization: `Bearer ${token}`, "user-agent": USER_AGENT, "foldrun-version": versionFor(target.origin) }, signal: AbortSignal.timeout(left) })
+      void fetchInVersion(target, { method: "GET", headers: { authorization: `Bearer ${token}`, "user-agent": USER_AGENT, "foldrun-version": versionFor(target.origin) }, signal: AbortSignal.timeout(Math.ceil(left)) })
         .then((res) => {
           void res.body?.cancel().catch(() => {});
           // 426: the route would let this key in, so the handshake failed for a reason the client cannot see.
@@ -6288,15 +6308,19 @@ export async function launchForLogin(pw, asked, { headless = false, log = (/** @
  *  this CLI because 99% of what the CLI does needs no browser, so it is
  *  imported when asked for and its absence is a sentence, not a stack trace. */
 async function siteLogin(positional, flags, layout) {
-  const secret = siteSecretName(positional[0]);
-  const url = typeof flags.url === "string" ? flags.url : undefined;
-  if (!url) throw new Error(`which site? \`foldrun login ${positional[0]} --url https://example.com\``);
-  let origin;
+  const url = typeof flags.url === "string" ? flags.url.trim() : "";
+  const hint = ownSays("foldrun login <site> signs in to a website for the browser tool. To sign in to the platform with a token, leave out the site: foldrun login --url <api> --token <key>");
+  if (!positional[0]?.trim() || !url) throw new Error(hint);
+  let target;
   try {
-    origin = new URL(url).origin;
+    target = new URL(url);
   } catch {
     throw new Error(`--url must be a full address, like https://medium.com`);
   }
+  // Match the host even with a different scheme, explicit port or trailing DNS dot.
+  if (brandOfUrl(`https://${target.hostname.replace(/\.$/, "")}`)) throw new Error(hint);
+  const secret = siteSecretName(positional[0]);
+  const origin = target.origin;
   // The names people use, mapped to the ones Playwright answers to. Old
   // spellings keep working, so a script written before this still runs.
   const asked = typeof flags.engine === "string" ? flags.engine.toLowerCase() : "chrome";
@@ -7708,7 +7732,7 @@ function openInBrowser(target) {
     .catch(() => false);
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) => new Promise((r) => setTimeout(r, Math.ceil(ms)));
 
 /** `--wait 90s` / `5m` / `1h` for `sessions messages --take`: milliseconds, at most an hour. */
 export function waitDuration(/** @type {string} */ v) {
@@ -9881,7 +9905,7 @@ async function talkRecord({ max, quiet, mic, beep, until }) {
   // ffmpeg's -t counts audio, not time: a microphone that never starts (a
   // permission prompt nobody answers) would hold it for ever. A clock of our
   // own, inside the whole command's deadline.
-  const watchdog = setTimeout(() => stop("clock"), Math.max(1000, Math.min(max * 1000 + 5000, until - Date.now())));
+  const watchdog = setTimeout(() => stop("clock"), Math.ceil(Math.max(1000, Math.min(max * 1000 + 5000, until - Date.now()))));
   const code = await new Promise((resolve) => child.on("close", resolve));
   clearTimeout(watchdog);
   process.removeListener("SIGINT", onSig);
@@ -11204,7 +11228,7 @@ async function signInWorks(p, seconds = 6) {
     // the check asks the endpoint real commands use (Codex review).
     const res = await fetch(new URL("/v1/me", p.url), {
       headers: { authorization: `Bearer ${p.token}`, "user-agent": USER_AGENT },
-      signal: AbortSignal.timeout(seconds * 1000),
+      signal: AbortSignal.timeout(Math.ceil(seconds * 1000)),
     });
     await res.body?.cancel().catch(() => {});
     if (res.ok) return { ok: true, why: null, detail: "" };
@@ -11369,6 +11393,11 @@ function extractOptions(flags) {
   return out;
 }
 
+/** @param {any} body */
+function isFailedExtractJob(body) {
+  return Boolean(body?.id && (body.state ?? body.status) === "failed");
+}
+
 /**
  * A /v1/extract answer as { status, body, retryAfterMs }, or the API's own
  * message thrown. Read by hand rather than through remoteCall: the 202's
@@ -11385,7 +11414,8 @@ async function extractAnswer(res, url, flags, apiPath) {
     const type = (res.headers.get("content-type") ?? "unknown type").split(";")[0].trim();
     throw new HttpError(`${apiPath} → HTTP ${res.status} (${type}) — not the platform's answer; is ${new URL(url).host} the right address, and is it up?`, res.status, {});
   }
-  if (!res.ok) {
+  // A failed job can arrive with an HTTP error. Keep its id and structured reason.
+  if (!res.ok && !isFailedExtractJob(body)) {
     const said = typeof body.error === "string" ? body.error : typeof body.error?.message === "string" ? body.error.message : typeof body.message === "string" ? body.message : `${apiPath.split("?")[0]} → HTTP ${res.status}`;
     const hint = res.status === 401 || res.status === 403 ? refusedHint(url, flags) : isDoorBusy(body) ? busyHint(res, body) : res.status === 429 ? rateLimitHint(res, body) : "";
     throw new HttpError(`${said}${hint}`, res.status, body);
@@ -11395,30 +11425,56 @@ async function extractAnswer(res, url, flags, apiPath) {
   return { status: res.status, body, retryAfterMs };
 }
 
+class ExtractJobError extends Error {
+  /** @param {string} what @param {any} job @param {string} pollPath */
+  constructor(what, job, pollPath) {
+    const message = job.error?.message ?? job.message;
+    const code = typeof job.error === "string" ? job.error : job.error?.code;
+    const reason = message && code && message !== code ? `${message} (${code})` : message || code;
+    const summary = job.state === "failed" ? "the extraction failed" : "timed out waiting for extraction";
+    super(`${what}: ${summary}${reason ? ` — ${reason}` : ""} (job ${job.id}, ${job.state}) — check with GET ${pollPath}`);
+    this.job = job;
+  }
+}
+
+/** @param {unknown} err @param {Record<string, any>} flags */
+function reportExtractError(err, flags) {
+  if (!(err instanceof ExtractJobError)) throw err;
+  if (flags.json === true) console.log(JSON.stringify(err.job, null, 2));
+  else console.error(err.message);
+  return 1;
+}
+
 /**
- * Follow a 202 to its end: GET the job every 2 s (or what Retry-After says)
- * until it is done or failed. One line on stderr says it is waiting. A done
- * job's result is its `result` when it carries one, else the body itself.
+ * Follow queued and running jobs, keeping the last known state if time runs out.
  * @param {string} url @param {Record<string, any>} flags @param {{ body: any, retryAfterMs: number | null }} first @param {string} what
  */
 async function followExtract(url, flags, first, what) {
+  const deadline = Date.now() + EXTRACT_POLL_LIMIT_MS;
   let { body, retryAfterMs } = first;
-  if (body?.status !== "running" || !body.id) return body;
-  const pollPath = typeof body.poll === "string" && body.poll.startsWith("/v1/") ? body.poll : `/v1/extract/${enc(String(body.id))}`;
-  const started = Date.now();
-  if (flags.quiet !== true) console.error(`  ${c.dim(`reading ${what} on the platform (job ${body.id}) — this can take a while for a long scan or recording`)}`);
-  while (body?.status === "running") {
-    if (Date.now() - started > EXTRACT_POLL_LIMIT_MS) throw new Error(`job ${body.id} is still running after an hour — GET ${pollPath} reads it later`);
-    await sleep(Math.min(Math.max(retryAfterMs ?? 2000, 500), 60_000));
+  let state = body?.state ?? body?.status;
+  if (!body?.id || !["queued", "running", "failed"].includes(state)) return body;
+  const id = body.id;
+  const pollPath = typeof body.poll === "string" && body.poll.startsWith("/v1/") ? body.poll : `/v1/extract/${enc(String(id))}`;
+  if (state !== "failed" && flags.quiet !== true && Date.now() < deadline) console.error(`  ${c.dim(`reading ${what} on the platform (job ${id}) — this can take a while for a long scan or recording`)}`);
+  while ((state === "running" || state === "queued") && Date.now() < deadline) {
+    const delay = Math.min(Math.max(retryAfterMs ?? 2000, 500), 60_000);
+    await sleep(Math.min(delay, Math.max(0, deadline - Date.now())));
+    if (Date.now() >= deadline) break;
     const token = await renewedToken(url, flags);
-    const res = await remoteFetch(url, pollPath, {}, { token, seconds: timeoutSeconds(flags) });
-    ({ body, retryAfterMs } = await extractAnswer(res, url, flags, pollPath));
+    try {
+      const res = await remoteFetch(url, pollPath, {}, { token, seconds: timeoutSeconds(flags), deadline, isTerminal: isFailedExtractJob });
+      ({ body, retryAfterMs } = await extractAnswer(res, url, flags, pollPath));
+    } catch (err) {
+      if (err instanceof RequestDeadlineError || (Date.now() >= deadline && !(err instanceof HttpError))) break;
+      throw err;
+    }
+    state = body?.state ?? body?.status;
   }
-  if (body?.status === "failed") {
-    const why = typeof body.error === "string" ? body.error : typeof body.error?.message === "string" ? body.error.message : "the platform gave no reason";
-    throw new Error(`${what}: the extraction failed — ${why}`);
+  if (state === "failed" || state === "queued" || state === "running") {
+    throw new ExtractJobError(what, { ...body, id, state, error: body.error ?? body.message ?? null }, pollPath);
   }
-  if (body?.status && body.status !== "done") throw new Error(`${what}: the job answered status ${body.status}, not done or failed`);
+  if (state && state !== "done") throw new Error(`${what}: the job answered status ${state}, not done or failed`);
   // A polled job carries `wrote` beside `result`, not inside it: keep it.
   return body?.result && typeof body.result === "object" ? { ...body.result, ...(body.wrote ? { wrote: body.wrote } : {}) } : body;
 }
@@ -11458,8 +11514,12 @@ async function textCmd(positional, flags) {
   const opts = extractOptions(flags);
   const url = platformFor(flags, "text");
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`${file} is not a file here`);
-  printExtracted(await extractLocalFile(url, flags, file, opts), flags);
-  return 0;
+  try {
+    printExtracted(await extractLocalFile(url, flags, file, opts), flags);
+    return 0;
+  } catch (err) {
+    return reportExtractError(err, flags);
+  }
 }
 
 /**
@@ -11477,7 +11537,7 @@ async function extractLocalFile(url, flags, file, opts = {}, given = undefined) 
   const seconds = explicitTimeout(flags) ?? Math.max(timeoutSeconds(flags), (opts.wait ?? 50) + 30, Math.ceil(bytes.length / 200_000));
   const token = await renewedToken(url, flags);
   const apiPath = `/v1/extract?${q}`;
-  const res = await remoteFetch(url, apiPath, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }, { token, seconds });
+  const res = await remoteFetch(url, apiPath, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }, { token, seconds, isTerminal: isFailedExtractJob });
   return followExtract(url, flags, await extractAnswer(res, url, flags, apiPath), path.basename(file));
 }
 
@@ -11500,9 +11560,14 @@ async function storageTextCmd(url, ws, positional, flags) {
     url,
     apiPath,
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: rel, ...opts, write: flags["no-write"] !== true }) },
-    { token, seconds },
+    { token, seconds, isTerminal: isFailedExtractJob },
   );
-  const result = await followExtract(url, flags, await extractAnswer(res, url, flags, apiPath), rel);
+  let result;
+  try {
+    result = await followExtract(url, flags, await extractAnswer(res, url, flags, apiPath), rel);
+  } catch (err) {
+    return reportExtractError(err, flags);
+  }
   printExtracted(result, flags);
   if (result?.wrote) console.error(`  ${c.green("✓")} wrote ${typeof result.wrote === "string" ? result.wrote : `${rel}.txt`}`);
   return 0;
@@ -15659,7 +15724,7 @@ async function uploadToStorage(url, token, ws, rel, bytes) {
   if (!ask.ok && ask.status !== 404) throw new HttpError(await said(ask), ask.status, {});
   const { url: direct, uploadId } = /** @type {{ url?: string | null, uploadId?: string }} */ (ask.ok ? await ask.json() : { url: null });
   if (direct) {
-    const put = await fetch(direct, { method: "PUT", body: bytes, signal: AbortSignal.timeout(Math.max(120, bytes.length / 200_000) * 1000) });
+    const put = await fetch(direct, { method: "PUT", body: bytes, signal: AbortSignal.timeout(Math.ceil(Math.max(120, bytes.length / 200_000) * 1000)) });
     if (!put.ok) throw new Error(`the storage service refused it (${put.status})`);
     const done = await remoteFetch(url, base, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: rel, sha, size: bytes.length, uploadId }) }, { token });
     if (!done.ok) throw new HttpError(await said(done), done.status, {});
@@ -18745,7 +18810,7 @@ async function remoteEvalRun(url, flags, ws, name) {
     if (Date.now() > deadline) {
       throw new Error(`${name} is still running after ${explicitTimeout(flags) ?? 900}s — \`foldrun eval ${name} --to ${ws} --run ${started.runId}\` reads this run's verdict when it is done, without running it again`);
     }
-    await new Promise((r) => setTimeout(r, Number(process.env.FOLDRUN_EVAL_POLL_MS) || 4000));
+    await new Promise((r) => setTimeout(r, Math.ceil(Number(process.env.FOLDRUN_EVAL_POLL_MS) || 4000)));
     const view = await remoteEvalRunView(url, flags, path, started.runId);
     if (view.state === "running") continue;
     return evalRunVerdict(name, view);
@@ -19052,7 +19117,7 @@ async function evalCompareCmd(name, flags, layout) {
     if (Date.now() > deadline) {
       throw new Error(`still running after ${wait}s — \`foldrun eval compare ${name} --to ${ws} --run ${started.runId}\` reads it when it is done`);
     }
-    await new Promise((r) => setTimeout(r, Number(process.env.FOLDRUN_EVAL_POLL_MS) || 5000));
+    await new Promise((r) => setTimeout(r, Math.ceil(Number(process.env.FOLDRUN_EVAL_POLL_MS) || 5000)));
     const view = await remoteCall(url, flags, `${base}?run=${encodeURIComponent(started.runId)}`);
     if (view.state === "running") {
       if (view.progress && view.progress.done !== said) {
@@ -19205,7 +19270,7 @@ async function evalImproveCmd(name, flags, layout) {
   }
   const deadline = Date.now() + (explicitTimeout(flags) ?? 300) * 1000;
   for (;;) {
-    await new Promise((r) => setTimeout(r, Number(process.env.FOLDRUN_EVAL_POLL_MS) || 4000));
+    await new Promise((r) => setTimeout(r, Math.ceil(Number(process.env.FOLDRUN_EVAL_POLL_MS) || 4000)));
     const now = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/proposals/${enc(p.id)}`);
     if (now.status !== "drafting") return proposalsCmd(["show", p.id], flags, layout).then(() => (now.status === "ready" ? 0 : 1));
     if (Date.now() > deadline) {
@@ -21939,7 +22004,7 @@ async function codeTurn(s, task, include = []) {
     // follower included — so the turn never ends before the platform was
     // told, and says so when it cannot tell (Codex).
     if (cancel.stop === "inflight" && cancel.stopPromise) {
-      const answered = await Promise.race([cancel.stopPromise.then(() => true), new Promise((r) => setTimeout(() => r(false), timeoutSeconds(flags) * 1000))]);
+      const answered = await Promise.race([cancel.stopPromise.then(() => true), new Promise((r) => setTimeout(() => r(false), Math.ceil(timeoutSeconds(flags) * 1000)))]);
       if (!answered) console.log(`  ${c.amber("!")} ${sessionWords(`the stop for ${sayData(cancel.runId)} was sent but the platform has not answered — \`foldrun runs --to ${sayData(ws)}\` shows whether it is still going`)}`);
     }
     process.off("SIGINT", onInt);
@@ -24269,7 +24334,7 @@ let turnLeaveWait = null;
 /** A forced leave is under way: it alone finishes the exit; the loop's own /quit waits for it (Codex). */
 let forcedLeave = false;
 /** How long a typed exit waits for the turn to stop before leaving anyway. */
-const EXIT_GRACE_MS = Number(process.env.KODER_EXIT_GRACE_MS) > 0 ? Number(process.env.KODER_EXIT_GRACE_MS) : 2_000;
+const EXIT_GRACE_MS = Number(process.env.KODER_EXIT_GRACE_MS) > 0 ? Math.ceil(Number(process.env.KODER_EXIT_GRACE_MS)) : 2_000;
 /** exit typed while a turn ran: the session (its object) that leaves once the turn has stopped. @type {object | null} */
 let leaveAsked = null;
 /** The crash hook: set once, at a koder session's start, before anything can crash; writes synchronously (Codex). */
@@ -24576,7 +24641,7 @@ async function jobsUsage(s, jobs, url, flags, ws, ms = 4_000) {
     }, () => {}),
   );
   let timer;
-  await Promise.race([Promise.all([priced, ...clouds]), new Promise((r) => { timer = setTimeout(r, ms); })]);
+  await Promise.race([Promise.all([priced, ...clouds]), new Promise((r) => { timer = setTimeout(r, Math.ceil(ms)); })]);
   clearTimeout(timer);
   // A copy: answers that come later do not change a list already printed.
   return new Map(out);
@@ -27972,7 +28037,7 @@ function waitCloudJobs(pool, signal, ms) {
       signal.removeEventListener("abort", done);
       res(undefined);
     };
-    const timer = setTimeout(done, ms);
+    const timer = setTimeout(done, Math.ceil(ms));
     pool.wake.add(done);
     signal.addEventListener("abort", done, { once: true });
   });
@@ -28269,7 +28334,7 @@ function cloudRunSeer(url, flags, signal, onRetry) {
         signal.removeEventListener("abort", done);
         res(undefined);
       };
-      const timer = setTimeout(done, ms);
+      const timer = setTimeout(done, Math.ceil(ms));
       signal.addEventListener("abort", done, { once: true });
     });
   /** @param {string} id */
@@ -36906,7 +36971,7 @@ async function readCodeMessage(state, completer, s) {
         menu?.erase();
         process.stdout.write("\r\x1b[2K");
         finish(/** @type {any} */ (IDLE_COMPACT));
-      }, retry ? Math.max(wait, 30_000) : wait);
+      }, Math.ceil(retry ? Math.max(wait, 30_000) : wait));
       idleTimer.unref?.();
     };
     let lastInterrupt = 0;
@@ -40578,7 +40643,7 @@ async function connectFromClient(name, flags) {
     showDeviceCode(d);
     let interval = Number(env("FOLDRUN_DEVICE_POLL_S") ?? d.interval ?? 5);
     for (;;) {
-      await new Promise((r) => setTimeout(r, interval * 1000));
+      await new Promise((r) => setTimeout(r, Math.ceil(interval * 1000)));
       const r = await remoteCall(url, flags, `/v1/oauth/device/${d.id}`, { method: "POST" });
       if (r.status === "slow_down") interval += 5;
       else if (r.status === "connected") {
@@ -40597,7 +40662,7 @@ async function connectFromClient(name, flags) {
   console.log(`  ${c.dim("Waiting for the platform to store it…")}`);
   const deadline = Date.now() + 10 * 60 * 1000;
   while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, Number(env("FOLDRUN_CONNECT_POLL_MS") ?? 3000)));
+    await new Promise((r) => setTimeout(r, Math.ceil(Number(env("FOLDRUN_CONNECT_POLL_MS") ?? 3000))));
     const row = (await remoteCall(url, flags, "/v1/oauth/connections")).connections?.find((s) => s.name === name && ((s.project ?? s.workspace) ?? undefined) === workspace);
     if (row?.connectedAt && row.connectedAt !== before) {
       console.log(`\n  ${c.green("✓")} ${name} connected on ${url}${workspace ? ` · ${workspace}` : " · organization"}\n`);
@@ -42791,7 +42856,7 @@ function a2aUntilStopped(promise, stop) {
 /** An AbortController that fires after `seconds` (none for 0) and on Ctrl-C. */
 function a2aStreamStop(seconds) {
   const stop = new AbortController();
-  const timer = seconds > 0 ? setTimeout(() => stop.abort(), seconds * 1000) : null;
+  const timer = seconds > 0 ? setTimeout(() => stop.abort(), Math.ceil(seconds * 1000)) : null;
   const onInt = () => stop.abort();
   process.once("SIGINT", onInt);
   return { stop, done: () => { if (timer) clearTimeout(timer); process.off("SIGINT", onInt); } };
@@ -42856,7 +42921,7 @@ async function a2aCallCmd(cardArg, text, flags) {
     if (wait && flags.json !== true) console.error(`  ${c.dim(`task ${printable(task.id)} — waiting up to ${maxWait}s for it to end (Ctrl-C leaves it running)`)}`);
     const until = Date.now() + maxWait * 1000;
     while (wait && !A.TERMINAL_STATES.has(task.status.state) && !A.INTERRUPTED_STATES?.has?.(task.status.state) && Date.now() < until) {
-      await new Promise((r) => setTimeout(r, Math.min(A2A_POLL_MS, Math.max(0, until - Date.now()))));
+      await new Promise((r) => setTimeout(r, Math.ceil(Math.min(A2A_POLL_MS, Math.max(0, until - Date.now())))));
       task = await A.getTask(conn, endpoint, task.id);
     }
   } catch (err) {
@@ -42933,7 +42998,7 @@ async function a2aCardCmd(flow, flags, layout) {
   const res = await fetch(u, {
     headers: { accept: "application/json", "A2A-Version": "1.0", ...(key.token && !f.publicCard ? { authorization: `Bearer ${key.token}` } : {}) },
     redirect: "manual",
-    signal: AbortSignal.timeout(timeoutSeconds(flags) * 1000),
+    signal: AbortSignal.timeout(Math.ceil(timeoutSeconds(flags) * 1000)),
   });
   const body = await res.text();
   if (res.status !== 200) {

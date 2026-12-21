@@ -72,7 +72,7 @@ export async function withLock(fn, o = {}) {
   let lock = tryFileLock(storeFile());
   while (!lock) {
     if (Date.now() > until) throw new Error("another foldrun session is renewing an MCP sign-in — try again in a moment");
-    await new Promise((r) => setTimeout(r, 25 + Math.random() * 50));
+    await new Promise((r) => setTimeout(r, Math.ceil(25 + Math.random() * 50)));
     lock = tryFileLock(storeFile());
   }
   const held = lock.held;
@@ -169,7 +169,7 @@ export async function loopback(check, o = {}) {
     server.listen(o.port ?? 0, "127.0.0.1", () => resolve(undefined));
   });
   port = /** @type {any} */ (server.address()).port;
-  const ms = o.ms ?? LOGIN_MS;
+  const ms = Math.ceil(o.ms ?? LOGIN_MS);
   const wait = async () => {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
