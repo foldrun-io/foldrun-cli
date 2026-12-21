@@ -181,6 +181,28 @@ Over the limit the answer is `429`, with `Retry-After` in seconds and
 ```
 
 Your organization's limits are on **API keys → API** and at `GET /v1/organization/api`.
+
+### Model requests a minute (`/v1/messages`)
+
+Model calls have one more limit, shared by every key in the organization (the
+per-key limits above still apply): **requests started a minute**, Starter 60,
+Pro 120, Max 240, and 120 with no plan (the operator's settings; on a
+self-hosted install `gateway.org_rpm`, where empty or 0 turns it off). A full
+minute's requests may go at once; the allowance refills continuously.
+`/v1/messages/count_tokens` and batches are not counted, and a provider retry
+inside one request does not count again.
+
+Past it the answer is `429` with `Retry-After` in seconds, in Anthropic's
+shape, so Claude Code and the Anthropic SDKs wait and retry by themselves:
+
+```json
+{ "type": "error", "error": { "type": "rate_limit_error", "code": "org_rpm",
+  "message": "Your organization has reached its limit of 120 requests a minute. Wait briefly and try again." },
+  "request_id": "req_fr_…" }
+```
+
+The refusal also carries `anthropic-ratelimit-requests-limit`,
+`anthropic-ratelimit-requests-remaining` and `anthropic-ratelimit-requests-reset`.
 The counters are shared by every server in the deployment. A self-hosted
 install can switch them off with `FOLDRUN_API_RATE_LIMIT=off` (for example
 behind its own gateway).
