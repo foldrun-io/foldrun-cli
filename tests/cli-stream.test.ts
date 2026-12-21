@@ -483,6 +483,28 @@ test("R9-2. a Retry-After longer than the budget is waited only to the deadline,
   }
 });
 
+test("a busy status read exhausts the watch budget before the stream can reopen", async () => {
+  const transport = `
+    globalThis.fetch = async (url, init) => {
+      if (init.method === "POST") return Response.json({ runId: "r1" });
+      if (new URL(url).pathname.endsWith("/stream")) {
+        console.error("opened stream");
+        return Response.json({ error: "unavailable" }, { status: 503 });
+      }
+      console.error("read status");
+      return Response.json({ code: "busy_account" }, { status: 429, headers: { "retry-after": "60" } });
+    };
+  `;
+  const r = await run(["invoke", "daily", "--to", "ws", "--watch", "--url", "https://platform.test", "--token", "k"], {
+    ...QUICK, FOLDRUN_FOLLOW_BUDGET_MS: "500",
+    NODE_OPTIONS: "--import=data:text/javascript;base64," + Buffer.from(transport).toString("base64"),
+  });
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.out, /lost sight of r1/);
+  assert.equal(r.out.match(/read status/g)?.length, 1);
+  assert.equal(r.out.match(/opened stream/g)?.length, 1);
+});
+
 test("FOL-579 1. a proxy's HTML 503 on the status read that says Retry-After: 2 is not asked again before then", async () => {
   const p = await fakePlatform(["503", "finish"], { reads: ["html-503-after-2"] });
   try {

@@ -243,3 +243,176 @@ test("mv selects the project, storage or shared shelf and forwards preview and r
     }
   }
 });
+
+test("storage put completes a presigned upload with a fractional millisecond deadline", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-large-put-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const size = 51_900_001;
+  const file = path.join(dir, "big.mp4");
+  fs.writeFileSync(file, "");
+  fs.truncateSync(file, size);
+
+  const { run } = await import("../src/commands.mjs");
+  const base = "/v1/projects/rank-desk/storage";
+  const direct = "https://bucket.test/upload";
+  const calls: string[] = [];
+  const timeout = t.mock.method(AbortSignal, "timeout");
+  t.mock.method(globalThis, "fetch", async (url: URL | string, init: RequestInit) => {
+    const route = new URL(url).pathname;
+    calls.push(init.method + " " + route);
+    if (route === base + "/upload-url") return Response.json({ url: direct, uploadId: "big" });
+    if (String(url) === direct) {
+      assert.equal((init.body as Buffer).length, size);
+      assert.equal(timeout.mock.calls.at(-1)!.arguments[0], 259_501);
+    } else {
+      const done = JSON.parse(String(init.body));
+      assert.equal(done.uploadId, "big");
+      assert.equal(done.path, "inputs/big.mp4");
+      assert.equal(done.size, size);
+    }
+    return Response.json({ ok: true });
+  });
+  const code = await run("storage", ["put", file], { as: "inputs/big.mp4", to: "rank-desk", url: "https://platform.test", token: "k" });
+  assert.equal(code, 0);
+  assert.deepEqual(calls, ["POST " + base + "/upload-url", "PUT /upload", "POST " + base]);
+});
+
+/** Exercise the CLI with a fixed sequence of extraction answers. Any extra poll fails the test. */
+function extractText(answers: object[], { local = false, expire = false } = {}, ...args: string[]) {
+  const transport = `
+    const answers = ${JSON.stringify(answers)};
+    let now = Date.now();
+    Date.now = () => now;
+    const timer = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      if (ms === 500) {
+        now += ${expire ? 3_600_000 : 500};
+        return timer(fn, 0, ...args);
+      }
+      if (ms === 5000) throw new Error("backoff exceeds polling deadline");
+      return timer(fn, ms, ...args);
+    };
+    globalThis.fetch = async () => {
+      if (!answers.length) throw new Error("unexpected extraction poll");
+      const { http = 200, after = 0, elapsed = 0, ...body } = answers.shift();
+      now += elapsed;
+      return Response.json(body, { status: http, headers: { "retry-after": String(after) } });
+    };
+  `;
+  const command = local ? ["text", "README.md"] : ["storage", "text", "scan.pdf", "--to", "rank-desk", "--lang", "fa", "--no-write"];
+  return cli([...command,
+    "--url", "https://platform.test", "--token", "k", ...args], {
+    env: { NODE_OPTIONS: "--import=data:text/javascript;base64," + Buffer.from(transport).toString("base64") },
+  });
+}
+
+test("storage text reports the queued job and how to check it at the CLI poll limit", async () => {
+  const r = await extractText([{ id: "xj-q", state: "queued" }], { expire: true }, "--wait", "0");
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.stderr, /xj-q.*queued/);
+  assert.match(r.stderr, /GET \/v1\/extract\/xj-q/);
+});
+
+test("storage text reports a failed job immediately, including the server's reason", async () => {
+  const error = { code: "not_configured", message: "OCR is not configured" };
+  const r = await extractText([{ id: "xj-f", status: "failed", error }], {}, "--wait", "60");
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.stderr, /OCR is not configured/);
+  assert.match(r.stderr, /xj-f.*failed/);
+});
+
+test("storage text --json returns the running job at timeout and exits 1", async () => {
+  const r = await extractText([{ id: "xj-r", status: "running" }], { expire: true }, "--wait", "0", "--json");
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(JSON.parse(r.stdout), { id: "xj-r", status: "running", state: "running", error: null });
+});
+
+test("storage text --json preserves a failed poll's error and stops polling", async () => {
+  const job = { id: "xj-p", state: "failed", error: { code: "not_configured", message: "No worker configured" } };
+  const r = await extractText([{ id: job.id, state: "queued" }, job], {}, "--wait", "60", "--json");
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(JSON.parse(r.stdout), job);
+});
+
+test("both extraction commands preserve a failed initial 429 without retrying", async () => {
+  const job = { id: "xj-f", state: "failed", error: { code: "ocr_failed", message: "Unreadable scan" } };
+  for (const local of [false, true]) {
+    const r = await extractText([{ ...job, http: 429 }], { local }, "--json");
+    assert.equal(r.code, 1, r.out);
+    assert.deepEqual(JSON.parse(r.stdout), job);
+  }
+});
+
+test("a failed extraction in an error envelope wins over the poll deadline", async () => {
+  const job = { id: "xj-f", state: "failed", code: "ocr_failed" };
+  const r = await extractText([
+    { id: job.id, state: "running" },
+    { http: 503, type: "error", error: { ...job, message: "Unreadable scan" }, after: 5, elapsed: 3_598_000 },
+  ], {}, "--json");
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(JSON.parse(r.stdout), { ...job, error: "Unreadable scan" });
+});
+
+test("a failed extraction poll wins over transport retries and the polling deadline", async () => {
+  const job = { id: "xj-f", state: "failed", error: { code: "ocr_failed", message: "Unreadable scan" } };
+  for (const http of [429, 502, 503, 504]) {
+    const r = await extractText([
+      { id: job.id, state: "running" },
+      { ...job, http, after: http === 503 ? 5 : 0, elapsed: 3_598_000 },
+    ], {}, "--json");
+    assert.equal(r.code, 1, r.out);
+    assert.deepEqual(JSON.parse(r.stdout), job);
+  }
+});
+
+test("storage text --wait 0 still polls and prints the completed extraction", async () => {
+  const r = await extractText([
+    { id: "xj-d", status: "running" },
+    { id: "xj-d", status: "done", result: { text: "سلام" } },
+  ], {}, "--wait", "0");
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.stdout, "سلام\n");
+});
+
+test("text --wait 0 retries transient poll responses and prints the result", async () => {
+  for (const http of [429, 502, 503, 504]) {
+    const r = await extractText([
+      { id: "xj-t", state: "queued" },
+      { http, error: "try again" },
+      { id: "xj-t", state: "done", result: { text: "recovered" } },
+    ], { local: true }, "--wait", "0");
+    assert.equal(r.code, 0, r.out);
+    assert.equal(r.stdout, "recovered\n");
+  }
+});
+
+test("text --json reports a failed job just like storage text", async () => {
+  const job = { id: "xj-f", state: "failed", error: "encrypted" };
+  const r = await extractText([job], { local: true }, "--json");
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(JSON.parse(r.stdout), job);
+});
+
+test("a busy or transient retry beyond the poll limit reports the last job without sleeping", async () => {
+  for (const busy of [true, false]) {
+    const job = { id: "xj-b", state: "running" };
+    const r = await extractText([
+      { id: job.id, state: "queued" }, job,
+      { http: 503, code: busy ? "busy_install" : "unavailable", after: 5, elapsed: 3_598_000 },
+    ], { local: !busy }, "--json");
+    assert.equal(r.code, 1, r.out);
+    assert.doesNotMatch(r.stderr, /will be sent again/);
+    assert.deepEqual(JSON.parse(r.stdout), { ...job, error: null });
+  }
+});
+
+test("a transient Retry-After longer than both the request timeout and polling budget reports the last job", async () => {
+  const job = { id: "xj-long", state: "running" };
+  const r = await extractText([
+    { id: job.id, state: "queued" }, job,
+    // Two 500 ms poll waits plus the elapsed time leave 10 seconds.
+    { http: 503, code: "unavailable", after: 15, elapsed: 3_589_000 },
+  ], {}, "--timeout", "5", "--json");
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(JSON.parse(r.stdout), { ...job, error: null });
+});

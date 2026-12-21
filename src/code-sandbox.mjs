@@ -497,7 +497,7 @@ export function runOutside(command, o) {
         /* gone */
       }
     };
-    const timer = setTimeout(() => end(`stopped after ${Math.round(ms / 1000)}s`), ms);
+    const timer = setTimeout(() => end(`stopped after ${Math.round(ms / 1000)}s`), Math.ceil(ms));
     const onAbort = () => end("stopped by the person");
     o.signal.addEventListener("abort", onAbort, { once: true });
     child.stdout?.on("data", keep);

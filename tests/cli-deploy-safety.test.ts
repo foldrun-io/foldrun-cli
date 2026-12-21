@@ -330,3 +330,29 @@ test("an apply refused at the preview date never retries under an older contract
     fake.close();
   }
 });
+
+test("deploy prints the platform code and message with or without an envelope type", async (t) => {
+  const dir = flatWorkspace();
+  t.after(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }));
+  const transport = path.join(dir, "..", "transport.mjs");
+  fs.writeFileSync(transport, `
+    globalThis.fetch = async url => {
+      if (new URL(url).pathname !== "/v1/projects/blog-desk/deploy") return Response.json({});
+      return Response.json(JSON.parse(process.env.REPLY), { status: Number(process.env.STATUS) });
+    };
+  `);
+  const error = { code: "dev_asleep", message: "dev is asleep" };
+  for (const [status, reply, expected] of [
+    [503, { error }, /dev_asleep: dev is asleep/],
+    [503, { type: "error", error }, /dev_asleep: dev is asleep/],
+    [401, { error: { code: "bad_key", message: "key expired" } }, /bad_key: key expired.*foldrun login/],
+    [403, { error: "deploy refused" }, /deploy refused/],
+    [422, { issues: [{ where: "agent.md", message: "missing name" }] }, /agent.md.*missing name/],
+  ] as const) {
+    const env = { NODE_OPTIONS: "--import=" + transport, STATUS: String(status), REPLY: JSON.stringify(reply) };
+    const r = await cli(["deploy", "--url", "https://platform.test", "--token", "k"], { cwd: dir, env });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, expected);
+    assert.doesNotMatch(r.out, /\[object Object\]/);
+  }
+});

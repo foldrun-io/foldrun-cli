@@ -57,7 +57,7 @@ export function waitUntil(at, o = {}) {
   });
   const step = () => {
     if (over) return;
-    const left = at - now();
+    const left = Math.ceil(at - now());
     if (left <= 0) return settle("reached");
     o.tick?.(left);
     // Each second in the last minute, else twice a minute; never one long timer, which a sleep would stretch.

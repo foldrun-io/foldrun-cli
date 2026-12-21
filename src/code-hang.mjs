@@ -42,7 +42,7 @@ export function bounded(p, ms, what, fallback, trace = realTrace) {
     const timer = setTimeout(() => {
       trace("bound", { what, ms });
       resolve(fallback);
-    }, ms);
+    }, Math.ceil(ms));
     timer.unref?.();
     p.then(
       (v) => { clearTimeout(timer); resolve(v); },
@@ -81,7 +81,7 @@ export function watchedFetch(real, hooks, o = {}) {
       trace("fetch_timeout", { stage, ms: afterMs, url: where });
       ac.abort(Object.assign(new Error(`no ${stage} from ${where} for ${Math.round(afterMs / 1000)}s: the request was stopped`), { name: "TimeoutError" }));
     };
-    const headersMs = ms(o.headersMs, limits.headersMs);
+    const headersMs = Math.ceil(ms(o.headersMs, limits.headersMs));
     const headerTimer = setTimeout(() => fail("response", headersMs), headersMs);
     headerTimer.unref?.();
     /** @type {Promise<Response>} */
@@ -101,7 +101,7 @@ export function watchedFetch(real, hooks, o = {}) {
             req.end("no body");
             open.delete(ac);
           } else {
-            const idleMs = ms(o.bodyIdleMs, limits.bodyIdleMs);
+            const idleMs = Math.ceil(ms(o.bodyIdleMs, limits.bodyIdleMs));
             let idle = setTimeout(() => fail("data", idleMs), idleMs);
             idle.unref?.();
             const finish = (/** @type {string} */ how, /** @type {unknown} */ err = undefined) => {
@@ -168,7 +168,7 @@ export async function* endsOnAbort(source, signal, o = {}) {
       let timer;
       const grace = new Promise((res) => {
         const start = () => {
-          timer = setTimeout(() => res(GRACE), o.graceMs ?? limits.stopGraceMs());
+          timer = setTimeout(() => res(GRACE), Math.ceil(o.graceMs ?? limits.stopGraceMs()));
           timer.unref?.();
         };
         if (stopped) start();
@@ -272,7 +272,7 @@ export function askBounded(ask, fallback, o = {}) {
         if (over) return;
         end("headless");
         resolve(fallback);
-      }, o.headlessMs ?? limits.headlessAskMs());
+      }, Math.ceil(o.headlessMs ?? limits.headlessAskMs()));
       timer.unref?.();
     }
     let p;

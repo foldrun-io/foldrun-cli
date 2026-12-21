@@ -29,8 +29,8 @@ const HOP = new Set(["host", "connection", "keep-alive", "transfer-encoding", "c
  * @param {{ dir: string, stallMs?: number, idleMs?: number, fetchImpl?: typeof fetch }} o
  */
 export function startRelay(o) {
-  const stallMs = o.stallMs ?? Number(process.env.FOLDRUN_ROUTE_STALL_SECONDS || 90) * 1000;
-  const idleMs = o.idleMs ?? Number(process.env.FOLDRUN_ROUTE_IDLE_SECONDS || 150) * 1000;
+  const stallMs = Math.ceil(o.stallMs ?? Number(process.env.FOLDRUN_ROUTE_STALL_SECONDS || 90) * 1000);
+  const idleMs = Math.ceil(o.idleMs ?? Number(process.env.FOLDRUN_ROUTE_IDLE_SECONDS || 150) * 1000);
   const doFetch = o.fetchImpl ?? fetch;
   const secret = `fr-relay-${crypto.randomBytes(16).toString("hex")}`;
   /** @type {{ main: string, origin: string, key: string } | null} */

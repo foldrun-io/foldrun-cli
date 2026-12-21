@@ -448,7 +448,7 @@ function pause(/** @type {number} */ ms, /** @type {AbortSignal | undefined} */ 
       signal?.removeEventListener("abort", done);
       resolve(undefined);
     };
-    const t = setTimeout(done, ms);
+    const t = setTimeout(done, Math.ceil(ms));
     signal?.addEventListener("abort", done, { once: true });
   });
 }

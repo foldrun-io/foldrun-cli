@@ -39,7 +39,7 @@ export function launchBrowser(/** @type {string} */ target, /** @type {any} */ s
     } catch {
       return resolve(false);
     }
-    const timer = setTimeout(() => (child.unref?.(), resolve(true)), wait);
+    const timer = setTimeout(() => (child.unref?.(), resolve(true)), Math.ceil(wait));
     child.on("error", () => (clearTimeout(timer), resolve(false)));
     child.on("exit", (/** @type {number | null} */ code) => (clearTimeout(timer), resolve(code === 0)));
   });

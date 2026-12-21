@@ -32,6 +32,12 @@ const hooks = () => {
   return { ends, hooks: { request: () => ({ headers: () => {}, end: (how: string) => void ends.push(how) }), move: () => {} } };
 };
 
+test("bounded rounds fractional delays up before scheduling the timer", async (t) => {
+  const timer = t.mock.method(globalThis, "setTimeout");
+  await bounded(Promise.resolve("done"), 1000.25, "fast", "no");
+  assert.equal(timer.mock.calls[0].arguments[1], 1001);
+});
+
 test("bounded: a wait that never ends gives its fallback after the time, with a log line; one that ends is untouched", async () => {
   const { events, trace } = logged();
   assert.equal(await bounded(never<string>(), 30, "the thing", "gave up", trace), "gave up");

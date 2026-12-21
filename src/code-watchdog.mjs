@@ -176,7 +176,7 @@ export function startWatchdog(o) {
           /* gone */
         }
         stopping.delete(g.pgid);
-      }, o.graceMs ?? 2000).unref();
+      }, Math.ceil(o.graceMs ?? 2000)).unref();
       o.onStop({ pgid: g.pgid, command: g.command, totalMi: tree.totalMi, limitMi: limit });
     } finally {
       busy = false;
