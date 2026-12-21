@@ -1007,9 +1007,57 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
        "messages": [{"role": "user", "content": "Write primes.py printing the primes under 100, then run it."}]}'
 ```
 
-An unsupported server tool (such as an MCP toolset), or a server tool added
-mid-conversation, gets HTTP `400` (`server_tool_not_offered`). A request
-with `mcp_servers` gets HTTP `400` (`provider_state_not_offered`).
+An unsupported server tool or a server tool added mid-conversation gets
+HTTP `400` (`server_tool_not_offered`).
+
+### Remote MCP tools
+
+On `POST /v1/messages`, send `anthropic-beta: mcp-client-2026-11-21` and
+include these fields alongside `model`, `max_tokens` and `messages`. Replace
+the example URL and tool name with your server's values.
+
+```json
+{
+  "mcp_servers": [
+    {"type": "url", "name": "calendar", "url": "https://calendar.example.com/mcp"}
+  ],
+  "tools": [
+    {
+      "type": "mcp_toolset",
+      "mcp_server_name": "calendar",
+      "default_config": {"enabled": false},
+      "configs": {"search_events": {"enabled": true}}
+    }
+  ]
+}
+```
+
+Give each server a unique name and exactly one matching toolset on every
+request. A missing beta, mismatched names or invalid configuration returns
+HTTP `400` with `invalid_request_error`. Unknown tool names in `configs` are
+allowed. Tools default to enabled and loaded immediately. The example
+allows only `search_events`. To deny specific tools, omit `default_config`
+and set `enabled` to `false` for those tools. Set `defer_loading` to `true`
+with tool search to load descriptions on demand. Each per-tool setting
+overrides just that setting in `default_config`.
+
+foldrun connects to public HTTPS servers over Streamable HTTP or SSE.
+Private addresses and redirects are refused. For an authenticated server,
+add `authorization_token` to its server entry, without the Bearer prefix.
+Only the selected server receives that credential. Tool arguments go to
+that server and results go to the model. Enable only tools you trust.
+MCP calls are free. Model tokens and other paid tools used during the turn
+are charged as usual.
+
+Both JSON and streaming responses pair `mcp_tool_use` (including
+`server_name`) with `mcp_tool_result` by `tool_use_id`. The result includes
+`is_error` and a list of content blocks. Send the assistant content back
+unchanged. With the current beta, an unpinned server's `mcp_tool_listing`
+appears first. Replay it or copy its `tools` into the toolset to pin the
+list. The `mcp-client-2026-09-15` beta also supports pinning but omits
+images. The `mcp-client-2025-11-20` beta supports neither. Choose one MCP
+beta per request. See [Anthropic's MCP connector](https://platform.claude.com/docs/en/agents-and-tools/mcp-connector)
+and [tool reference](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-reference).
 
 ### Server tool: an advisor model
 
