@@ -264,7 +264,7 @@ test("what koder reports of a conversation: outside once it used a tool beyond t
   const { noteOutside, sessionOutside, placeWords } = await import("../src/commands.mjs");
   const s: Record<string, unknown> = {};
   assert.equal(sessionOutside(s), false);
-  for (const t of ["Read", "Edit", "Grep", "Glob", "Write", "TodoWrite", "session_send"]) noteOutside(s, t);
+  for (const t of ["Read", "Edit", "Grep", "Glob", "Write", "TodoWrite", "session_send", "tool_search", "MultiEdit"]) noteOutside(s, t);
   assert.equal(sessionOutside(s), false, "the person's own files are not outside");
   noteOutside(s, "Bash");
   assert.equal(sessionOutside(s), true, "a command may have downloaded anything");

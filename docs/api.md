@@ -507,9 +507,10 @@ without Chrome can choose Chromium before it opens the page.
 
 `engine` and `version` describe the browser that ran. The version can be
 `unknown`. A switch adds `fallbackReason`, one of `architecture`, `missing`,
-`incompatible`, `extensions` or `webmcp`. The live listing's `browsers` map,
-a streamed frame's `browser` and a `web_browse_result` block's `browser`
-use this same record. Older results can omit it.
+`incompatible`, `extensions` or `webmcp`. The live listing's `browsers` map and
+a streamed frame's `browser` use this same record. Older results can omit it.
+The `web_browse_tool_result` server tool gives available launch details as
+text alongside the URL in the first block of `content`.
 
 Direct `POST /v1/browse` jobs accept `engine` (or `browser`) set to `chrome`
 or `chromium` and an optional strict `version`. The result can include

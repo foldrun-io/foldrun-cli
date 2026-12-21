@@ -1025,19 +1025,19 @@ test("the session names its account (FOL-260): a box row and /status for the def
   }
 });
 
-test("one change across two files (FOL-294): asked once with every change shown, applied together, /undo takes both back", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+test("MultiEdit in one file (FOL-294): asked once with every change shown, applied together, /undo takes both replacements back", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-many-"));
   fs.writeFileSync(path.join(d, "a.txt"), "old name here\n");
-  fs.writeFileSync(path.join(d, "b.txt"), "calls old name\n");
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
   const turns = [
-    () => sse([{ type: "tool_use", id: "r1", name: "Read", input: { file_path: path.join(d, "a.txt") } }, { type: "tool_use", id: "r2", name: "Read", input: { file_path: path.join(d, "b.txt") } }]),
-    () => sse([{ type: "tool_use", id: "e1", name: "Edit", input: { edits: [
-      { file_path: path.join(d, "a.txt"), old_string: "old name", new_string: "new name" },
-      { file_path: path.join(d, "b.txt"), old_string: "old name", new_string: "new name" },
+    () => sse([{ type: "tool_use", id: "r1", name: "Read", input: { file_path: path.join(d, "a.txt") } }]),
+    () => sse([{ type: "tool_use", id: "find", name: "tool_search", input: { query: "MultiEdit" } }]),
+    () => sse([{ type: "tool_use", id: "e1", name: "MultiEdit", input: { file_path: path.join(d, "a.txt"), edits: [
+      { old_string: "old name", new_string: "new name" },
+      { old_string: "new name", new_string: "final name" },
     ] } }]),
-    () => sse([{ type: "text", text: "Renamed in both." }]),
+    () => sse([{ type: "text", text: "Renamed twice." }]),
   ];
   const s = await serve({
     [`GET ${WS}`]: () => ({ name: "desk" }),
@@ -1055,17 +1055,15 @@ test("one change across two files (FOL-294): asked once with every change shown,
   try {
     let at = await t.until(/\w ❯ /);
     t.send("rename it\r");
-    at = await t.until(/2 changes in 2 files — all applied, or none[\s\S]*a\.txt[\s\S]*- old name[\s\S]*\+ new name[\s\S]*b\.txt[\s\S]*- old name[\s\S]*allow\?/, at, 30_000);
+    at = await t.until(/2 changes in 1 file — all applied, or none[\s\S]*a\.txt[\s\S]*- old name[\s\S]*\+ new name[\s\S]*a\.txt[\s\S]*- new name[\s\S]*allow\?/, at, 30_000);
     t.send("y\r");
-    at = await t.until(/Renamed in both\.[\s\S]*\w ❯ /, at, 30_000);
-    assert.equal(fs.readFileSync(path.join(d, "a.txt"), "utf8"), "new name here\n", t.out().slice(-2500));
-    assert.equal(fs.readFileSync(path.join(d, "b.txt"), "utf8"), "calls new name\n");
+    at = await t.until(/Renamed twice\.[\s\S]*\w ❯ /, at, 30_000);
+    assert.equal(fs.readFileSync(path.join(d, "a.txt"), "utf8"), "final name here\n", t.out().slice(-2500));
     t.send("/undo 1\r");
-    at = await t.until(/a\.txt — put back as it was before[\s\S]*b\.txt — put back as it was before[\s\S]*\[y\/N\]/, at);
+    at = await t.until(/a\.txt — put back as it was before[\s\S]*\[y\/N\]/, at);
     t.send("y\r");
     at = await t.until(/\w ❯ /, at);
     assert.equal(fs.readFileSync(path.join(d, "a.txt"), "utf8"), "old name here\n");
-    assert.equal(fs.readFileSync(path.join(d, "b.txt"), "utf8"), "calls old name\n");
     t.send("/quit\r");
     assert.equal(await t.done, 0);
   } finally {
@@ -1074,20 +1072,20 @@ test("one change across two files (FOL-294): asked once with every change shown,
   }
 });
 
-test("a patch that was refused is not reported as a change (FOL-294): a file changed after it was read leaves both files as they were and no 'changed' line", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+test("a patch that was refused is not reported as a change (FOL-294): a file changed after it was read preserves the external change and no 'changed' line", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-stale-"));
   fs.writeFileSync(path.join(d, "a.txt"), "alpha\n");
-  fs.writeFileSync(path.join(d, "b.txt"), "beta\n");
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
   const turns = [
-    () => sse([{ type: "tool_use", id: "r1", name: "Read", input: { file_path: path.join(d, "a.txt") } }, { type: "tool_use", id: "r2", name: "Read", input: { file_path: path.join(d, "b.txt") } }]),
+    () => sse([{ type: "tool_use", id: "r1", name: "Read", input: { file_path: path.join(d, "a.txt") } }]),
+    () => sse([{ type: "tool_use", id: "find", name: "tool_search", input: { query: "MultiEdit" } }]),
     () => {
       // Someone else changes a.txt after the agent read it: the patch below is stale.
       fs.writeFileSync(path.join(d, "a.txt"), "alpha CHANGED OUTSIDE\n");
-      return sse([{ type: "tool_use", id: "e1", name: "Edit", input: { edits: [
-        { file_path: path.join(d, "a.txt"), old_string: "alpha\n", new_string: "A1\n" },
-        { file_path: path.join(d, "b.txt"), old_string: "beta", new_string: "B1" },
+      return sse([{ type: "tool_use", id: "e1", name: "MultiEdit", input: { file_path: path.join(d, "a.txt"), edits: [
+        { old_string: "alpha\n", new_string: "A1\n" },
+        { old_string: "A1", new_string: "B1" },
       ] } }]);
     },
     () => sse([{ type: "text", text: "It was refused." }]),
@@ -1107,12 +1105,11 @@ test("a patch that was refused is not reported as a change (FOL-294): a file cha
   const t = onTerminal(["code", d, "--local-only", "--to", "desk", "--context", "code-m294s", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
   try {
     let at = await t.until(/\w ❯ /);
-    t.send("change both\r");
-    at = await t.until(/2 changes in 2 files — all applied, or none[\s\S]*allow\?/, at, 30_000);
+    t.send("change it\r");
+    at = await t.until(/2 changes in 1 file — all applied, or none[\s\S]*allow\?/, at, 30_000);
     t.send("y\r");
     at = await t.until(/It was refused\.[\s\S]*\w ❯ /, at, 30_000);
     assert.equal(fs.readFileSync(path.join(d, "a.txt"), "utf8"), "alpha CHANGED OUTSIDE\n", "the stale patch changed nothing");
-    assert.equal(fs.readFileSync(path.join(d, "b.txt"), "utf8"), "beta\n", "all or none: b.txt is as it was");
     assert.doesNotMatch(t.out().slice(at - 1500), /changed a\.txt|\/diff shows it/, "no line says a file changed");
     t.send("/quit\r");
     assert.equal(await t.done, 0);
@@ -1259,7 +1256,7 @@ test("/undo takes back what the agent's Write and Edit did, never what a command
     at = await t.until(/Write done\.txt[\s\S]*allow\?/, at);
     t.send("y\r");
     at = await t.until(/check passed \(exit 0\): test -f done\.txt/, at);
-    at = await t.until(/files the agent used Write or Edit on since the goal was set: done\.txt/, at);
+    at = await t.until(/files the agent used Write, Edit or MultiEdit on since the goal was set: done\.txt/, at);
     at = await t.until(/\w ❯ /, at);
     t.send("/quit\r");
     await t.done;
@@ -1732,7 +1729,7 @@ test("/permissions bypass asks no question (FOL-411): a cloud turn's files go an
   }
 });
 
-test("a dev server outside the sandbox (FOL-296): bash_outside run_in_background is asked, gives job o1; reading it is not asked, typing into it is; Bash's job calls cannot reach it", { skip: canSandbox ? false : "needs the sandbox", timeout: 120_000 }, async () => {
+test("a dev server outside the sandbox (FOL-296): bash_outside run_in_background is asked, gives job o1; reading it is not asked, typing into it is; BashJob calls cannot reach it", { skip: canSandbox ? false : "needs the sandbox", timeout: 120_000 }, async () => {
   const d = repo();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
@@ -1740,10 +1737,11 @@ test("a dev server outside the sandbox (FOL-296): bash_outside run_in_background
     () => sse([{ type: "tool_use", id: "i1", name: "Bash", input: { command: "sleep 30", run_in_background: true } }]),
     () => sse([{ type: "tool_use", id: "s1", name: "bash_outside", input: { command: "while read l; do echo srv-$l; done", reason: "a dev server: the sandbox cannot listen on a port", run_in_background: true } }]),
     () => sse([{ type: "tool_use", id: "s1b", name: "Bash", input: { command: "echo while-live > live.txt" } }]),
-    () => sse([{ type: "tool_use", id: "s2", name: "Bash", input: { job: "o1", stdin: "sneak\n" } }]),
-    () => sse([{ type: "tool_use", id: "s3", name: "bash_outside", input: { job: "o1", stdin: "hi\n" } }]),
-    () => sse([{ type: "tool_use", id: "s4", name: "bash_outside", input: { job: "o1", wait: 500 } }]),
-    () => sse([{ type: "tool_use", id: "s5", name: "bash_outside", input: { job: "o1", stop: true } }]),
+    () => sse([{ type: "tool_use", id: "find", name: "tool_search", input: { query: "BashJob" } }]),
+    () => sse([{ type: "tool_use", id: "s2", name: "BashJob", input: { job: "o1", action: "input", stdin: "sneak\n" } }]),
+    () => sse([{ type: "tool_use", id: "s3", name: "bash_outside", input: { job: "o1", action: "input", stdin: "hi\n" } }]),
+    () => sse([{ type: "tool_use", id: "s4", name: "bash_outside", input: { job: "o1", action: "wait", timeout: 500 } }]),
+    () => sse([{ type: "tool_use", id: "s5", name: "bash_outside", input: { job: "o1", action: "stop" } }]),
     () => sse([{ type: "text", text: "Server handled." }]),
   ];
   const s = await serve({
@@ -1775,9 +1773,9 @@ test("a dev server outside the sandbox (FOL-296): bash_outside run_in_background
     // What ran on inside the sandbox is ended before the server starts: nothing changes what it runs unasked.
     assert.match(result(1), /ended 1 process group commands inside the sandbox had left running[\s\S]*job o1 is running/);
     assert.equal(fs.readFileSync(path.join(d, "live.txt"), "utf8"), "while-live\n");
-    assert.match(result(3), /no background job o1 for this agent/, "Bash's jobs are not the outside ones, even when let through");
-    assert.match(result(5), /srv-hi/, "the wait read it, unasked");
-    assert.doesNotMatch(result(5), /srv-sneak/);
+    assert.match(result(4), /no background job o1 for this agent/, "Bash's jobs are not the outside ones, even when let through");
+    assert.match(result(6), /srv-hi/, "the wait read it, unasked");
+    assert.doesNotMatch(result(6), /srv-sneak/);
     t.send("/quit\r");
     assert.equal(await t.done, 0);
   } finally {

@@ -997,6 +997,7 @@ process.stdin.on("data", (d) => {
 `, { mode: 0o755 });
   const asked: any[] = [];
   const turns = [
+    () => sse([{ type: "tool_use", id: "find", name: "tool_search", input: { query: "Symbols" } }]),
     () => sse([{ type: "tool_use", id: "y1", name: "Symbols", input: { action: "definition", file_path: "b.ts", line: 2, symbol: "add" } }]),
     () => sse([{ type: "text", text: "Found it." }]),
   ];
@@ -1017,8 +1018,9 @@ process.stdin.on("data", (d) => {
     t.send("where is add defined\r");
     at = await t.until(/Found it\./, at, 60_000);
     assert.doesNotMatch(t.out().slice(at), /allow\?/, "not asked");
-    assert.ok((asked[0].tools ?? []).some((x: any) => x.name === "Symbols"), "offered inside the walls");
-    const result = JSON.stringify((asked[1]?.messages ?? []).at(-1));
+    assert.ok(!asked[0].tools.some((x: any) => x.name === "Symbols"), "deferred until searched");
+    assert.ok((asked[1].tools ?? []).some((x: any) => x.name === "Symbols"), "offered inside the walls");
+    const result = JSON.stringify((asked[2]?.messages ?? []).at(-1));
     assert.match(result, /definition of add at b\.ts:2:13:\\na\.ts:1:17  export function add/);
     assert.equal(fs.existsSync(path.join(os.homedir(), "foldrun-lsp-escape-test")), false, "the server ran inside the walls: it could not write the home folder");
     t.send("/quit\r");
@@ -1251,8 +1253,8 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
     () => sse([
       { type: "server_tool_use", id: "srv1", name: "web_search", input: { query: "node release dates" } },
       { type: "server_tool_use", id: "srv2", name: "web_fetch", input: { url: "https://example.com/page" } },
-      { type: "server_tool_use", id: "srv3", name: "foldrun_extract", input: { url: "https://example.com/scan.pdf", ocr: true } },
-      { type: "server_tool_use", id: "srv4", name: "foldrun_notes_lookup", input: { query: "flows" } },
+      { type: "server_tool_use", id: "srv3", name: "file_extract", input: { url: "https://example.com/scan.pdf", ocr: true } },
+      { type: "server_tool_use", id: "srv4", name: "notes_lookup", input: { query: "flows" } },
       { type: "text", text: "First answer." },
     ], "end_turn"),
     () => sse([{ type: "text", text: "Second answer." }]),
@@ -1269,7 +1271,7 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
     },
-  }, { headers: { "foldrun-server-tools": "web_search_20250305,web_fetch_20250910,foldrun_web_browse_20251125,foldrun_extract_20261129" } });
+  }, { headers: { "foldrun-server-tools": "web_search_20250305,web_fetch_20250910,web_browse_20251125,file_extract_20261129" } });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-s304", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
   try {
     let at = await t.until(/\w ❯ /);
@@ -1321,7 +1323,7 @@ test("/where web here (FOL-383): search and fetch run from this computer under t
       asked.push(JSON.parse(String(b)));
       return (turns[asked.length - 1] ?? (() => sse([{ type: "text", text: "(no more)" }])))();
     },
-  }, { headers: { "foldrun-server-tools": "web_search_20250305,web_fetch_20250910,foldrun_web_browse_20251125" } });
+  }, { headers: { "foldrun-server-tools": "web_search_20250305,web_fetch_20250910,web_browse_20251125" } });
   const t = onTerminal(["code", d, "--local", "--to", "desk", "--context", "code-w383", "--url", s.url, "--token", "k"], home, { TERM: "dumb", COLUMNS: "200" });
   try {
     let at = await t.until(/\w ❯ /);
@@ -2062,8 +2064,8 @@ test("FOL-616: with no sandbox, only an allowlist of tools goes on — a tool no
   for (const no of ["Bash", "bash_outside", "Edit", "Write", "MultiEdit", "NotebookEdit", "web", "Symbols", "cloud_apply", "mcp_start", "mcp__github__create_issue", "a_tool_added_next_year"]) {
     assert.match(String(wallsDownRefusal(s, no, { command: "x" })), /no sandbox on this computer this turn \(bubblewrap is missing\)/, no);
   }
-  assert.equal(wallsDownRefusal(s, "Bash", { job: "b1" }), null, "reading an earlier job's output runs nothing new");
-  assert.ok(wallsDownRefusal(s, "Bash", { job: "b1", stdin: "rm -rf .\n" }), "typing into a job is a command");
+  assert.equal(wallsDownRefusal(s, "BashJob", { job: "b1", action: "wait" }), null, "reading an earlier job's output runs nothing new");
+  assert.ok(wallsDownRefusal(s, "BashJob", { job: "b1", action: "input", stdin: "rm -rf .\n" }), "typing into a job is a command");
   const held = { wallsDown: { refused: "x", readsHeld: "/Users/me/.ssh" } };
   for (const no of ["Read", "Glob", "Grep"]) assert.match(String(wallsDownRefusal(held, no, {})), /overlaps \/Users\/me\/\.ssh/, no);
   assert.equal(wallsDownRefusal(held, "ask_person", {}), null);

@@ -66,7 +66,7 @@ import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, holdGroup
 import { loginServer, logoutServer, loginProblem } from "./code-mcp-oauth.mjs";
 import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
 import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
-import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
+import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentHasTool, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
 import { wordsBrand, envSite, envSiteUrl, liveChecked, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, liveKnown, BRANDS } from "./site.mjs";
 import { brandWords, KODER_ENV, keepLiteral, keepData, GIVEN_KODER, rebrandStreams, keepStreamLiteral, streamWords } from "./brand-words.mjs";
@@ -13485,36 +13485,6 @@ const noBidi = (t) => t.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/
  * "as it is", the same meaning as in the cloud. Read once a session from the project; text when unknown.
  * @param {any} s @returns {Promise<"text" | "as-is">}
  */
-/** The files an Edit's `edits` list names (FOL-294), or null for any other call. @param {string} name @param {any} input */
-function editFiles(name, input) {
-  if (name !== "Edit" || !Array.isArray(input?.edits)) return null;
-  const files = input.edits.map((/** @type {any} */ e) => e?.file_path).filter((/** @type {unknown} */ f) => typeof f === "string" && f);
-  return files.length ? files : null;
-}
-
-/** Edit's `edits` grouped by file as core groups them (a link and its target are one file), in the order first
- *  named, each file's changes in order: what /undo keeps per file. */
-function editParts(/** @type {string} */ name, /** @type {any} */ input, /** @type {string} */ dir) {
-  const files = editFiles(name, input);
-  if (!files) return null;
-  /** @type {Map<string, { file: string, edits: any[] }>} */
-  const by = new Map();
-  for (const e of input.edits) {
-    if (typeof e?.file_path !== "string" || !e.file_path) continue;
-    let key = path.resolve(dir, e.file_path);
-    try {
-      key = fs.realpathSync(key);
-    } catch {
-      /* missing: core refuses it */
-    }
-    // Kept under the real file: the copy /undo puts back is the file core wrote (Codex).
-    const part = by.get(key) ?? { file: key, edits: /** @type {any[]} */ ([]) };
-    part.edits.push(e);
-    by.set(key, part);
-  }
-  return [...by.values()];
-}
-
 /**
  * A question from the agent, at this keyboard (FOL-314, and a cloud agent's ask_person in a cloud turn, FOL-298):
  * the question, then its choices as a list with "type my own answer…" last, or a line to type. The answer, "" for
@@ -14073,7 +14043,7 @@ async function webGrant(s, why = []) {
   const off = [];
   for (const [where, front] of layers) {
     // Read as the runtime reads it — a list, one name, a comma string, the map form (Codex, FOL-519).
-    const named = (await bareTools(front?.disallowedTools)).map(String).filter((/** @type {string} */ t) => /^web(_search|_fetch|_browse)?$/.test(t));
+    const named = (await bareTools(front?.disallowedTools)).map((/** @type {string} */ t) => t === "foldrun_web_browse" ? "web_browse" : String(t)).filter((/** @type {string} */ t) => /^web(_search|_fetch|_browse)?$/.test(t));
     if (named.includes("web")) {
       why.push(`${where} turns the web off: disallowedTools: [web]`);
       return null;
@@ -14163,7 +14133,7 @@ async function docsToolFor(s, gateway, why) {
     return [];
   }
   const off = await otherToolsOff(s);
-  if (off.has("*") || off.has("docs") || off.has("docs_read")) return [];
+  if (off.has("*") || off.has("foldrun_docs") || off.has("docs") || off.has("docs_read")) return [];
   // Any library only where the web is on foldrun's servers and the agent's web is not turned off; else foldrun's own.
   const open = !s.planOnly && webPlace(s) === "cloud" && (await webGrant(s)) !== null;
   if (open) return [{ type, name: "docs_read" }];
@@ -14176,6 +14146,25 @@ async function docsToolFor(s, gateway, why) {
     return [];
   }
   return [held];
+}
+
+const secondNames = { debate: "model_debate", review: "code_review" };
+
+/** Keep the newest advertised date for each name, independent of header order.
+ * @param {string} header */
+function latestServerTools(header) {
+  /** @type {Map<string, string>} */
+  const latest = new Map();
+  for (const type of header.split(",").map(x => x.trim())) {
+    const name = /^([a-z_]+)_\d{8}$/.exec(type)?.[1];
+    if (name && !name.startsWith("foldrun_") && type > (latest.get(name) ?? "")) latest.set(name, type);
+  }
+  return [...latest.values()];
+}
+
+/** @param {any} s @param {string | undefined} url @param {unknown} tools */
+export function updateGatewayTools(s, url, tools) {
+  if (s.gatewayRunsFor === url && Array.isArray(tools)) s.gatewayRuns = latestServerTools(tools.join(","));
 }
 
 /** The turns (each its own `why` list) that already asked the gateway: a failed ask is not made twice in one turn
@@ -14208,7 +14197,7 @@ async function askGateway(s, gateway, why) {
       const res = await fetch(`${gateway.url.replace(/\/+$/, "")}/v1/models`, { headers: { authorization: `Bearer ${gateway.key}`, "user-agent": USER_AGENT }, redirect: "error", signal: AbortSignal.timeout(5000) });
       const said = res.headers.get("foldrun-server-tools");
       void res.body?.cancel();
-      if (said !== null) s.gatewayRuns = said.split(",").map((x) => x.trim()).filter((x) => /^[a-z_]+_\d{8}$/.test(x));
+      if (said !== null) s.gatewayRuns = latestServerTools(said);
       // An answer that carries no list from a gateway that is up is an older gateway's: not asked again. One that
       // is not (an error page, an edge's 5xx) is a failed ask.
       if (said !== null || res.ok) s.gatewayAsked = true;
@@ -14247,7 +14236,7 @@ async function secondToolsFor(s, gateway, why) {
     if (s.accountFront && Date.now() - s.accountFront.at > 10_000) s.accountFront = null;
     const denied = new Set();
     for (const f of [front, await fresh("AGENTS.md"), await accountFront(s, [])]) for (const t of await bareTools(f?.disallowedTools)) denied.add(t);
-    want = want.filter((t) => !denied.has("*") && !denied.has(t) && !denied.has(`foldrun_${t}`));
+    want = want.filter((t) => !denied.has("*") && !denied.has(t) && !denied.has(secondNames[t]) && !denied.has(`foldrun_${t}`));
   } catch {
     // Not known what the file grants or takes away: none is offered (fail closed).
     return [];
@@ -14269,9 +14258,10 @@ async function secondToolsFor(s, gateway, why) {
   if (!Array.isArray(s.gatewayRuns)) return [];
   const out = [];
   for (const t of want) {
-    const type = s.gatewayRuns.find((/** @type {string} */ x) => new RegExp(`^foldrun_${t}_\\d{8}$`).test(x));
-    if (type) out.push({ type, name: `foldrun_${t}`, model });
-    else why.push(`the gateway does not run foldrun_${t} — it is not offered`);
+    const name = secondNames[t];
+    const type = s.gatewayRuns.find((/** @type {string} */ x) => x.slice(0, -9) === name);
+    if (type) out.push({ type, name, model });
+    else why.push(`the gateway does not run ${name} — it is not offered`);
   }
   return out;
 }
@@ -14307,31 +14297,16 @@ async function webServerToolsFor(s, gateway, why) {
   // own name, unless the agent's files turn it off (disallowedTools: [<name>]). Browse is not here: the session's own
   // web tool browses through the API's browse door. The engine drops a type it does not know, so nothing unknown is sent.
   const offOther = await otherToolsOff(s);
-  // Both extraction names download a URL. Keep the gateway's spelling, but apply the same
-  // fetch grant and disallowedTools entries even when a gateway changes its spelling.
-  const extractOff = ["*", "extract", "file", "file_extract", "foldrun_extract"].some((name) => offOther.has(name));
-  let offeredExtract = false;
-  for (const t of s.gatewayRuns) {
-    const extract = /^(file_extract|foldrun_extract)_\d{8}$/.exec(t);
-    if (extract) {
-      if (!offeredExtract && !extractOff && may("fetch", true)) {
-        out.push({ type: t, name: extract[1] });
-        offeredExtract = true;
-      }
-      continue;
-    }
-    const m = /^foldrun_([a-z_]+)_\d{8}$/.exec(t);
-    // A newer platform tool is named <area>_<verb> with no product name (owner, 30 Nov 2026; FOL-303: docs_read).
-    // disallowedTools: names it whole or by its area (`docs`, as the agent grant is written).
-    const av = m ? null : /^(([a-z]{2,20})_[a-z]{2,20})_\d{8}$/.exec(t);
-    if (av) {
-      // docs_read is docsToolFor's (FOL-628): one declaration, never two.
-      if (/^web_/.test(av[1]) || av[1] === "docs_read" || offOther.has("*") || offOther.has(av[1]) || offOther.has(av[2])) continue;
-      out.push({ type: t, name: av[1] });
-      continue;
-    }
-    if (!m || m[1] === "web_browse" || m[1] === "debate" || m[1] === "review" || offOther.has("*") || offOther.has(m[1]) || offOther.has(`foldrun_${m[1]}`)) continue;
-    out.push({ type: t, name: `foldrun_${m[1]}` });
+  for (const type of s.gatewayRuns) {
+    const match = /^(([a-z]{2,20})_[a-z]{2,20})_\d{8}$/.exec(type);
+    if (!match) continue;
+    const [, name, area] = match;
+    // Dedicated grants above and in docsToolFor/secondToolsFor must never fall through here.
+    if (area === "web" || area === "foldrun" || name === "docs_read" || Object.values(secondNames).includes(name)) continue;
+    if (["code_execution", "text_editor", "computer_use", "tool_search"].includes(name) || name.endsWith("_toolset")) continue;
+    if (offOther.has("*") || offOther.has(name) || offOther.has(area) || (name === "code_run" && offOther.has("foldrun_code"))) continue;
+    if (name === "file_extract" && (offOther.has("extract") || offOther.has("foldrun_extract") || !may("fetch", true))) continue;
+    out.push({ type, name });
   }
   if (!out.length) why.push(`the gateway runs ${s.gatewayRuns.join(", ") || "nothing"}; the agent's web: block ${search || fetchType ? "leaves out search and fetch (web.actions) or names a provider for them" : "has nothing to offer there"}`);
   return out;
@@ -22733,8 +22708,8 @@ export function wallsDownRefusal(s, name, input) {
     }
   }
   // Reading what a background job of an earlier turn printed, or stopping it, runs nothing new.
-  const jobLook = (name === "Bash" || name === OUTSIDE_TOOL) && input?.job !== undefined && input?.stdin === undefined;
-  const safe = [...reads, TODO_WRITE, TODO_READ, DISPLAY_TOOL, ASK_TOOL_LOCAL, AGENT_TOOL, SESSION_SEND_TOOL, CLOUD_AGENTS_TOOL, SEARCH_HERE, FETCH_HERE];
+  const jobLook = (name === "BashJob" || name === OUTSIDE_TOOL) && input?.job !== undefined && input?.stdin === undefined;
+  const safe = [...reads, "tool_search", TODO_WRITE, TODO_READ, DISPLAY_TOOL, ASK_TOOL_LOCAL, AGENT_TOOL, SESSION_SEND_TOOL, CLOUD_AGENTS_TOOL, SEARCH_HERE, FETCH_HERE];
   if (safe.includes(name) || jobLook) return null;
   return `Not done: there is no sandbox on this computer this turn (${why}), so no program runs and no file is changed (${String(name).slice(0, 64)} was refused). Answer from what you can read, and tell the person that /permissions sandbox off (every command is then asked) or /where cloud lets this be done.`;
 }
@@ -26949,7 +26924,7 @@ function planLabelOf(/** @type {string} */ name) {
 }
 
 /** The engine's tools that change files, by the path they name. */
-const FILE_CHANGES = new Set(["Write", "Edit"]);
+const FILE_CHANGES = new Set(["Write", "Edit", "MultiEdit"]);
 
 /** The folder koder works in when it is started in the home folder. */
 export const KODER_HOME_FOLDER = "koder";
@@ -27315,7 +27290,7 @@ export function ownFolderCall(/** @type {any} */ s, /** @type {string} */ name, 
   const walls = s.sandboxOff !== true && s.box?.current?.();
   // A command: the walls keep these folders from it. Without them (no sandbox, or bash_outside) nothing can — a
   // command reaches a path in ways no check reads — so one that names one plainly is refused, and told why (Codex).
-  if ((name === "Bash" && !walls) || name === OUTSIDE_TOOL) {
+  if (((name === "Bash" || name === "BashJob") && !walls) || name === OUTSIDE_TOOL) {
     // The field the executor runs: with job, the text written to that job's input; else the command (Codex).
     const command = String((input.job !== undefined ? input.stdin : input.command) ?? "");
     const home = os.homedir();
@@ -27335,7 +27310,7 @@ export function ownFolderCall(/** @type {any} */ s, /** @type {string} */ name, 
     }
     return "";
   }
-  if (!["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "Symbols", "LS"].includes(name)) return "";
+  if (!["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "Symbols", "LS"].includes(name)) return "";
   /** Whether a file is foldrun's own under another name: checked once for this call (ownLinks). */
   const links = ownLinks();
   /** Why the path `p` is foldrun's own, or "". */
@@ -27351,7 +27326,7 @@ export function ownFolderCall(/** @type {any} */ s, /** @type {string} */ name, 
     if (verdict) return `${p} is ${ownLinkWhy(verdict)}, which the agent never reads or changes.`;
     return "";
   };
-  const named = [input.file_path, input.notebook_path, input.path, ...(Array.isArray(input.edits) ? input.edits.map((/** @type {any} */ e) => e?.file_path) : [])].filter((p) => typeof p === "string" && p);
+  const named = [input.file_path, input.notebook_path, input.path].filter((p) => typeof p === "string" && p);
   for (const p of named) {
     const hit = ownPath(p);
     if (hit) return hit;
@@ -27494,7 +27469,7 @@ export async function registerSessionOwner(s) {
 }
 
 /** Tools that only read or change the person's own folder, or talk to the person: what they return is not from outside. */
-const INSIDE_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "NotebookRead", "Glob", "Grep", "LS", "Symbols", "TodoWrite", "TodoRead", "ExitPlanMode", "ask_person", "AskUserQuestion", SESSION_SEND_TOOL, DISPLAY_TOOL, "agent", "Task"]);
+const INSIDE_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "NotebookRead", "Glob", "Grep", "LS", "Symbols", "TodoWrite", "TodoRead", "ExitPlanMode", "tool_search", "ask_person", "AskUserQuestion", SESSION_SEND_TOOL, DISPLAY_TOOL, "agent", "Task"]);
 
 /**
  * The conversation took in content from outside its owner's own files and sessions (messaging plan, design 4;
@@ -29470,21 +29445,19 @@ async function codeLocalTurn(s, text) {
       // folder, run a command or leave this computer is refused unasked —
       // an earlier "always" does not reach into a plan.
       if (s.planOnly) return { behavior: /** @type {const} */ ("deny"), message: `This is a plan-only turn: nothing is changed, run or sent. Read what you need with Read, Glob and Grep${Array.isArray(s.serverToolsNote?.names) && s.serverToolsNote.names.includes("docs_read") ? " (and foldrun's own docs with docs_read)" : ""}, then give the plan — the files you would change and how, the commands you would run, and what could go wrong. The person runs it by answering.` };
-      // Edit's edits (FOL-294): every file it names; the call is "inside" only when all of them are.
-      const many = editFiles(name, input);
-      const file = many ? (many.find((f) => !bothInside(s.dir, f)) ?? many[0]) : input.file_path ?? input.notebook_path ?? input.path;
+      const file = input.file_path ?? input.notebook_path ?? input.path;
       const inside = file !== undefined && bothInside(s.dir, file);
       // FOL-634: a file tool given a folder (the session's own, or any existing one) is refused at once, before anyone is asked.
       if (name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit") {
-        for (const f of many ?? (typeof file === "string" ? [file] : [])) {
-          const abs = path.resolve(s.dir, String(f));
+        if (typeof file === "string") {
+          const abs = path.resolve(s.dir, file);
           let isDir = false;
           try { isDir = fs.statSync(abs).isDirectory(); } catch { /* not there: a file to make */ }
-          if (isDir) return { behavior: /** @type {const} */ ("deny"), message: `${f} is a folder, not a file: give the path of a file inside it (e.g. ${path.join(abs, "notes.md")}).` };
+          if (isDir) return { behavior: /** @type {const} */ ("deny"), message: `${file} is a folder, not a file: give the path of a file inside it (e.g. ${path.join(abs, "notes.md")}).` };
         }
       }
       const noteChanged = () => {
-        const names = (many ?? (file !== undefined ? [file] : [])).map((f) => localCallSummary("Write", { file_path: f }, s.dir));
+        const names = file === undefined ? [] : [localCallSummary("Write", { file_path: file }, s.dir)];
         // The session's own call waits for its result; a sub-agent's result does not come this way, so it counts now.
         if (!child && typeof toolUseID === "string") changedPending.set(toolUseID, names);
         else for (const n of names) changed.add(n);
@@ -29493,9 +29466,9 @@ async function codeLocalTurn(s, text) {
       // A background job (FOL-293): reading what it printed, waiting for it or stopping it touches only a command
       // the person already let run, so it is not asked; text written to its input is a command of its own — shown
       // whole and asked every time outside the sandbox, never kept as an "always".
-      const jobInput = (name === "Bash" || name === OUTSIDE_TOOL) && input.job !== undefined;
+      const jobInput = (name === "BashJob" || name === OUTSIDE_TOOL) && input.job !== undefined;
       if (jobInput && input.stdin === undefined) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
-      const command = name === "Bash" || outside ? String((jobInput ? input.stdin : input.command) ?? "") : null;
+      const command = name === "Bash" || name === "BashJob" || outside ? String((jobInput ? input.stdin : input.command) ?? "") : null;
       // A command that only looks (pwd, ls, git status…) runs without a
       // question, in the shape readOnlyCommand hands back: in this folder,
       // git held to itself. /permissions strict asks for these too.
@@ -29514,8 +29487,8 @@ async function codeLocalTurn(s, text) {
       // Symbols runs a language server inside the walls, which can write the folder as a command can: unasked exactly
       // when a command inside the sandbox is (never while a server outside runs, never for a sub-agent) (Codex).
       const symbolsHere = name === "Symbols" && typeof input.file_path === "string" && readableBy(s, input.file_path);
-      if ((name === "Bash" || symbolsHere) && !outsideLive && !child && s.strict !== true && s.sandboxOff !== true && s.box?.current() && (!s.headless || s.headless.yes === true)) {
-        if (s.headless && name === "Bash") s.headless.commands = true;
+      if ((name === "Bash" || name === "BashJob" || symbolsHere) && !outsideLive && !child && s.strict !== true && s.sandboxOff !== true && s.box?.current() && (!s.headless || s.headless.yes === true)) {
+        if (s.headless && !symbolsHere) s.headless.commands = true;
         return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       }
       // Sending the folder to cloud agents, and putting one's patch into
@@ -29568,11 +29541,8 @@ async function codeLocalTurn(s, text) {
       if (s.headless) {
         if (scope === "changes" && !child && s.headless.yes === true) {
           noteChanged();
-          // What each file holds now, so "applied" says whether it really changed (a call may still fail).
-          for (const f of many ?? [file]) {
-            const abs = path.resolve(s.dir, String(f));
-            if (!s.headless.before.has(abs)) s.headless.before.set(abs, fileDigest(abs));
-          }
+          const abs = path.resolve(s.dir, String(file));
+          if (!s.headless.before.has(abs)) s.headless.before.set(abs, fileDigest(abs));
           return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
         }
         const target = typeof file === "string" ? file : undefined;
@@ -29583,7 +29553,7 @@ async function codeLocalTurn(s, text) {
         }
         return {
           behavior: /** @type {const} */ ("deny"),
-          message: (scope === "changes" || (name === "Bash" && s.box?.current())) && !child && s.headless.yes !== true
+          message: (scope === "changes" || ((name === "Bash" || name === "BashJob") && s.box?.current())) && !child && s.headless.yes !== true
             ? "This turn runs from a script with no one to ask, and it was not started with --yes, so files are not changed and commands that could change them are not run (commands that only look, like ls or git status, still run). Say what you would change instead."
             : s.headless.yes === true
               ? "This turn runs from a script with no one to ask: reading, commands inside the sandbox and file changes inside the folder are what it may do. Do the work without this, or say what the person should run."
@@ -29623,7 +29593,7 @@ async function codeLocalTurn(s, text) {
           const stat = /** @type {string[]} */ (Array.isArray(input.lines) ? input.lines : []);
           for (const l of stat.slice(0, 40)) console.log(`    ${l}`);
           if (stat.length > 40) console.log(`      ${c.grey(`… ${stat.length - 40} more lines — d shows the whole diff`)}`);
-        } else if (name === "Edit") {
+        } else if (name === "Edit" || name === "MultiEdit") {
           // In the coding's gutter, cut into rows rather than clipped: a change near a long line's end is seen;
           // trailing spaces and tabs drawn as · and → (Codex, FOL-356).
           const show = (/** @type {unknown} */ t, /** @type {string} */ sign, /** @type {(x: string) => string} */ paint) => {
@@ -29632,12 +29602,11 @@ async function codeLocalTurn(s, text) {
             const more = all.length > 6 ? [`      ${c.grey(`  … ${all.length - 6} more line${all.length - 6 === 1 ? "" : "s"}`)}`] : [];
             return [...gutterRows(rows, process.stdout.columns || 80, c.grey, "      "), ...more].join("\n");
           };
-          if (many) {
-            // Every change of the list, under its file: all of them are applied, or none (FOL-294).
-            const list = /** @type {any[]} */ (input.edits);
-            console.log(`      ${c.white(`${list.length} change${list.length === 1 ? "" : "s"} in ${new Set(many).size} file${new Set(many).size === 1 ? "" : "s"} — all applied, or none`)}`);
+          if (name === "MultiEdit" && Array.isArray(input.edits)) {
+            const list = input.edits;
+            console.log(`      ${c.white(`${list.length} change${list.length === 1 ? "" : "s"} in 1 file — all applied, or none`)}`);
             for (const e of list) {
-              console.log(`      ${c.grey(`${clipCells(plainText(localCallSummary("Write", { file_path: e?.file_path }, s.dir)), width)}${e?.replace_all === true ? " · every occurrence" : ""}`)}`);
+              console.log(`      ${c.grey(`${clipCells(plainText(localCallSummary("Write", input, s.dir)), width)}${e?.replace_all === true ? " · every occurrence" : ""}`)}`);
               console.log(`${show(e?.old_string, "-", c.red)}\n${show(e?.new_string, "+", c.green)}`);
             }
           } else console.log(`${show(input.old_string, "-", c.red)}\n${show(input.new_string, "+", c.green)}`);
@@ -30007,18 +29976,19 @@ async function codeLocalTurn(s, text) {
         // Collecting the jobs already started starts nothing and sends nothing: never asked.
         if ("wait" in job) return Promise.resolve({ behavior: /** @type {const} */ ("allow"), updatedInput: input });
       }
+      // Local discovery exposes only definitions the engine already granted.
+      if (name === "tool_search" && !/** @type {any} */ (opts)?.mcpTool && !turnMcp.has(name) && !s.idleCompacting) {
+        return Promise.resolve({ behavior: /** @type {const} */ ("allow"), updatedInput: input });
+      }
       // A sub-agent that only reads never asks: what is not plainly inside is refused (Codex).
       if (readsOnly) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "That is outside the folders you may read, or a pattern that could reach outside them. Stay inside the person's folder, with a plain pattern." });
       // One question at a time, in the order they came (Codex).
       const next = gate.then(() => decide(name, input, opts?.signal, child, /** @type {any} */ (opts)?.toolUseID, /** @type {any} */ (opts)?.mcpTool)).then((r) => {
-        // An allowed Write or Edit: the file as it is now is kept first
+        // An allowed Write, Edit or MultiEdit: the file as it is now is kept first
         // (/rewind). The engine decides each call just before it runs.
         if (r.behavior === "allow" && FILE_CHANGES.has(name) && typeof (/** @type {any} */ (opts))?.toolUseID === "string") {
           const now = r.updatedInput ?? input;
-          // Edit's edits: a copy of each file, each settled on its own (FOL-294).
-          const parts = editParts(name, now, s.dir);
-          if (parts) parts.forEach((p, i) => rewindCapture(rewindJournal, { turn: rewindTurn, label: rewindLabel, id: `${/** @type {any} */ (opts).toolUseID}#${i}`, tool: name, file: p.file, input: { edits: p.edits } }));
-          else rewindCapture(rewindJournal, { turn: rewindTurn, label: rewindLabel, id: /** @type {any} */ (opts).toolUseID, tool: name, file: now.file_path, input: now });
+          rewindCapture(rewindJournal, { turn: rewindTurn, label: rewindLabel, id: /** @type {any} */ (opts).toolUseID, tool: name, file: now.file_path, input: now });
           if (rewindJournal.off && !s.rewindOffSaid) {
             s.rewindOffSaid = true;
             console.log(`    ${c.amber("!")} ${c.dim(`this change cannot be taken back with /undo: ${plainText(String(rewindJournal.off))}`)}`);
@@ -30149,7 +30119,7 @@ async function codeLocalTurn(s, text) {
     delete own.ENV;
     const engine = await import("@foldrun/core/engine-loop");
     // Jobs started outside the sandbox (FOL-296: a dev server the agent then opens in the browser): their own
-    // list, ids o1, o2…, so Bash's job calls — unasked inside the walls — never reach one. They end with the turn: the engine loop's clean-up ends every group a turn started (FOL-331), so what the person is told says so.
+    // list, ids o1, o2…, so BashJob calls — unasked inside the walls — never reach one. They end with the turn: the engine loop's clean-up ends every group a turn started (FOL-331), so what the person is told says so.
     const outsideJobs = new Map();
     // Bash's own background jobs, kept here so the working line can show them (FOL-343); an older core keeps its own.
     const sandboxJobs = new Map();
@@ -30190,7 +30160,7 @@ async function codeLocalTurn(s, text) {
         // What runs inside the sandbox is held still (stopped, not ended) while this runs as the person: a job inside
         // cannot change the script, or what it reads, under it (Codex P1, 5 Dec 2026). Resumed whatever happens.
         const held = holdGroups(ctx.groups, outsidePgids);
-        if (!held.ok) return { text: `the command was not run: the jobs left running inside the sandbox could not be held still while it ran (${held.why}). Stop them (Bash with job and stop) and ask again.`, isError: true };
+        if (!held.ok) return { text: `the command was not run: the jobs left running inside the sandbox could not be held still while it ran (${held.why}). Stop them (BashJob with action "stop") and ask again.`, isError: true };
         try {
           const r = await runOutside(String(input?.command ?? ""), { dir: s.dir, env: outsideEnv(), signal: ctx.signal, timeout: input?.timeout, ...(limits?.maxMs ? { max: limits.maxMs } : {}) });
           // A held job cannot answer: a command that waits on one (its server, a lock it holds) waits until its timeout.
@@ -30202,8 +30172,8 @@ async function codeLocalTurn(s, text) {
       if (input?.job === undefined && limits?.background === false) return { text: "background commands are switched off (/permissions commands background off): run it in the foreground, or ask the person to turn them on", isError: true };
       // A job of an earlier turn ended with it (the loop's clean-up ends every group a turn started): said so, not as a step's loss (FOL-331).
       if (input?.job !== undefined && !outsideJobs.has(String(input.job))) return { text: `no background job ${String(input.job)} — a job started outside the sandbox ends with the turn that started it${outsideJobs.size ? ` (there are: ${[...outsideJobs.keys()].join(", ")})` : ""}; start it again in this turn if it is still needed`, isError: true };
-      const Bash = /** @type {any} */ (engine).ENGINE_TOOLS?.Bash;
-      if (!Bash) return { text: "a command left running outside the sandbox needs a newer foldrun — `foldrun update`", isError: true };
+      const shellTool = /** @type {any} */ (engine).ENGINE_TOOLS?.[input.job === undefined ? "Bash" : "BashJob"];
+      if (!shellTool) return { text: "a command left running outside the sandbox needs a newer foldrun — `foldrun update`", isError: true };
       if (input.run_in_background === true && !String(input.reason ?? "").trim()) return { text: "bash_outside needs reason: why it cannot run inside the sandbox", isError: true };
       // What commands inside the sandbox left running (a job, a child of a finished command) would go on unasked and
       // could change what the server runs: it is ended first, and the answer says so (Codex).
@@ -30214,7 +30184,7 @@ async function codeLocalTurn(s, text) {
       const { reason: _reason, ...rest } = input;
       // Not kept to a file: what a command outside the walls printed may hold what the sandbox may not read, and the
       // kept folder is one a sandbox reaches (Codex).
-      const r = await Bash.run(rest, { ...ctx, keepOutput: undefined, cwd: s.dir, env: outsideEnv(), sandbox: null, jobs: outsideJobs, jobPrefix: "o", shell: "/bin/bash" });
+      const r = await shellTool.run(rest, { ...ctx, jobTool: OUTSIDE_TOOL, keepOutput: undefined, cwd: s.dir, env: outsideEnv(), sandbox: null, jobs: outsideJobs, jobPrefix: "o", shell: "/bin/bash" });
       // Its group is watched apart from the job list, which may drop a finished entry (Codex).
       for (const j of outsideJobs.values()) if (/** @type {any} */ (j).pid) outsidePgids.add(/** @type {any} */ (j).pid);
       return ended ? { ...r, text: `${ended}${r.text}` } : r;
@@ -30235,16 +30205,12 @@ async function codeLocalTurn(s, text) {
       noteOutside(s, payload?.tool_name);
       // A command that ran can have read a folder the person added: what it printed is as private as a Read there,
       // kept so after the folder is taken off (FOL-345, Codex) — the answer is not sent back on its own.
-      if ((payload?.tool_name === "Bash" || payload?.tool_name === OUTSIDE_TOOL) && Array.isArray(s.extraDirs) && s.extraDirs.length) s.privateSeen = true;
+      if ((payload?.tool_name === "Bash" || payload?.tool_name === "BashJob" || payload?.tool_name === OUTSIDE_TOOL) && Array.isArray(s.extraDirs) && s.extraDirs.length) s.privateSeen = true;
       // A command the memory watchdog stopped (FOL-240): the agent learns why with this result.
       const note = s.watchdogNote;
       if (note) delete s.watchdogNote;
       // Only a call a copy was kept for: a read never touches the journal.
-      const parts = editParts(String(payload?.tool_name), payload?.tool_input, s.dir);
-      if (parts) parts.forEach((_p, i) => rewindSettle(rewindJournal, `${id}#${i}`));
-      else if (FILE_CHANGES.has(String(payload?.tool_name))) rewindSettle(rewindJournal, id);
-      if (parts && typeof s.goal === "string") for (const p of parts) (s.goalFiles ??= new Set()).add(path.relative(s.dir, path.resolve(s.dir, p.file)) || p.file);
-      // For a goal's check: every file Write or Edit was used on, taken back or not.
+      if (FILE_CHANGES.has(String(payload?.tool_name))) rewindSettle(rewindJournal, id);
       const used = payload?.tool_input?.file_path;
       if (typeof s.goal === "string" && FILE_CHANGES.has(String(payload?.tool_name)) && typeof used === "string") (s.goalFiles ??= new Set()).add(path.relative(s.dir, path.resolve(s.dir, used)) || used);
       return note ? { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: note } } : {};
@@ -30790,7 +30756,7 @@ async function codeLocalTurn(s, text) {
         // Its own copy of the tool goes with the question: another copy of this agent may be connected elsewhere (Codex r8).
         const mine = ownTools.find((x) => x.name === name);
         if (mine) return canUseTool(name, inp, /** @type {any} */ ({ ...(opts ?? {}), mcpTool: mine }), def.name, false);
-        if (!def.tools.includes(name)) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `${name} is not one of your tools (${def.tools.join(", ")}).` });
+        if (!agentHasTool(def.tools, name)) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `${name} is not one of your tools (${def.tools.join(", ")}).` });
         if (!acts) {
           const target = name === "Read" ? inp.file_path : (inp.path ?? s.dir);
           if (!readableBy(s, target)) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "That is outside the folders you may read. Stay inside the person's folder." });
@@ -31330,7 +31296,7 @@ async function codeLocalTurn(s, text) {
       if (m.type === "assistant" || (m.type === "system" && (m.subtype === "compact_boundary" || m.subtype === "compact_failed"))) checkCeiling();
       if (m.type === "system" && m.subtype === "init" && m.model) s.model = String(m.model);
       // The gateway runs these server tools itself (FOL-304): offered from the next turn.
-      if (m.type === "system" && m.subtype === "server_tools" && Array.isArray(m.tools) && s.gatewayRunsFor === engineKey.gatewayUrl) s.gatewayRuns = m.tools.map(String);
+      if (m.type === "system" && m.subtype === "server_tools") updateGatewayTools(s, engineKey.gatewayUrl, m.tools);
       if (m.type === "system" && m.subtype === "compact_boundary" && Array.isArray(m.conversation)) {
         // The older part was summarised so the conversation fits the
         // model's window: it goes on from here, and so does what is kept.
@@ -33620,7 +33586,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (r.kind === "passed") {
           const edited = [...(s.goalFiles ?? [])].sort();
           console.log(`  ${c.green("✓")} ${c.white("check passed")} ${c.dim(`(exit 0): ${plainText(s.goalCheck)}`)}`);
-          console.log(`  ${c.dim(`files the agent used Write or Edit on since the goal was set: ${edited.length ? edited.map((f) => plainText(f)).join(", ") : "none"}`)}`);
+          console.log(`  ${c.dim(`files the agent used Write, Edit or MultiEdit on since the goal was set: ${edited.length ? edited.map((f) => plainText(f)).join(", ") : "none"}`)}`);
           say("the agent can change the tests a check runs, and commands and cloud patches are not in that list — look at the changes (/diff). The goal is dropped");
           delete s.goal;
           delete s.goalCheck;
@@ -34890,7 +34856,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const j = rewindOf(s);
       const turns = rewindTurns(j);
       if (!turns.length) {
-        say("nothing to take back — /undo covers what the agent's Write and Edit changed on this computer in this conversation; a command's changes are not covered, and a cloud patch is /undo");
+        say("nothing to take back — /undo covers what the agent's Write, Edit and MultiEdit changed on this computer in this conversation; a command's changes are not covered, and a cloud patch is /undo");
         continue;
       }
       const n = Number(rest);
@@ -35464,7 +35430,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const note = webPlace(s) === "cloud" ? s.serverToolsNote : null;
           const listed = (/** @type {string[]} */ n) => (n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}` : n.join(""));
           // A turn with docs_read (or a second opinion) but no web still says why the web was not offered (Codex, FOL-628).
-          const webOffered = note ? note.names.filter((/** @type {string} */ n) => !["docs_read", "foldrun_debate", "foldrun_review"].includes(n)) : [];
+          const webOffered = note ? note.names.filter((/** @type {string} */ n) => !["docs_read", ...Object.values(secondNames)].includes(n)) : [];
           if (note) say(webOffered.length ? `last turn offered ${listed(note.names)}` : `last turn offered ${note.names.length ? `${listed(note.names)}, and ` : ""}no search, fetch or extract${note.why.length ? ` — ${note.why.join("; ")}` : ""}`);
           else if (webPlace(s) === "cloud") say("search, fetch and extract are offered from the first message on, when the gateway and the agent's file allow them");
           continue;

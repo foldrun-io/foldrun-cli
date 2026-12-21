@@ -143,6 +143,14 @@ export function meter() {
     byModel.set(model, at);
     m.calls++;
   };
+  function countSecond(/** @type {any} */ block) {
+    const result = block?.content;
+    const success = (block?.type === "model_debate_tool_result" && result?.type === "model_debate_result")
+      || (block?.type === "code_review_tool_result" && result?.type === "code_review_result");
+    if (!success || typeof result.model !== "string" || !result.usage || typeof result.usage !== "object" || seconds.has(block.tool_use_id)) return;
+    seconds.add(block.tool_use_id);
+    add(result.model, result.usage);
+  }
   /** At the turn's end: a call cut off mid-answer (stopped, a dropped connection) was still read and is still paid. */
   m.close = () => {
     if (!open) return;
@@ -169,12 +177,7 @@ export function meter() {
     // A second opinion's result arrives whole in one block, already billed: counted now, so a stream cut before the
     // answer's end still has it (Codex).
     if (e?.type === "stream_event" && !e.parent_tool_use_id && e.event?.type === "content_block_start") {
-      const b = e.event.content_block;
-      const r = /^foldrun_(debate|review)_tool_result$/.test(String(b?.type)) ? b.content : null;
-      if (r && typeof r.model === "string" && r.usage && typeof r.usage === "object" && !seconds.has(b.tool_use_id)) {
-        seconds.add(b.tool_use_id);
-        add(r.model, r.usage);
-      }
+      countSecond(e.event.content_block);
       return;
     }
     // What the answer's end reported (its output count, mostly), should the answer itself never arrive whole.
@@ -189,13 +192,7 @@ export function meter() {
     add(typeof call.model === "string" ? call.model : "", u);
     // A second opinion asked in the answer (tools: [debate, review], FOL-418): the second model's tokens are
     // billed at its own price beside the call's, and counted here the same way, under that model.
-    if (answered) for (const b of Array.isArray(call.content) ? call.content : []) {
-      const r = /^foldrun_(debate|review)_tool_result$/.test(String(b?.type)) ? b.content : null;
-      if (r && typeof r.model === "string" && r.usage && typeof r.usage === "object" && !seconds.has(b.tool_use_id)) {
-        seconds.add(b.tool_use_id);
-        add(r.model, r.usage);
-      }
-    }
+    if (answered && Array.isArray(call.content)) call.content.forEach(countSecond);
     if (answered) {
       // The whole answer came: its own count stands in place of what its start reported.
       open = null;

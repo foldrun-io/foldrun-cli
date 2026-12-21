@@ -20,7 +20,7 @@ function folder(files: Record<string, string> = {}) {
 
 let seq = 0;
 /** One agent call as the session records it: the copy first, the write (or not), then the look after. */
-function agent(j: ReturnType<typeof openJournal>, turn: number, tool: "Write" | "Edit", file: string, input: Record<string, unknown>, write: (() => void) | null) {
+function agent(j: ReturnType<typeof openJournal>, turn: number, tool: "Write" | "Edit" | "MultiEdit", file: string, input: Record<string, unknown>, write: (() => void) | null) {
   const id = `t${++seq}`;
   capture(j, { turn, label: `turn ${turn}`, id, tool, file: path.join(j.root, file), input: { file_path: path.join(j.root, file), ...input } });
   write?.();
@@ -233,4 +233,24 @@ test("a write not settled yet blocks the rewind; a folder swapped for a link is 
   const q = plan(k, 1);
   assert.match(q.conflicts[0]!.why, /a folder on its path is now a link/);
   assert.equal(read(d, "other/index"), "made\n", "the other folder's file is not removed");
+});
+
+test("MultiEdit records one undo for ordered replacements in one file", () => {
+  const d = folder({ "a.txt": "one one" });
+  const j = openJournal(d, "batch");
+  const edits = [{ old_string: "one", new_string: "two", replace_all: true }, { old_string: "two two", new_string: "three" }];
+  assert.equal(agent(j, 1, "MultiEdit", "a.txt", { edits }, () => put(d, "a.txt", "three")), "a.txt");
+  assert.deepEqual(apply(j, plan(j, 1)), ["a.txt"]);
+  assert.equal(read(d, "a.txt"), "one one");
+});
+
+test("MultiEdit through a symlink restores the workspace target and leaves the link intact", () => {
+  const d = folder({ "a.txt": "one" });
+  fs.symlinkSync("a.txt", path.join(d, "link.txt"));
+  const j = openJournal(d, "batch-link");
+  const edits = [{ old_string: "one", new_string: "two" }];
+  assert.equal(agent(j, 1, "MultiEdit", "link.txt", { edits }, () => put(d, "link.txt", "two")), "a.txt");
+  assert.deepEqual(apply(j, plan(j, 1)), ["a.txt"]);
+  assert.equal(read(d, "a.txt"), "one");
+  assert.equal(fs.readlinkSync(path.join(d, "link.txt")), "a.txt");
 });

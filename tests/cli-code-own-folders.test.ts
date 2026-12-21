@@ -28,7 +28,7 @@ test("a file tool naming foldrun's own folder is refused, by any spelling", () =
     assert.match(ownFolderCall(walled, "Read", input), /foldrun's own folder/);
   }
   assert.match(ownFolderCall(walled, "Write", { file_path: ".foldrun/x" }), /foldrun's own folder/);
-  assert.match(ownFolderCall(walled, "Edit", { file_path: "a.txt", edits: [{ file_path: ".foldrun/credentials.json" }] }), /foldrun's own folder/);
+  assert.match(ownFolderCall(walled, "MultiEdit", { file_path: ".foldrun/credentials.json", edits: [{ old_string: "a", new_string: "b" }] }), /foldrun's own folder/);
   assert.match(ownFolderCall(walled, "Grep", { pattern: "token", path: ".foldrun" }), /foldrun's own folder/);
 });
 
@@ -394,13 +394,13 @@ test("P1 Glob: the walk's root is worked out as core works it out — a link's r
   assert.equal(ownFolderCall(off, "Glob", { path: "lnk", pattern: "*.md" }), "");
 });
 
-test("P2 Bash: a background job's input is read as the executor reads it, whatever command says", () => {
+test("P2 BashJob: a background job's input is read as the executor reads it, whatever command says", () => {
   const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "koder-project-")));
   const off = { dir: project, sandboxOff: true, box: { current: () => null } };
   const secret = path.join(home, ".foldrun", "credentials.json");
-  assert.match(ownFolderCall(off, "Bash", { job: "1", command: "ls", stdin: `cat ${secret}\n` }), /names foldrun's own folder/);
-  assert.match(ownFolderCall(walled, "bash_outside", { job: "o1", command: "ls", stdin: `cat ${secret}\n` }), /names foldrun's own folder/);
-  assert.equal(ownFolderCall(off, "Bash", { job: "1", command: `cat ${secret}` }), "", "with job, command is not run");
+  assert.match(ownFolderCall(off, "BashJob", { job: "1", action: "input", command: "ls", stdin: `cat ${secret}\n` }), /names foldrun's own folder/);
+  assert.match(ownFolderCall(walled, "bash_outside", { job: "o1", action: "input", command: "ls", stdin: `cat ${secret}\n` }), /names foldrun's own folder/);
+  assert.equal(ownFolderCall(off, "BashJob", { job: "1", command: `cat ${secret}` }), "", "with job, command is not run");
 });
 
 test("round 3 P2 snapshot: a tracked file that is still there but cannot be read stops the snapshot; one gone or replaced is left out", { skip: process.getuid?.() === 0 ? "root reads any file" : false }, async () => {

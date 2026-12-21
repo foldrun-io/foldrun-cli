@@ -11,6 +11,7 @@ import path from "node:path";
 import {execFileSync, spawn, spawnSync} from "node:child_process";
 import {serve, raw, signIn, failing} from "./fake-platform.ts";
 import {codeCompleter, joinMessage, shellNote, withNotes, colorPatch, helpText, readHistory, appendHistory, lastSession, rememberSession, friendlyTool, serverToolLabel, serverToolSubject, friendlyError, folderRelative, formatSecs, formatBytes, formatCost, shortModel, homeTilde} from "../src/code-session.mjs";
+import { agentHasTool } from "../src/code-agents.mjs";
 import {folderChoice, localPrompt, projectNameFor, localModelOf, localCallSummary, insideFolder, toolPlace} from "../src/code-session.mjs";
 import { typer } from "./pty-type.ts";
 
@@ -449,16 +450,16 @@ test("a server tool the gateway ran is labelled by its name, and shows its query
   assert.equal(serverToolLabel("web_search"), "Search the web");
   assert.equal(serverToolLabel("web_fetch"), "Fetch");
   assert.equal(serverToolLabel("web_browse"), "Browse");
-  assert.equal(serverToolLabel("foldrun_extract"), "Extract");
+  assert.equal(serverToolLabel("file_extract"), "Extract");
   assert.equal(serverToolLabel("docs_read"), "Read docs", "FOL-303: the gateway's library docs");
-  assert.equal(serverToolLabel("foldrun_notes_lookup"), "Notes lookup", "any other foldrun_<name>: capitalised, underscores as spaces");
-  assert.equal(serverToolLabel("foldrun_review"), "Review");
+  assert.equal(serverToolLabel("notes_lookup"), "Notes lookup", "any other tool name: capitalised, underscores as spaces");
+  assert.equal(serverToolLabel("code_review"), "Review");
   assert.equal(serverToolLabel("code_execution"), "Code execution", "not every other name is a search");
   assert.equal(serverToolLabel(undefined), "Search the web", "no name at all: as before");
   assert.equal(serverToolSubject("web_search", { query: "node 22 release", url: "https://x" }), "node 22 release");
   assert.equal(serverToolSubject("web_fetch", { url: "https://example.com/a", query: "q" }), "https://example.com/a");
   assert.equal(serverToolSubject("web_browse", { url: "https://example.com/b" }), "https://example.com/b");
-  assert.equal(serverToolSubject("foldrun_extract", { url: "https://example.com/scan.pdf", lang: "de", ocr: true }), "https://example.com/scan.pdf");
+  assert.equal(serverToolSubject("file_extract", { url: "https://example.com/scan.pdf", lang: "de", ocr: true }), "https://example.com/scan.pdf");
   assert.equal(serverToolSubject("web_search", { url: "https://x" }), "", "a search shows its query, nothing else");
   assert.equal(serverToolSubject("foldrun_other", { url: "https://y" }), "https://y");
   assert.equal(serverToolSubject("web_fetch", null), "");
@@ -2233,6 +2234,10 @@ test("local mode helpers: names, tiers, call summaries, inside the folder, the f
   assert.equal(localModelOf("opus-5.5"), "opus-5.5", "the engine resolves a pin");
   assert.equal(localModelOf("claude-sonnet-5-5"), "claude-sonnet-5-5");
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-local-")));
+  assert.equal(localCallSummary("MultiEdit", { file_path: path.join(d, "src/a.ts"), edits: [{ old_string: "a", new_string: "b" }, { old_string: "b", new_string: "c" }] }, d), "src/a.ts · 2 changes");
+  assert.equal(localCallSummary("BashJob", { job: "b1", action: "input", stdin: "go\n" }, d), "job b1 ← go");
+  assert.equal(localCallSummary("BashJob", { job: "b1", action: "stop" }, d), "stop job b1");
+  assert.equal(localCallSummary("BashJob", { job: "b1", action: "wait", timeout: 500 }, d), "wait for job b1");
   assert.equal(localCallSummary("Write", { file_path: path.join(d, "src/a.ts") }, d), "src/a.ts");
   assert.equal(localCallSummary("Read", { file_path: "/etc/hosts" }, d), "/etc/hosts");
   assert.equal(localCallSummary("Bash", { command: "npm  test\n" }, d), "npm test");
@@ -2360,9 +2365,10 @@ test("a background job (FOL-293): started as a command is, its input asked every
   const asked: any[] = [];
   const turns = [
     () => sse([{ type: "tool_use", id: "j1", name: "Bash", input: { command: "while read l; do echo got-$l; done", run_in_background: true } }]),
-    () => sse([{ type: "tool_use", id: "j2", name: "Bash", input: { job: "b1", stdin: "hi\n" } }]),
-    () => sse([{ type: "tool_use", id: "j3", name: "Bash", input: { job: "b1", wait: 500 } }]),
-    () => sse([{ type: "tool_use", id: "j4", name: "Bash", input: { job: "b1", stop: true } }]),
+    () => sse([{ type: "tool_use", id: "find", name: "tool_search", input: { query: "BashJob" } }]),
+    () => sse([{ type: "tool_use", id: "j2", name: "BashJob", input: { job: "b1", action: "input", stdin: "hi\n" } }]),
+    () => sse([{ type: "tool_use", id: "j3", name: "BashJob", input: { job: "b1", action: "wait", timeout: 500 } }]),
+    () => sse([{ type: "tool_use", id: "j4", name: "BashJob", input: { job: "b1", action: "stop" } }]),
     () => sse([{ type: "text", text: "Job handled." }]),
   ];
   const s = await serve({
@@ -2387,8 +2393,8 @@ test("a background job (FOL-293): started as a command is, its input asked every
     at = await t.until(/Job handled\./, at, 30_000);
     const result = (n: number) => JSON.stringify((asked[n]?.messages ?? []).at(-1));
     assert.match(result(1), /job b1 is running/);
-    assert.match(result(3), /got-hi/, "the wait read what the job printed, unasked");
-    assert.match(result(4), /stopped|SIGTERM/, "the stop ran unasked");
+    assert.match(result(4), /got-hi/, "the wait read what the job printed, unasked");
+    assert.match(result(5), /stopped|SIGTERM/, "the stop ran unasked");
     t.send("/quit\r");
     assert.equal(await t.ended(30_000), 0);
   } finally {
@@ -3256,9 +3262,9 @@ test("every tool line says where its call runs: the sandbox, outside it, or clou
     assert.equal(toolPlace(n, {}, off), "outside sandbox", `${n} with /permissions sandbox off`);
     assert.equal(toolPlace(n, {}, { ...on, cloud: true }), "cloud", `${n} in a cloud turn`);
   }
-  assert.equal(toolPlace("Bash", { job: "j1", wait: 1000 }, on), "sandbox", "a background job's read: where the job runs");
+  assert.equal(toolPlace("BashJob", { job: "j1", action: "wait", timeout: 1000 }, on), "sandbox", "a background job's read: where the job runs");
   assert.equal(toolPlace("bash_outside", {}, on), "outside sandbox");
-  assert.equal(toolPlace("bash_outside", { job: "o1", stop: true }, on), "outside sandbox");
+  assert.equal(toolPlace("bash_outside", { job: "o1", action: "stop" }, on), "outside sandbox");
   assert.equal(toolPlace("web", { action: "browse" }, on), "cloud", "the cloud browser by default");
   assert.equal(toolPlace("web", { action: "browse" }, webHere), "outside sandbox", "your Chrome window with /where web here");
   assert.equal(toolPlace("web_search", {}, webHere), "outside sandbox", "search from your connection");
@@ -3290,4 +3296,12 @@ test("every tool line says where its call runs: the sandbox, outside it, or clou
   assert.equal(localCallSummary("cloud_jobs", { tasks: ["a"], folder: false, agent: "coder", description: "look" }, d), "1 job · coder · look");
   assert.equal(localCallSummary("agent", { where: "cloud", cloud_agent: "coder", description: "dig" }, d), "coder · dig");
   assert.equal(localCallSummary("agent", { agent: "explore", description: "dig" }, d), "explore · dig");
+});
+
+test("local sub-agents can discover tools but only use companions of their own grants", () => {
+  assert.equal(agentHasTool(["Read"], "tool_search"), true);
+  assert.equal(agentHasTool(["Read"], "BashJob"), false);
+  assert.equal(agentHasTool(["Edit"], "MultiEdit"), true);
+  assert.equal(agentHasTool(["Bash"], "BashJob"), true);
+  assert.equal(agentHasTool(["Bash"], "MultiEdit"), false);
 });
