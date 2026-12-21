@@ -20,6 +20,11 @@ edited by a person.
 
 <!-- releases -->
 
+## [81.1.7] — 2026-12-21
+
+- build(deps-dev): bump typescript (#912) ([c77bba0](https://github.com/foldrun-io/foldrun-cli/commit/c77bba0))
+- build(deps): bump softprops/action-gh-release (#911) ([637b2d0](https://github.com/foldrun-io/foldrun-cli/commit/637b2d0))
+
 ## [81.1.6] — 2026-12-21
 
 - fix(cli): open the browser on Windows (rundll32, not the cmd built-in start) (#917) ([da2e808](https://github.com/foldrun-io/foldrun-cli/commit/da2e808))
