@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [81.1.3] — 2026-12-21
+
+### deps
+
+- @foldrun/core 88.1.2 ([68956c5](https://github.com/foldrun-io/foldrun-cli/commit/68956c5))
+
 ## [81.1.2] — 2026-12-21
 
 - test(code): a session that does not end fails in 30 s with its screen, not at the 120 s cap (#908) ([f4986a7](https://github.com/foldrun-io/foldrun-cli/commit/f4986a7))
