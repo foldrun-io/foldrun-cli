@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [81.1.4] — 2026-12-21
+
+### docs
+
+- sync (per-organization model requests a minute) (#914) ([01a7a29](https://github.com/foldrun-io/foldrun-cli/commit/01a7a29))
+
 ## [81.1.3] — 2026-12-21
 
 ### deps
