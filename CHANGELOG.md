@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [83.0.1] — 2026-12-21
+
+### docs
+
+- sync the MCP connector pages (#930) ([f8d4cd1](https://github.com/foldrun-io/foldrun-cli/commit/f8d4cd1))
+
 ## [83.0.0] — 2026-12-21
 
 ### Breaking changes
