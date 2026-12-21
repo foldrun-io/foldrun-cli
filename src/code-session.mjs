@@ -1094,9 +1094,7 @@ export function toolPlace(name, input, where) {
 }
 
 /**
- * A server tool the gateway ran itself (FOL-304, FOL-519), as a label a person reads: web_search → Search,
- * web_fetch → Fetch, web_browse → Browse, docs_read → Read docs (FOL-303), foldrun_<name> → its name capitalised,
- * underscores as spaces (foldrun_extract → Extract). Any other name the same way; none at all → Search, as before.
+ * Use the shared tool titles for gateway calls, including file_extract.
  */
 export function serverToolLabel(/** @type {unknown} */ name, /** @type {unknown} */ input = undefined) {
   if (!String(name ?? "").trim()) return "Search the web";
@@ -1113,7 +1111,7 @@ export function serverToolSubject(/** @type {unknown} */ name, /** @type {any} *
   if (n === "docs_read") return [str(q.library), str(q.topic)].filter(Boolean).join(" · ");
   // code_run (FOL-303): the command's first line, as Bash shows one.
   if (n === "code_run") { const c = str(q.command).trim(); const first = c.split("\n")[0] ?? ""; return first.length > 120 || c.includes("\n") ? `${first.slice(0, 120)}…` : first; }
-  if (n === "web_fetch" || n === "web_browse" || n === "foldrun_extract") return str(q.url);
+  if (n === "web_fetch" || n === "web_browse" || n === "file_extract") return str(q.url);
   return str(q.query) || str(q.url);
 }
 
@@ -1835,17 +1833,14 @@ export function localCallSummary(/** @type {string} */ name, /** @type {Record<s
     const r = path.relative(dir, abs);
     return r && !r.startsWith("..") && !path.isAbsolute(r) ? r : abs;
   };
-  if (name === "Edit" && Array.isArray(input.edits)) {
-    const files = [...new Set(input.edits.map((/** @type {any} */ e) => (typeof e?.file_path === "string" ? rel(e.file_path) : "?")))];
-    return `${files.length} file${files.length === 1 ? "" : "s"}: ${files.slice(0, 4).join(", ")}${files.length > 4 ? `, +${files.length - 4}` : ""}`;
-  }
+  if (name === "MultiEdit" && Array.isArray(input.edits)) return `${rel(input.file_path)} · ${input.edits.length} change${input.edits.length === 1 ? "" : "s"}`;
   if (name === "Read" || name === "Write" || name === "Edit") return rel(input.file_path);
   if (name === "Glob") return String(input.pattern ?? "");
   if (name === "Symbols") return `${input.action === "references" ? "uses of" : "definition of"} ${String(input.symbol ?? `column ${input.column}`)} · ${rel(input.file_path)}:${input.line}`;
   if (name === "Grep") return `${String(input.pattern ?? "")}${input.path ? ` in ${rel(input.path)}` : ""}`;
-  if ((name === "Bash" || name === "bash_outside") && input.job !== undefined) {
+  if ((name === "BashJob" || name === "bash_outside") && input.job !== undefined) {
     const id = String(input.job);
-    return input.stop === true ? `stop job ${id}` : typeof input.stdin === "string" ? `job ${id} ← ${input.stdin.replace(/\s+/g, " ").trim()}` : input.wait ? `wait for job ${id}` : `job ${id} · new output`;
+    return input.action === "stop" ? `stop job ${id}` : typeof input.stdin === "string" ? `job ${id} ← ${input.stdin.replace(/\s+/g, " ").trim()}` : input.timeout ? `wait for job ${id}` : `job ${id} · new output`;
   }
   if (name === "Bash" || name === "bash_outside") return `${String(input.command ?? "").replace(/\s+/g, " ").trim()}${input.run_in_background === true ? " · in the background" : ""}`;
   if (name === "WebFetch") return String(input.url ?? "");

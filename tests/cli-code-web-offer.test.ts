@@ -86,7 +86,7 @@ function sse(content: Array<{ type: "text"; text: string } | { type: "thinking";
 }
 
 
-const ANNOUNCED = "web_search_20250305,web_fetch_20250910,foldrun_web_browse_20251125";
+const ANNOUNCED = "web_search_20250305,web_fetch_20250910,web_browse_20251125";
 const coreServerTools = typeof ((await import("@foldrun/core/engine-common")) as any).serverToolsOf === "function";
 const skip = !coreServerTools ? "needs a core with the engine's serverTools (FOL-304)" : !hasPty ? "needs python3's pty" : false;
 
@@ -178,14 +178,14 @@ test("the project's or account's AGENTS.md narrows the web for every agent: disa
   }
 });
 
-test("foldrun_extract (FOL-519, Codex): offered where fetch may go; web.actions without fetch, or disallowedTools in any form, takes it away", { skip, timeout: 240_000 }, async () => {
-  const withExtract = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_extract_20261129` });
+test("file_extract (FOL-519, Codex): offered where fetch may go; web.actions without fetch, or disallowedTools in any form, takes it away", { skip, timeout: 240_000 }, async () => {
+  const withExtract = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},file_extract_20261129` });
   const plain = "---\nname: coder\n---\nYou code.\n";
   const cases: [string, { project?: string; account?: string | null }, string[]][] = [
-    ["nothing narrows it", {}, ["web_search", "web_fetch", "foldrun_extract"]],
+    ["nothing narrows it", {}, ["web_search", "web_fetch", "file_extract"]],
     ["web.actions: [search] — no fetch, so no extract", { account: "---\nweb:\n  actions: [search]\n---\n" }, ["web_search"]],
-    ["web.actions: [search, fetch]", { project: "---\nweb:\n  actions: [search, fetch]\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"]],
-    ["disallowedTools as one name", { project: "---\ndisallowedTools: foldrun_extract\n---\n" }, ["web_search", "web_fetch"]],
+    ["web.actions: [search, fetch]", { project: "---\nweb:\n  actions: [search, fetch]\n---\n" }, ["web_search", "web_fetch", "file_extract"]],
+    ["disallowedTools as one name", { project: "---\ndisallowedTools: file_extract\n---\n" }, ["web_search", "web_fetch"]],
     ["disallowedTools as a comma string", { account: "---\ndisallowedTools: \"web_search, extract\"\n---\n" }, ["web_fetch"]],
   ];
   for (const [why, files, want] of cases) {
@@ -201,13 +201,13 @@ test("foldrun_extract (FOL-519, Codex): offered where fetch may go; web.actions 
   }
 });
 
-test("docs_read (FOL-303, FOL-628): the one docs tool — offered by its own name, held to foldrun's own docs where the web is off; disallowedTools naming it or its area takes it away; foldrun_extract still works", { skip, timeout: 300_000 }, async () => {
-  const withDocs = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_extract_20261129,docs_read_20261201` });
+test("docs_read (FOL-303, FOL-628): the one docs tool — offered by its own name, held to foldrun's own docs where the web is off; disallowedTools naming it or its area takes it away; file_extract still works", { skip, timeout: 300_000 }, async () => {
+  const withDocs = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},file_extract_20261129,docs_read_20261201` });
   const plain = "---\nname: coder\n---\nYou code.\n";
   const cases: [string, { project?: string; account?: string | null }, string[], string[] | undefined][] = [
-    ["nothing narrows it", {}, ["web_search", "web_fetch", "foldrun_extract", "docs_read"], undefined],
-    ["disallowedTools: [docs_read]", { project: "---\ndisallowedTools: [docs_read]\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"], undefined],
-    ["disallowedTools: docs (its area, as the grant is written)", { account: "---\ndisallowedTools: docs\n---\n" }, ["web_search", "web_fetch", "foldrun_extract"], undefined],
+    ["nothing narrows it", {}, ["web_search", "web_fetch", "file_extract", "docs_read"], undefined],
+    ["disallowedTools: [docs_read]", { project: "---\ndisallowedTools: [docs_read]\n---\n" }, ["web_search", "web_fetch", "file_extract"], undefined],
+    ["disallowedTools: docs (its area, as the grant is written)", { account: "---\ndisallowedTools: docs\n---\n" }, ["web_search", "web_fetch", "file_extract"], undefined],
     ["web.actions: [search] — docs is not a fetch, so it stays", { account: "---\nweb:\n  actions: [search]\n---\n" }, ["web_search", "docs_read"], undefined],
     ["disallowedTools: [web] — foldrun's own docs only", { project: "---\ndisallowedTools: [web]\n---\n" }, ["docs_read"], ["foldrun"]],
   ];
@@ -275,7 +275,7 @@ test("FOL-628: a turn lists one docs tool — docs_read, telling the agent libra
 });
 
 test("FOL-628: a /plan turn offers only foldrun's own docs (docs_read held to library foldrun), and no search or fetch", { skip, timeout: 120_000 }, async () => {
-  const x = await session("---\nname: coder\n---\nYou code.\n", () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_extract_20261129,docs_read_20261201` }));
+  const x = await session("---\nname: coder\n---\nYou code.\n", () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},file_extract_20261129,docs_read_20261201` }));
   try {
     const at = await x.t.until(/\w ❯ /);
     await x.send("/plan how would you schedule a flow", 1, at);
@@ -321,7 +321,7 @@ test("a gateway ask that failed is made again at the next message, and /where we
 });
 
 // tools: [debate, review] (FOL-418): offered only when the agent's file grants them with a second model.
-const announcesSecond = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},foldrun_debate_20261127,foldrun_review_20261127` });
+const announcesSecond = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},model_debate_20261127,code_review_20261127` });
 
 test("debate and review: announced by the gateway but not offered until the agent's file grants them with second_model:, then sent with that model", { skip, timeout: 180_000 }, async () => {
   const offered = async (agentMd: string) => {
@@ -331,25 +331,25 @@ test("debate and review: announced by the gateway but not offered until the agen
       at = await x.send("hello", 1, at);
       const tools = (x.asked0() as { type?: string; name: string; model?: string }[]).filter((t) => t.type);
       await x.close();
-      return tools.filter((t) => t.name === "foldrun_debate" || t.name === "foldrun_review").map((t) => `${t.name}:${t.model ?? "-"}`);
+      return tools.filter((t) => t.name === "model_debate" || t.name === "code_review").map((t) => `${t.name}:${t.model ?? "-"}`);
     } finally {
       x.stop();
     }
   };
   assert.deepEqual(await offered("---\nname: coder\ntools: [write, code]\n---\nYou code.\n"), [], "no grant, nothing offered");
   assert.deepEqual(await offered("---\nname: coder\ntools: [write, code, review]\n---\nYou code.\n"), [], "a grant with no second model, nothing offered");
-  assert.deepEqual(await offered("---\nname: coder\ntools: [write, code, review]\nsecond_model: openai/gpt-x\n---\nYou code.\n"), ["foldrun_review:openai/gpt-x"]);
-  assert.deepEqual(await offered("---\nname: coder\ntools: [write, code, debate, review]\nsecond_model: openai/gpt-x\ndisallowedTools: [debate]\n---\nYou code.\n"), ["foldrun_review:openai/gpt-x"], "disallowedTools takes one away");
+  assert.deepEqual(await offered("---\nname: coder\ntools: [write, code, review]\nsecond_model: openai/gpt-x\n---\nYou code.\n"), ["code_review:openai/gpt-x"]);
+  assert.deepEqual(await offered("---\nname: coder\ntools: [write, code, debate, review]\nsecond_model: openai/gpt-x\ndisallowedTools: [debate]\n---\nYou code.\n"), ["code_review:openai/gpt-x"], "disallowedTools takes one away");
   assert.deepEqual(await offered("---\nname: coder\ntools: [write, code, review]\nsecond_model: openai/gpt-x\ndisallowedTools: review\n---\nYou code.\n"), [], "one name, not a list, takes it away too");
   assert.deepEqual(await offered("---\nname: coder\ntools: [write, [[review]]]\nsecond_model: openai/gpt-x\n---\nYou code.\n"), [], "[[review]] is the author's own tool, not the built-in");
-  assert.deepEqual(await offered("---\nname: coder\ntools: review\nsecond_model: openai/gpt-x\n---\nYou code.\n"), ["foldrun_review:openai/gpt-x"], "one name, not a list, grants it");
+  assert.deepEqual(await offered("---\nname: coder\ntools: review\nsecond_model: openai/gpt-x\n---\nYou code.\n"), ["code_review:openai/gpt-x"], "one name, not a list, grants it");
   assert.deepEqual(await offered("---\nname: coder\ntools: read, review\nsecond_model: openai/gpt-x\ndisallowedTools: Bash, review\n---\nYou code.\n"), [], "Claude Code's comma string, both ways");
   assert.deepEqual(await offered("---\nname: coder\ntools: [read, review]\nsecond_model: openai/gpt-x\ndisallowedTools: [\"*\"]\n---\nYou code.\n"), [], "* takes everything away");
   assert.deepEqual(await offered("---\nname: coder\ntools: [read, {review: ask}]\nsecond_model: openai/gpt-x\n---\nYou code.\n"), [], "ask before each use is not a grant: a server tool cannot ask");
 });
 
 test("debate and review: a project's AGENTS.md takes them away; /model second none holds from the very next message", { skip, timeout: 180_000 }, async () => {
-  const names = (tools: { type?: string; name: string }[]) => tools.filter((t) => t.type && /^foldrun_(debate|review)$/.test(t.name)).map((t) => t.name);
+  const names = (tools: { type?: string; name: string }[]) => tools.filter((t) => t.type && /^(model_debate|code_review)$/.test(t.name)).map((t) => t.name);
   const p = await session("---\nname: coder\ntools: [write, review]\nsecond_model: openai/gpt-x\n---\nYou code.\n", announcesSecond, { project: "---\ndisallowedTools: [review]\n---\n" });
   try {
     let at = await p.t.until(/\w ❯ /);
@@ -363,7 +363,7 @@ test("debate and review: a project's AGENTS.md takes them away; /model second no
   try {
     let at = await x.t.until(/\w ❯ /);
     at = await x.send("hello", 1, at);
-    assert.deepEqual(names(x.toolsOf(0)), ["foldrun_review"]);
+    assert.deepEqual(names(x.toolsOf(0)), ["code_review"]);
     x.t.send("/model second none\r");
     at = await x.t.until(/no second opinion: debate and review are taken away/, at);
     assert.doesNotMatch(x.saved[0]!, /second_model|review/);

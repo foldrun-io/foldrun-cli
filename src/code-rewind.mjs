@@ -1,6 +1,6 @@
 // @ts-check
-// `foldrun code` on this computer: taking back what the agent's Write and
-// Edit did (/rewind). Designed with Codex over three rounds, 24 Nov 2026.
+// `foldrun code` on this computer: taking back what the agent's Write, Edit
+// and MultiEdit did (/rewind). Designed with Codex over three rounds, 24 Nov 2026.
 //
 // A copy of the file as it was is kept before each change the agent's file
 // tools make, and what is on disk is looked at again right after the tool
@@ -299,15 +299,16 @@ export function openJournal(/** @type {string} */ dir, /** @type {string} */ key
   return j;
 }
 
-/** What the agent's call will leave in the file, worked out the way core's Write and Edit do it. */
+/** What the agent's call will leave in the file, worked out the way core's Write, Edit and MultiEdit do it. */
 function expected(/** @type {string} */ tool, /** @type {any} */ input, /** @type {any} */ before) {
   if (tool === "Write") {
     if (typeof input?.content !== "string") return null;
     return { hash: sha(Buffer.from(input.content, "utf8")), mode: before.absent ? null : written(before.mode) };
   }
-  if (tool !== "Edit" || before.absent) return null;
-  // One file's part of an Edit `edits` list (FOL-294): its changes in order, each against what the last left.
-  if (Array.isArray(input?.edits)) {
+  if ((tool !== "Edit" && tool !== "MultiEdit") || before.absent) return null;
+  // MultiEdit applies each replacement to the preceding result.
+  if (tool === "MultiEdit") {
+    if (!Array.isArray(input?.edits)) return null;
     let text = before.bytes.toString("utf8");
     for (const e of input.edits) {
       const f = e?.old_string;
@@ -338,13 +339,17 @@ function written(/** @type {number} */ mode) {
 }
 
 /**
- * Before a Write or Edit the person (or an earlier "always") allowed: the
+ * Before a Write, Edit or MultiEdit the person (or an earlier "always") allowed: the
  * file as it is, kept, and what the call should leave. Returns nothing; a
  * journal that cannot be written turns itself off and says why once.
  */
 export function capture(/** @type {Journal} */ j, /** @type {{ turn: number, label: string, id: string, tool: string, file: unknown, input: unknown }} */ call) {
   if (j.off || typeof call.file !== "string") return;
-  const abs = path.resolve(j.root, call.file);
+  let abs = path.resolve(j.root, call.file);
+  // MultiEdit edits the resolved target. Check that target against the workspace below.
+  if (call.tool === "MultiEdit") {
+    try { abs = fs.realpathSync(abs); } catch { /* keep the original path for stateOf */ }
+  }
   // Outside the folder: asked about on its own, and not rewind's to take back.
   if (!insideRoot(j.root, abs)) return;
   const rel = path.relative(j.root, path.join(fs.existsSync(path.dirname(abs)) ? fs.realpathSync(path.dirname(abs)) : path.dirname(abs), path.basename(abs)));

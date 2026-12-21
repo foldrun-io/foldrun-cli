@@ -114,10 +114,10 @@ if (/\bgit\s+push\b.*\s(--force|-f)(\s|$)/.test(cmd)) {
 }
 ```
 
-A hook that guards files reads every path a call names: Edit takes one
-`file_path`, or an `edits` list whose entries each carry one (one change
-across files), and Bash's text reaches a program through `command` and,
-for a job started with `run_in_background`, through `stdin`.
+A file guard should check the top-level `file_path` on both `Edit` and
+`MultiEdit`. Every entry in `MultiEdit.edits` changes that same file.
+A command guard should check `Bash.command` and also `BashJob.stdin` when
+`action` is `"input"`.
 
 | event | answer |
 |---|---|

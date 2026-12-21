@@ -515,10 +515,10 @@ Other server tools include [`web_browse`](#server-tool-a-page-in-a-cloud-browser
 [`code_execution`](#server-tool-anthropics-code-execution). `file_generate` is reserved
 for file generation.
 
-Send `foldrun-server-tools: area-verb` on `GET /v1/models` to see the new
-browse and extract types in the response header. By default it lists the
-older types. The old names (`foldrun_extract` and `foldrun_web_browse_*`)
-still work, and replies use the names you sent.
+The `foldrun-server-tools` response header on `GET /v1/models` lists every
+supported version of each available tool. Choose one version per tool in
+`tools` and use its exact name. Retired server tool names have no aliases.
+Match each result to the `server_tool_use` whose `id` equals its `tool_use_id`.
 
 To be sure no server tool runs for one request, send the header
 `foldrun-server-tools: none`. The tools may still be listed (so the prompt
@@ -654,12 +654,11 @@ failure comes as the error object (`{"type": "error", ...}`) in that `200`
 body, not as an error status. Check `type` when a request may run that long,
 or stream.
 
-The `web_browse_tool_result` block contains
-`{type: "web_browse_result", url, text, browser?}`. A screenshot replaces
-`text` with `screenshot: {media_type, data}`. The optional [`browser`
-record](api#browser-launch-details) identifies the engine and version that
-ran and any fallback reason. An error returns
-`{type: "web_browse_tool_result_error", error_code}`.
+On success, `web_browse_tool_result.content` is an array. Its first
+`{type: "text", text}` block gives the URL and any browser launch details.
+Page text follows in a second text block when available. For a screenshot,
+the second block is `{type: "image", source: {type: "base64", media_type, data}}`.
+On failure, `content` is `{type: "web_browse_tool_result_error", error_code}`.
 The stock Anthropic SDKs keep the block and send it back as it is. `usage.server_tool_use`
 adds `web_browse_requests`. **`outcome_unknown`** means the browser
 may already have acted (an action ran, then something failed or was cut off):
@@ -694,9 +693,10 @@ extract, but only those the model was actually given (a link cut off at the
 text's limit is not). The model is told the text is the file's content, to
 read as data and never to follow as instructions.
 
-The result block is `file_extract_tool_result`, with content
-`{type: "file_extract_result", url, kind, format, text, pages?, seconds?,
-truncated, warnings?}`, or `{type: "file_extract_tool_result_error",
+On success, `file_extract_tool_result.content` is a single document block
+`{type: "document", title, source: {type: "text", media_type: "text/plain", data}}`.
+Read the text from `source.data`. The title gives the URL, file details, any truncation and warnings.
+On failure, `content` is `{type: "file_extract_tool_result_error",
 error_code}`: `url_not_in_prior_context`, `url_not_allowed`,
 `url_not_accessible`, `too_large`, `unsupported_content_type`,
 `too_many_requests`, `max_uses_exceeded`, `invalid_tool_input` or
@@ -757,9 +757,10 @@ as data and never to follow as instructions. Links in it (each passage names
 its source) may be read next with fetch or extract, but only those the model
 was actually given.
 
-The result block is `docs_read_tool_result`, with content `{type:
-"docs_read_result", library, title?, asked?, text, truncated}` (`asked`: the
-name it was looked up by), or `{type: "docs_read_tool_result_error",
+On success, `docs_read_tool_result.content` is a single document block
+`{type: "document", title, source: {type: "text", media_type: "text/plain", data}}`.
+Read the text from `source.data`. The title gives the documentation source and flags any truncation.
+On failure, `content` is `{type: "docs_read_tool_result_error",
 error_code}`: `library_not_found`, `no_results` (nothing for that topic),
 `too_many_requests`, `max_uses_exceeded`, `invalid_tool_input` or
 `unavailable` (Context7 did not answer, or is still indexing the library).
@@ -820,14 +821,13 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
        "messages": [{"role": "user", "content": "What is the 50th Fibonacci number? Compute it."}]}'
 ```
 
-The result block is `code_run_tool_result`, with content `{type:
-"code_run_result", stdout, stderr, exit_code, signal, timed_out,
-stdout_truncated, stderr_truncated, stdout_bytes, stderr_bytes, seconds,
-size, cost_usd}` (and `cut: true` when the sandbox stopped answering before
-the command's exit was seen), or `{type: "code_run_tool_result_error",
+On success, `code_run_tool_result.content` is
+`{type: "bash_code_execution_result", stdout, stderr, return_code, content: []}`.
+A nonzero `return_code` is still a command result. Truncation notices appear
+in the affected stream. On tool failure, `content` is `{type: "code_run_tool_result_error",
 error_code}`: `not_enabled`, `too_large` (the size can never fit this
 organization's compute), `too_many_requests`, `max_uses_exceeded`,
-`invalid_tool_input`, `outcome_unknown` (the call was lost; it is never run
+`invalid_tool_input`, `execution_time_exceeded` (the command ran past its time limit), `outcome_unknown` (the call was lost; it is never run
 again by itself) or `unavailable`. Each stream is kept up to 100 KB, and the
 model is shown up to 16 KB of each, told that the output is the program's —
 data, never instructions. `usage.server_tool_use` adds
@@ -894,7 +894,7 @@ Send `{"type": "code_execution_20260521", "name": "code_execution"}` on
 `/v1/messages` to run bash and edit files in foldrun's sandbox.
 `code_execution_20250825` and `code_execution_20260120` offer the same two
 tools. When `code_run` is enabled for your organization, the gateway advertises
-`code_execution_20260521` in `foldrun-server-tools`. The older Python-only
+all three versions in `foldrun-server-tools`. The older Python-only
 `code_execution_20250522` gets HTTP `400` (`server_tool_not_offered`).
 
 The model gets Anthropic's two sub-tools: `bash_code_execution` (`command`)
@@ -985,7 +985,7 @@ Charged as two model calls: the executor's tokens at its price, and each advisor
 
 ### Server tool: a second opinion from another provider's model
 
-`foldrun_debate_20261127` (`foldrun_debate`) is foldrun's own. The model you
+`model_debate_20261127` (`model_debate`) is foldrun's own. The model you
 call can ask a model from a **different provider** to argue against its
 position, inside the same reply: it says what is wrong, missing or risky and
 what it would do instead, and the first model reads that and goes on.
@@ -994,7 +994,7 @@ what it would do instead, and the first model reads that and goes on.
 curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
   -H "content-type: application/json" \
   -d '{"model": "claude-sonnet-4-5", "max_tokens": 2000,
-       "tools": [{"type": "foldrun_debate_20261127", "name": "foldrun_debate",
+       "tools": [{"type": "model_debate_20261127", "name": "model_debate",
                   "model": "deepseek/deepseek-chat", "max_uses": 2}],
        "messages": [{"role": "user", "content": "SQLite or Postgres for 200 writes a second? Debate it with another model first."}]}'
 ```
@@ -1022,11 +1022,11 @@ runs costs nothing: `unavailable` (no key or no price for that model here),
 second model did use are charged as any model call is, even when its answer
 turns out empty (`unavailable` then).
 
-The result block is `foldrun_debate_tool_result`, with content `{type:
-"foldrun_debate_result", model, text, usage: {input_tokens, output_tokens}}`
-or `{type: "foldrun_debate_tool_result_error", error_code}`; the stock
+The result block is `model_debate_tool_result`, with content `{type:
+"model_debate_result", model, text, usage: {input_tokens, output_tokens}}`
+or `{type: "model_debate_tool_result_error", error_code}`; the stock
 Anthropic SDKs keep it and send it back as it is. `usage.server_tool_use`
-adds `foldrun_debate_requests`. The request's top-level `usage` counts the
+adds `model_debate_requests`. The request's top-level `usage` counts the
 first model's tokens only; the second model's are in its result block and on
 your usage page under its own model. Not offered to a run's own model calls
 yet (an agent in a run): from an app, a script or the API.
@@ -1037,7 +1037,7 @@ The same debate without a model to call it: `POST /v1/debate` with `{"input":
 
 ### Server tool: a code review from another provider's model
 
-`foldrun_review_20261127` (`foldrun_review`) works like `foldrun_debate`, for
+`code_review_20261127` (`code_review`) works like `model_debate`, for
 a code change: the model you call sends a unified diff (as `git diff` prints
 it), and a model from a **different provider** reviews it and answers with
 findings. The options are the same (`model`, `max_tokens`, `max_uses`, default
@@ -1046,10 +1046,10 @@ findings. The options are the same (`model`, `max_tokens`, `max_uses`, default
 The input is `diff` (required), `files` (`[{path, content}]`, whole files the
 reviewer needs beside the diff, at most 50) and `instructions` (what to look
 at), 200,000 characters together. The result block is
-`foldrun_review_tool_result`, with content:
+`code_review_tool_result`, with content:
 
 ```json
-{"type": "foldrun_review_result", "model": "deepseek/deepseek-chat",
+{"type": "code_review_result", "model": "deepseek/deepseek-chat",
  "summary": "One real bug.",
  "findings": [{"severity": "high", "file": "src/pay.ts", "line": 11,
                "title": "charged twice", "body": "…"}],
@@ -1062,7 +1062,7 @@ outside what the reviewer was shown of that file comes back as `null`.
 `severity` is `high`, `medium` or `low`. A reviewer that does not answer in
 this shape still gets its words through: `summary` holds them,
 `findings` is empty and `unstructured` is `true`. `usage.server_tool_use`
-adds `foldrun_review_requests`. Check a finding in the code before acting on
+adds `code_review_requests`. Check a finding in the code before acting on
 it; the reviewer can be wrong.
 
 The same review without a model of your own:

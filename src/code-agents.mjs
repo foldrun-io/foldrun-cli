@@ -44,6 +44,13 @@ export const AGENT_TURNS_A_TURN = 120;
 export const AGENT_TURNS_EACH = 40;
 export const AGENT_ANSWER_MAX = 30_000;
 const SIX = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"];
+/** The engine adds discovery and companions to a sub-agent's base grants.
+ * @param {string[]} tools @param {string} name */
+export function agentHasTool(tools, name) {
+  if (name === "tool_search") return true;
+  return tools.includes(name === "MultiEdit" ? "Edit" : name === "BashJob" ? "Bash" : name);
+}
+
 const READS = ["Read", "Glob", "Grep"];
 const AGENT_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 const DEF_MAX = 40_000;

@@ -40,18 +40,17 @@ export function packageCacheFor(dir, env = process.env, home = os.homedir()) {
 /** The tool that runs one command outside the walls. */
 export const OUTSIDE_TOOL = "bash_outside";
 export const OUTSIDE_DESCRIPTION =
-  "A command in the foreground pauses the jobs this turn left running inside the sandbox while it runs and resumes them after, so one that needs such a job (a server, a lock it holds) waits until its timeout; one started with run_in_background ends those jobs instead. Run such a job outside the sandbox too, or stop it first. Run one shell command OUTSIDE the sandbox, as the person, with their full access. Only for a command that was refused inside it for a reason the task really needs — a write outside this folder, a program that needs the person's own keys (git push, a deploy, docker). The person is shown the command and asked every time; say in `reason` why it cannot run inside. A dev server goes here too, with run_in_background (the sandbox cannot listen on a port): it answers with a job id (o1), the browser then opens http://127.0.0.1:<port>, and bash_outside {job, stop: true} ends it. A job ends with the turn that started it: use it within that turn, and start it again in a later one. Never use it for a command that works in Bash. Inside the sandbox, files that hold keys (~/.npmrc, ~/.ssh, ~/.aws, …) cannot be read — npm may print an EPERM about ~/.npmrc, which is not a failure when the command's own result is fine — and package managers keep downloads in a cache the sandbox provides, so npm install, npx and pip install work inside.";
+  "A command in the foreground pauses the jobs this turn left running inside the sandbox while it runs and resumes them after, so one that needs such a job (a server, a lock it holds) waits until its timeout; one started with run_in_background ends those jobs instead. Run such a job outside the sandbox too, or stop it first. Run one shell command OUTSIDE the sandbox, as the person, with their full access. Only for a command that was refused inside it for a reason the task really needs — a write outside this folder, a program that needs the person's own keys (git push, a deploy, docker). The person is shown the command and asked every time; say in `reason` why it cannot run inside. A dev server goes here too, with run_in_background (the sandbox cannot listen on a port): it answers with a job id (o1), the browser then opens http://127.0.0.1:<port>, and bash_outside {job, action: 'stop'} ends it. A job ends with the turn that started it: use it within that turn, and start it again in a later one. Never use it for a command that works in Bash. Inside the sandbox, files that hold keys (~/.npmrc, ~/.ssh, ~/.aws, …) cannot be read — npm may print an EPERM about ~/.npmrc, which is not a failure when the command's own result is fine — and package managers keep downloads in a cache the sandbox provides, so npm install, npx and pip install work inside.";
 export const OUTSIDE_SCHEMA = {
   type: "object",
   properties: {
     command: { type: "string", description: "The command, exactly as it should run." },
     reason: { type: "string", description: "Why it cannot run inside the sandbox, in a few words." },
-    timeout: { type: "number", description: "Milliseconds before it is stopped (default 120000, at most 600000 unless the person allows longer)." },
+    timeout: { type: "number", description: "With job, milliseconds to wait for exit. With command, milliseconds before it is stopped (default 120000, at most 600000 unless the person allows longer)." },
     run_in_background: { type: "boolean", description: "Leave it running for the rest of this turn (a dev server to open in the browser): answers at once with a job id like o1; it ends when the turn does" },
-    job: { type: "string", description: "A job started here, instead of command: read its new output, and with stdin, wait or stop act on it" },
-    stdin: { type: "string", description: "With job: text written to its input" },
-    wait: { type: "integer", description: "With job: wait up to this many milliseconds for it to finish" },
-    stop: { type: "boolean", description: "With job: stop it and everything it started" },
+    job: { type: "string", description: "A job started here, instead of command. Supply action with job." },
+    action: { type: "string", enum: ["wait", "input", "stop"], description: "Read new output (wait with timeout 0), wait for exit, send input or stop the job." },
+    stdin: { type: "string", description: "Text for action input, including any trailing newline" },
   },
 };
 
@@ -161,7 +160,7 @@ export const SANDBOX_NOTE =
 
 /** What the agent is told when the walls could not be put up (FOL-616): the turn goes on, without programs or changes. */
 export function wallsDownNote(/** @type {{ refused: string, readsHeld?: string | null }} */ no) {
-  return `The sandbox on this computer did not start this turn (${String(no.refused).replace(/[\r\n]+/g, " ").slice(0, 300)}), so no program runs and no file is changed: Bash, Edit and Write are refused, each with this reason. ${no.readsHeld ? "This folder overlaps a place credentials live, so its files are not read either; your other tools work." : "Reading files in this folder, searching them and your other tools work."} Answer from what you can read; when the task needs a command or a change, say so and that the person can run /permissions sandbox off (every command is then asked) or /where cloud. Do not retry a refused command another way.`;
+  return `The sandbox on this computer did not start this turn (${String(no.refused).replace(/[\r\n]+/g, " ").slice(0, 300)}), so no program runs and no file is changed: Bash, Edit, MultiEdit and Write are refused, each with this reason. ${no.readsHeld ? "This folder overlaps a place credentials live, so its files are not read either; your other tools work." : "Reading files in this folder, searching them and your other tools work."} Answer from what you can read; when the task needs a command or a change, say so and that the person can run /permissions sandbox off (every command is then asked) or /where cloud. Do not retry a refused command another way.`;
 }
 
 /**

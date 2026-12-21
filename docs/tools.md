@@ -100,7 +100,7 @@ carries one, and a `/where cloud` turn says cloud once and tags nothing.
 | Search | `Grep` | no tag |
 | Write | `Write` | no tag |
 | Edit | `Edit`, `MultiEdit`, `NotebookEdit` | no tag |
-| Run | `Bash`, `bash`, `bash_outside` | sandbox; outside sandbox (`bash_outside`, or the sandbox off) |
+| Run | `Bash`, `BashJob`, `bash`, `bash_outside` | sandbox; outside sandbox (`bash_outside`, or the sandbox off) |
 | Run | `code_run` | cloud (a fresh sandbox of its own, no network) |
 | Run | `cloud_jobs` | cloud (waiting for jobs too) |
 | Install | `install`, `mcp__foldrun_install__install` | sandbox / outside sandbox |
@@ -109,8 +109,8 @@ carries one, and a `/where cloud` turn says cloud once and tags nothing.
 | Extract (Transcribe for audio and video; granted by `text`) | `extract_text`, `mcp__foldrun_text__extract_text`, `file_extract` | cloud / outside sandbox |
 | Read docs | `docs`, `docs_read` (foldrun's own docs too, library `foldrun`) | cloud |
 | Generate | `video` (`generate` and `file_generate` are reserved for the `generate` tool, not shipped yet) | cloud / outside sandbox |
-| Debate | `debate`, `foldrun_debate`, `mcp__foldrun_second__debate` | cloud / outside sandbox |
-| Review | `review`, `foldrun_review`, `mcp__foldrun_second__review` | cloud / outside sandbox |
+| Debate | `debate`, `model_debate`, `mcp__foldrun_second__debate` | cloud / outside sandbox |
+| Review | `review`, `code_review`, `mcp__foldrun_second__review` | cloud / outside sandbox |
 | Ask you | `ask`, `ask_person`, `mcp__foldrun_ask__ask_person` | no tag |
 | List peers | `peers_list`, `mcp__foldrun_peers__peers_list` | no tag |
 | Message a peer | `peers_message`, `mcp__foldrun_peers__peers_message` | no tag |
@@ -128,6 +128,26 @@ carries one, and a `/where cloud` turn says cloud once and tags nothing.
 | Reply | `a2a_reply` | cloud |
 | Cancel task | `a2a_cancel` | cloud |
 | Message a session | `session_send`, `mcp__foldrun_peers__session_send` | no tag |
+
+### Engine tool inputs
+
+By default the engine loads `MultiEdit`, `BashJob` and `Symbols` on demand.
+Call `tool_search` with, for example, `{"query":"MultiEdit"}`, then use the
+tool on the next model call. Search only finds tools the agent already has.
+
+| Tool | Inputs |
+|---|---|
+| `Read` | Supply `file_path`. For text, `offset` is the first line (starting at 1) and `limit` is the line count. `allow_large: true` allows a larger text read up to the available context. For PDFs use `pages: "3"` or `pages: "2-5"`, up to 20 pages per call. |
+| `Write` | Supply `file_path` and the complete `content`. |
+| `Edit` | Supply `file_path`, `old_string` and `new_string`. The old text must match once unless `replace_all: true`. |
+| `MultiEdit` | Give `file_path` once at the top level and an `edits` array of 1–50 `{old_string, new_string, replace_all?}` entries. Each replacement sees the previous change in that file. If any replacement fails, nothing is written. |
+| `Glob` | Give a `pattern` and optional `path`. A pattern without a slash such as `*.ts` matches only in the search folder. Use `**/*.ts` to include subfolders. Most recently modified files come first. |
+| `Grep` | Give a regex `pattern` and optionally `path`, `glob` or a file `type` such as `py`. Use `-i` for case-insensitive matching and `multiline` to match across lines. `output_mode` accepts `files_with_matches` (default), `count` or `content`. In `content`, `-n` shows line numbers by default, `-o` prints only matches, `-B` and `-A` add lines before and after, and `-C` or `context` sets both. All modes skip `offset` entries before applying `head_limit`. |
+| `Bash` | Give `command` and optionally `description`, a foreground `timeout` in milliseconds or `run_in_background: true` to get a job ID. |
+| `BashJob` | Give `job` and an `action`. Use `wait` to read new output, `input` with `stdin` to send text, or `stop` to end the job. For `wait` and `input`, `timeout` sets the wait in milliseconds. Zero polls immediately. |
+
+After `Write`, `Edit` or `MultiEdit` saves a file, syntax problems are
+reported as warnings. The saved changes stay in place.
 
 ## `outward: true` — the tool changes something that is not ours
 
@@ -2348,7 +2368,7 @@ limits:
 | a gRPC tool's name | every call to it — each method, and a reflection tool's `_methods` and `_call`, under the one name |
 | a script tool's name | every run of it (`desk-email` and `desk_email` are the same key) |
 | an MCP server's name | every tool the server exposes |
-| `read` · `write` · `code` | Read/Glob/Grep · Write/Edit · Bash. An exact SDK name (`Bash`) works too |
+| `read` · `write` · `code` | Read/Glob/Grep · Write/Edit/MultiEdit · Bash/BashJob. An exact SDK name (`Bash`) works too |
 | `search` · `history` · `desks` · `ask` | the platform's own groups; a consulted colleague by its name |
 | `calls` | everything — including a delegation to a sub-agent |
 | `repeat` | one identical call: the same tool with the same input (key order aside). A model asking the same thing again and again is stuck, and each repeat is spend; past the cap it is told so — *this exact call 5 of 5 times in this step — repeating it will not change the answer* — and can try something else. A different input is a different call |

@@ -105,7 +105,7 @@ test("a server started outside the sandbox says it lasts the turn, is gone when 
   const turns = [
     () => sse([{ type: "tool_use", id: "s1", name: "bash_outside", input: { command: "echo $$ > server.pid; exec sleep 300", reason: "a dev server: the sandbox cannot listen on a port", run_in_background: true } }]),
     () => sse([{ type: "text", text: "Server started." }]),
-    () => sse([{ type: "tool_use", id: "s2", name: "bash_outside", input: { job: "o1", wait: 100 } }]),
+    () => sse([{ type: "tool_use", id: "s2", name: "bash_outside", input: { job: "o1", action: "wait", timeout: 100 } }]),
     () => sse([{ type: "text", text: "Looked." }]),
   ];
   const s = await serve({

@@ -51,6 +51,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { agentHasTool } from "./code-agents.mjs";
 import { packageCacheFor } from "./code-sandbox.mjs";
 
 /** Workers that may run at once on this computer, across sessions. */
@@ -1129,8 +1130,8 @@ async function workerMain() {
         ...(job.commandLimits ? { commandLimits: job.commandLimits } : {}),
         // Its own tools, on its own copy: nothing it does reaches the person's folder, so nothing is asked.
         canUseTool: async (/** @type {string} */ name, /** @type {Record<string, any>} */ inp) => {
-          if (!job.tools.includes(name)) return { behavior: "deny", message: `${name} is not one of your tools (${job.tools.join(", ")}).` };
-          const targets = [inp?.file_path, inp?.path, inp?.notebook_path, ...(Array.isArray(inp?.edits) ? inp.edits.map((/** @type {any} */ e) => e?.file_path) : [])].filter((t) => typeof t === "string");
+          if (!agentHasTool(job.tools, name)) return { behavior: "deny", message: `${name} is not one of your tools (${job.tools.join(", ")}).` };
+          const targets = [inp?.file_path, inp?.path, inp?.notebook_path].filter((t) => typeof t === "string");
           if (targets.some((t) => !inside(t))) return { behavior: "deny", message: "That is outside your copy of the folder. Work inside it." };
           return { behavior: "allow", updatedInput: inp };
         },

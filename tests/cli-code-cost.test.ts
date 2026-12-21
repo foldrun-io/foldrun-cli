@@ -151,9 +151,9 @@ test("a call's start marks the turn read even when it reports no input count (a 
 test("a second opinion in an answer (FOL-418): the second model's tokens counted under that model, beside the call's", () => {
   const m = meter();
   m.note({ type: "assistant", message: { model: "claude-x", usage: { input_tokens: 100, output_tokens: 10 }, content: [
-    { type: "server_tool_use", id: "s1", name: "foldrun_review", input: { diff: "x" } },
-    { type: "foldrun_review_tool_result", tool_use_id: "s1", content: { type: "foldrun_review_result", model: "openai/gpt-x", text: "ok", usage: { input_tokens: 400, output_tokens: 40 } } },
-    { type: "foldrun_debate_tool_result", tool_use_id: "s2", content: { type: "foldrun_debate_tool_result_error", error_code: "unavailable" } },
+    { type: "server_tool_use", id: "s1", name: "code_review", input: { diff: "x" } },
+    { type: "code_review_tool_result", tool_use_id: "s1", content: { type: "code_review_result", model: "openai/gpt-x", summary: "ok", findings: [], dropped: 0, usage: { input_tokens: 400, output_tokens: 40 } } },
+    { type: "model_debate_tool_result", tool_use_id: "s2", content: { type: "model_debate_tool_result_error", error_code: "unavailable" } },
   ] } });
   const rows = meteredRows(m, { kind: "local", turn: 1, paidBy: "p" });
   assert.deepEqual(rows.map((r) => [r.model, r.calls, r.read, r.output]), [["claude-x", 1, 100, 10], ["openai/gpt-x", 1, 400, 40]]);
@@ -167,7 +167,7 @@ test("priceOf finds a second model by its provider/model name (FOL-418)", () => 
 });
 
 test("a second opinion's result counted as its block arrives: a stream cut before the answer's end still has it, and it is not counted twice (FOL-418)", () => {
-  const block = { type: "foldrun_debate_tool_result", tool_use_id: "s1", content: { type: "foldrun_debate_result", model: "openai/gpt-x", text: "no", usage: { input_tokens: 300, output_tokens: 30 } } };
+  const block = { type: "model_debate_tool_result", tool_use_id: "s1", content: { type: "model_debate_result", model: "openai/gpt-x", text: "no", usage: { input_tokens: 300, output_tokens: 30 } } };
   const cut = meter();
   cut.note({ type: "stream_event", event: { type: "message_start", message: { model: "claude-x", usage: { input_tokens: 100 } } } });
   cut.note({ type: "stream_event", event: { type: "content_block_start", index: 1, content_block: block } });
