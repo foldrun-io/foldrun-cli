@@ -20,6 +20,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [83.1.1] — 2026-12-21
+
+- fix(models): name the gateway-only wallet route in the picker (#934) ([3516941](https://github.com/foldrun-io/foldrun-cli/commit/3516941))
+
 ## [83.1.0] — 2026-12-21
 
 ### New in the public API
