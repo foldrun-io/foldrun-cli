@@ -20,6 +20,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [81.1.6] — 2026-12-21
+
+- fix(cli): open the browser on Windows (rundll32, not the cmd built-in start) (#917) ([da2e808](https://github.com/foldrun-io/foldrun-cli/commit/da2e808))
+
 ## [81.1.5] — 2026-12-21
 
 ### deps
