@@ -18,6 +18,7 @@ test("picker and prices distinguish wallet routes", () => {
     .choices.find(row => row.v === m.id)?.note;
   assert.equal(note("login-pool-then-bedrock"), "Anthropic · gateway first, then Amazon Bedrock");
   assert.equal(note("bedrock"), "Anthropic · Amazon Bedrock");
+  assert.equal(note("login-pool"), "Anthropic · gateway (no Amazon Bedrock fallback yet)");
   assert.equal(note(), "Anthropic");
 });
 

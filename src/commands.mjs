@@ -25195,7 +25195,7 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
 }
 
 function walletRouteLabel(/** @type {string | undefined} */ supply) {
-  return supply === "bedrock" ? "Amazon Bedrock" : supply === "login-pool-then-bedrock" ? "gateway first, then Amazon Bedrock" : "";
+  return supply === "bedrock" ? "Amazon Bedrock" : supply === "login-pool-then-bedrock" ? "gateway first, then Amazon Bedrock" : supply === "login-pool" ? "gateway (no Amazon Bedrock fallback yet)" : "";
 }
 
 /**
