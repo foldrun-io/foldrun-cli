@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [81.1.8] — 2026-12-21
+
+### docs
+
+- sync assistant queue expiry (#906) ([419a558](https://github.com/foldrun-io/foldrun-cli/commit/419a558))
+
 ## [81.1.7] — 2026-12-21
 
 - build(deps-dev): bump typescript (#912) ([c77bba0](https://github.com/foldrun-io/foldrun-cli/commit/c77bba0))
