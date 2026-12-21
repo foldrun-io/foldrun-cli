@@ -1232,3 +1232,13 @@ provider shows in p95. Rate limits (429) and 5xx are counted apart.
 ### Trace tool calls (opt in)
 
 The counts above show *that* a reply asked for several tools at once, not *what* it asked. When you need that, an admin of the organization can switch on a trace from the Diagnostics page (or `foldrun usage --calls --trace on`). For the next 30 minutes (up to 120) foldrun keeps, for your own calls only, each tool call the model makes: the tool's name and its input (for example a page address or a tab id), with secrets masked and long inputs cut. It keeps no prompt, no reply text and no tool result, writes nothing to logs or metrics, shows it only to admins of the organization, turns itself off, and deletes what it kept after a day or when you press **Stop and delete what it kept**.
+
+## Generate output files
+
+Declare `{"type":"file_generate_20261222","name":"file_generate","max_uses":2}` in the `tools` of `POST /v1/messages`. Use a key with project write access. Send `anthropic-workspace-id` unless the key selects exactly one project. The model takes [Generate inputs](generate#inputs) inline. The caller gets a `server_tool_use` followed by a `file_generate_tool_result` with the same tool use ID.
+
+```json
+{"type":"file_generate_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"file_generate_result","name":"brief.pdf","content":[{"type":"file_generate_output","file_id":"file_example"}]}}
+```
+
+Read the ID at `content.content[0].file_id` and download with `GET /v1/files/{file_id}/content` in that project. The result includes `content.usd` and usage counts `file_generate_requests`. Failure returns `file_generate_tool_result_error` in content.

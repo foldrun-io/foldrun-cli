@@ -277,6 +277,7 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
+  koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -781,6 +782,7 @@ Signing in
   foldrun gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   foldrun gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   foldrun gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
+  foldrun generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   foldrun text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   foldrun talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   foldrun a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -1344,6 +1346,7 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
+  koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -1924,6 +1927,12 @@ Options:
 
 `koder --help` for everything.
 
+=== koder help generate (exit 0)
+
+  koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+
+`koder --help` for everything.
+
 === koder help guide (exit 0)
 
   koder guide             write the coding-agent rules: a block in AGENTS.md and CLAUDE.md importing it (--check, --print; --home the skill that tells this computer's coding agents how to message koder sessions, --home --off takes it out)
@@ -2198,6 +2207,7 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
+  koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -2738,6 +2748,7 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
+  koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -3590,6 +3601,7 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
+  koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -4119,6 +4131,7 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
+  koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -4869,6 +4882,7 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
+  koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)

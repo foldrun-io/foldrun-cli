@@ -1111,6 +1111,7 @@ export function serverToolSubject(/** @type {unknown} */ name, /** @type {any} *
   if (n === "docs_read") return [str(q.library), str(q.topic)].filter(Boolean).join(" · ");
   // code_run (FOL-303): the command's first line, as Bash shows one.
   if (n === "code_run") { const c = str(q.command).trim(); const first = c.split("\n")[0] ?? ""; return first.length > 120 || c.includes("\n") ? `${first.slice(0, 120)}…` : first; }
+  if (n === "file_generate") return str(q.name);
   if (n === "web_fetch" || n === "web_browse" || n === "file_extract") return str(q.url);
   return str(q.query) || str(q.url);
 }

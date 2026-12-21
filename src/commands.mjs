@@ -14305,6 +14305,7 @@ async function webServerToolsFor(s, gateway, why) {
     if (area === "web" || area === "foldrun" || name === "docs_read" || Object.values(secondNames).includes(name)) continue;
     if (["code_execution", "text_editor", "computer_use", "tool_search"].includes(name) || name.endsWith("_toolset")) continue;
     if (offOther.has("*") || offOther.has(name) || offOther.has(area) || (name === "code_run" && offOther.has("foldrun_code"))) continue;
+    if (name === "file_generate" && offOther.has("generate")) continue;
     if (name === "file_extract" && (offOther.has("extract") || offOther.has("foldrun_extract") || !may("fetch", true))) continue;
     out.push({ type, name });
   }
@@ -43235,6 +43236,8 @@ export async function run(command, positional, flags, workspace, layout) {
       return extract(typeof flags.to === "string" || layout.kind === "account" && workspace === layout.accountRoot ? workspaceDirFor(flags, layout) : workspace, flags);
     case "talk":
       return talkCmd(flags);
+    case "generate":
+      return generateCmd(positional, flags, layout);
     case "text":
       return textCmd(positional, flags);
     case "deploy":
@@ -43536,4 +43539,47 @@ function gitStdin(args, bytes, opts) {
   } finally {
     fs.closeSync(fd);
   }
+}
+
+/** @param {string[]} positional @param {Record<string,any>} flags @param {any} layout */
+async function generateCmd([format, ...sources], flags, layout) {
+  if (!format || (flags.from !== undefined ? typeof flags.from !== "string" || sources.length : !sources.length || (format !== "zip" && sources.length !== 1)))
+    throw new Error("foldrun generate <format> <file>... --to <project> (or --from <storage-path> instead of local files)");
+  if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim()))
+    throw new Error("--to requires a project name.");
+  const ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([],layout)) ?? savedDefault(flags);
+  if (!ws) throw new Error("Choose a project with --to <project>.");
+  const url = platformFor(flags, "generate");
+  const route = `/v1/projects/${enc(ws)}/storage/generate`;
+  const name = flags.as ?? path.parse(flags.from ?? sources[0]).name + "." + format;
+  /** @type {Record<string, unknown>} */
+  const body = {format,name,template:flags.template};
+  if (flags.from) body.path = flags.from;
+  else {
+    if (sources.length > 100 || sources.reduce((n,f) => n + fs.statSync(f).size, 0) > 4*1024*1024)
+      throw new Error("Generate accepts up to 100 files and a 4 MiB JSON request.");
+    if (format === "zip") body.files = sources.map(f => ({name:path.basename(f),base64:fs.readFileSync(f,"base64")}));
+    else {
+      const text = new TextDecoder("utf-8",{fatal:true}).decode(fs.readFileSync(sources[0]));
+      if (/\.json$/i.test(sources[0])) body.spec = JSON.parse(text);
+      else if (/\.svg$/i.test(sources[0])) body.spec = {svg:text};
+      else body.markdown = text;
+    }
+  }
+  /** @param {Record<string,unknown>} options */
+  const post = (options) => {
+    const payload = JSON.stringify({...body, ...options});
+    if (Buffer.byteLength(payload) > 4 * 1024 * 1024)
+      throw new Error("Generate accepts up to 100 files and a 4 MiB JSON request.");
+    return remoteCall(url, flags, route, {method:"POST",headers:{"idempotency-key":crypto.randomUUID()},body:payload}, {seconds:explicitTimeout(flags) ?? 360,retry:false});
+  };
+  const quote = await post({quote:true});
+  if (!(Number.isFinite(quote.usd) && quote.usd > 0)) throw new Error("Generate did not return a valid quote.");
+  if (!flags.json) console.error(`Generate ${name} · USD ${quote.usd}`);
+  const result = flags["dry-run"] ? quote : await post({max_usd:quote.usd});
+  if (!flags["dry-run"] && (typeof result?.wrote !== "string" || !result.wrote.trim() || result.wrote !== name))
+    throw new Error("Generate did not confirm the write. Check project storage before retrying.");
+  if (flags.json) console.log(JSON.stringify(result));
+  else if (result.wrote) console.log(`storage/${result.wrote}`);
+  return 0;
 }
