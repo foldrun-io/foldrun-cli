@@ -12323,7 +12323,7 @@ async function accountModelCmd(url, positional, flags) {
     }
     // A subscriber served by Claude logins alone sees its catalogue though
     // no provider key is set (offered is about choosing a provider).
-    if (!f?.offered && !catalog.some((m) => m.available)) {
+    if (!f?.offered && !catalog.length) {
       console.log(`\n  ${c.yellow("·")} foldrun's models are not offered here${f?.refused ? ` — ${f.refused}` : ""}\n`);
       return 1;
     }
@@ -12352,7 +12352,11 @@ async function accountModelCmd(url, positional, flags) {
       // another (Fable on Pro) — the platform says, row by row.
       const plan = (x) => {
         const m = catalog.find((y) => y.provider === x.provider && y.model === x.model);
-        return m ? (m.covered ? c.green("plan credit") : c.dim("top-ups")) : "";
+        if (!m) return "";
+        const supply = walletRouteLabel(m.walletSupply);
+        const availability = m.topUp ? "top up to run" : m.available === false ? "unavailable for runs" : "";
+        const aliases = Array.isArray(m.aliases) ? m.aliases.map(plainText).join(", ") : "";
+        return [m.covered ? c.green("plan credit") : c.dim("top-ups"), supply, aliases, availability, m.api?.covered ? "direct API: plan credit" : ""].filter(Boolean).join(" · ");
       };
       console.log(`  ${c.dim(`${"model".padEnd(w)}  ${"in".padStart(8)}  ${"out".padStart(8)}  ${"cached in".padStart(9)}  ${"cache write".padStart(11)}${catalog.length ? "  plan" : ""}`)}`);
       for (const x of rows) {
@@ -25149,8 +25153,12 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
   return runs ? `${t.name} (${plainText(runs)})` : t.name;
 }
 
+function walletRouteLabel(/** @type {string | undefined} */ supply) {
+  return supply === "bedrock" ? "Amazon Bedrock" : supply === "login-pool-then-bedrock" ? "gateway first, then Amazon Bedrock" : "";
+}
+
 /**
- * @typedef {{ id: string, provider: string, providerTitle: string, model: string, aliases?: string[], inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string, secondAvailable?: boolean, secondPayer?: string | null }} CatalogModel
+ * @typedef {{ id: string, provider: string, providerTitle: string, model: string, aliases?: string[], walletSupply?: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string, secondAvailable?: boolean, secondPayer?: string | null }} CatalogModel
  *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
  *   it, as /model shows it (both read by modelListOf, so FOL-753's catalogue can send them without a rewrite here).
  * @typedef {{ catalog: CatalogModel[], tiers: Record<string, { id: string, provider: string, model: string } | undefined>, route?: string | null, familyPayer?: string, refused?: string | null, accountRefused?: string | null, anthropicRefused?: string | null }} ProxyCatalog
@@ -25243,6 +25251,8 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // And whether one can be had: the API's word where it gives one (a key serves a named model with no tier map), a
   // subscriber's Claude on the login pool too; else the row's own (Codex).
   catalog = catalog.map((/** @type {any} */ m) => ({ ...m, ...(m.api && typeof m.api === "object" ? { secondAvailable: m.api.available === true || (r.runsOn === "subscription" && r.ownKeys === false && m.provider === "anthropic" && !anthropicWithdrawn && !said(m.api.reason) && !said(m.reason)) } : {}), secondPayer: m.api && typeof m.api === "object" && m.api.available === true ? said(m.api.payer) ?? (typeof m.api.covered === "boolean" ? (m.api.covered ? "plan credit" : "pay as you go") : null) : null }));
+  // A second model uses the cloud wallet even on a local subscription turn.
+  catalog = catalog.map((/** @type {any} */ m) => m.walletSupply ? { ...m, secondAvailable: m.available === true, secondPayer: m.payer ?? "wallet top-ups" } : m);
   // On this computer a turn goes through foldrun's API with the account's
   // key: what that pays for and reaches, not the cloud steps' logins.
   // Its payer and reason are then the API's own (`api.payer`, `api.reason`) when sent, never the cloud steps' (Codex):
@@ -25256,7 +25266,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
   // condition (gateway-door accountRoute "operator"; Codex).
   // A subscription's login serves its Claude within the plan whatever the platform's own offer (accountRoute "login");
   // the operator's credential goes through metered admission, which a withdrawn provider fails (Codex).
-  if (mode === "local" && (r.runsOn === "subscription" || (r.runsOn === "platform" && !anthropicWithdrawn)) && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (m.provider === "anthropic" && !(m.api && typeof m.api === "object" && typeof m.api.reason === "string" && m.api.reason.trim()) && !(typeof m.reason === "string" && m.reason.trim()) ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false && !anthropicWithdrawn && !said(m.api?.reason) && !said(m.reason)) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
+  if (mode === "local" && (r.runsOn === "subscription" || (r.runsOn === "platform" && !anthropicWithdrawn)) && r.ownKeys === false) catalog = catalog.map((/** @type {any} */ m) => (!m.walletSupply && m.provider === "anthropic" && !(m.api && typeof m.api === "object" && typeof m.api.reason === "string" && m.api.reason.trim()) && !(typeof m.reason === "string" && m.reason.trim()) ? { ...m, api: undefined, available: true, secondAvailable: (r.runsOn === "subscription" && r.ownKeys === false && !anthropicWithdrawn && !said(m.api?.reason) && !said(m.reason)) || m.api?.available === true, local: true, payer: undefined, covered: undefined, reason: undefined, payUnknown: true, viaLogin: true } : m));
   if (mode === "local") catalog = catalog.map((/** @type {any} */ m) => (m.viaLogin ? m : m.api && typeof m.api === "object" ? { ...m, available: m.api.available === true, covered: m.api.covered, payer: m.api.payer, reason: m.api.reason, local: true } : { ...m, payer: undefined, reason: undefined, local: true, payUnknown: true }));
   // The account refused foldrun's models (foldrunModels.refused): every call on the platform's keys is refused at the
   // gateway, through the API and on cloud steps alike; Claude on the account's own subscription is not that route (Codex).
@@ -25859,7 +25869,7 @@ export function modelRows(now, cat) {
   const order = [...new Set(catalog.map((m) => m.provider))];
   const sorted = [...catalog].sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
   // A row not usable here says so itself, so a search that mixes both kinds still tells them apart (Codex).
-  const row = (/** @type {CatalogModel} */ m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), m.payer ?? "", m.available ? "" : `not usable here${m.blocked ? `: ${m.blocked}` : ""}`].filter(Boolean).join(" · "), ...(price(m) ? { more: /** @type {string} */ (price(m)) } : {}) });
+  const row = (/** @type {CatalogModel} */ m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), m.covered ? "" : walletRouteLabel(m.walletSupply), m.payer ?? "", m.available ? "" : `not usable here${m.blocked ? `: ${m.blocked}` : ""}`].filter(Boolean).join(" · "), ...(price(m) ? { more: /** @type {string} */ (price(m)) } : {}) });
   const usable = sorted.filter((m) => m.available).map(row);
   const unavailable = sorted.filter((m) => !m.available).map(row);
   // A family in any case is that family (`HAIKU` ticks Haiku); anything else exactly as saved.
@@ -37450,14 +37460,14 @@ const IDLE_SUMMARY_LABEL = "idle summary";
  * about four seconds, once a turn.
  * @param {any} s @param {import("./code-cost.mjs").CostRow[]} rows
  */
-async function platformCallCosts(s, rows) {
+export async function platformCallCosts(s, rows) {
   const ids = s.modelRelay?.takeCallIds?.() ?? [];
   // Whatever the lookup does inside (a key renewed, a route tried), the turn waits four seconds at most (Codex):
   // the rows get the figures only if they came in time, and a late answer changes nothing.
   /** @type {import("./code-cost.mjs").CostRow[]} */
   const copy = rows.map((r) => ({ ...r }));
   const done = await Promise.race([callCostsInto(s, ids, copy).then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 4_000).unref?.())]);
-  if (done && copy.every((r) => r.costUsd !== undefined && r.listUsd !== undefined)) rows.forEach((r, i) => Object.assign(r, { costUsd: copy[i].costUsd, listUsd: copy[i].listUsd }));
+  if (done && copy.every((r) => r.costUsd !== undefined && r.listUsd !== undefined)) rows.forEach((r, i) => Object.assign(r, { costUsd: copy[i].costUsd, listUsd: copy[i].listUsd, paidBy: copy[i].paidBy, provider: copy[i].provider }));
 }
 
 /** @param {any} s @param {string[]} ids @param {import("./code-cost.mjs").CostRow[]} rows */
@@ -38154,6 +38164,7 @@ async function usageCallCostsCmd(flags) {
     const tokens = `${Number(t.input ?? 0).toLocaleString("en-US")} in · ${Number(t.cacheRead ?? 0).toLocaleString("en-US")} cache read · ${Number(t.cacheWrite ?? 0).toLocaleString("en-US")} cache write · ${Number(t.output ?? 0).toLocaleString("en-US")} out`;
     console.log(`  ${c.bold(plainText(String(x.id)))}  ${plainText(String(x.model))}${x.status === "open" ? c.amber(" (still running)") : x.status === "estimated" ? c.amber(" (estimated: the reply ended without its count)") : ""}`);
     console.log(`    ${c.dim(tokens)}`);
+    if (x.payer === "subscription" || x.payer === "wallet") console.log(`    paid from ${x.payer}`);
     console.log(`    charged ${c.white(formatCost(Number(x.chargedUsd) || 0))} ${c.dim(`· list price ${formatCost(Number(x.listUsd) || 0)}`)}`);
   }
   const missing = want.length - calls.length;

@@ -507,27 +507,29 @@ export function sessionStats(rows, rates) {
  * row's own count; else the rows are left as they were and keep the estimate (a call with no id — one through a
  * server-tool round — would otherwise be counted as nothing).
  * @param {CostRow[]} rows
- * @param {{ model: string, provider?: string, status: string, listUsd: number, chargedUsd: number }[]} calls
+ * @param {{ model: string, provider?: string, payer?: string, status: string, listUsd: number, chargedUsd: number }[]} calls
  * @returns {boolean} whether the figures were added
  */
 export function applyCallCosts(rows, calls) {
   if (!rows.length || !Array.isArray(calls) || !calls.length) return false;
   if (calls.some((c) => !c || c.status !== "closed" || typeof c.listUsd !== "number" || typeof c.chargedUsd !== "number")) return false;
   const bare = (/** @type {unknown} */ m) => String(m ?? "").replace(/[-@]20\d{6}$/, "");
-  /** @type {Map<CostRow, { list: number, charged: number, n: number, providers: Set<string> }>} */
+  /** @type {Map<CostRow, { list: number, charged: number, n: number, payers: string[], providers: Set<string> }>} */
   const add = new Map();
   for (const c of calls) {
     const row = rows.length === 1 ? rows[0] : (rows.find((r) => r.model === c.model) ?? rows.find((r) => typeof r.model === "string" && bare(r.model) === bare(c.model)));
     if (!row) return false;
-    const was = add.get(row) ?? { list: 0, charged: 0, n: 0, providers: new Set() };
+    const was = add.get(row) ?? { list: 0, charged: 0, n: 0, payers: [], providers: new Set() };
+    if (c.payer === "wallet" || c.payer === "subscription") was.payers.push(c.payer);
     if (typeof c.provider === "string") was.providers.add(c.provider);
-    add.set(row, { list: was.list + c.listUsd, charged: was.charged + c.chargedUsd, n: was.n + 1, providers: was.providers });
+    add.set(row, { list: was.list + c.listUsd, charged: was.charged + c.chargedUsd, n: was.n + 1, providers: was.providers, payers: was.payers });
   }
   if (rows.some((r) => (add.get(r)?.n ?? 0) !== r.calls)) return false;
   for (const [row, x] of add) {
     row.listUsd = Math.round(x.list * 1e6) / 1e6;
     row.costUsd = Math.round(x.charged * 1e6) / 1e6;
     // One provider for every call of the row: named, so the label is right with no price list (Codex).
+    if (x.payers.length === x.n) row.paidBy = [...new Set(x.payers)].join(" + ");
     if (x.providers.size === 1) row.provider = [...x.providers][0];
   }
   return true;

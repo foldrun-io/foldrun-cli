@@ -337,7 +337,7 @@ its calls for end customers.
 | `POST /v1/messages` | a model call, whole or streamed |
 | `POST /v1/messages/batches`, `GET /v1/messages/batches` | submit [Message Batches](#message-batches) or list your organization's batches |
 | `POST /v1/messages/count_tokens` | what a request would count |
-| `GET /v1/models` | lists the models the key can call. Claude entries use Anthropic's model IDs. Other catalogue models use `provider/model`, such as `bedrock/us.amazon.ergo-1.0`, and share the same pagination. When an organization key requests a list that includes the active lifecycle (the default), entries include the provider and payer, plus the Claude family when known. Catalogue entries include any aliases. Organizations on the operator's Claude credential see the catalogue models they can call, too. |
+| `GET /v1/models` | lists the models the key can call. Claude entries use Anthropic's model IDs. Other catalogue models use `provider/model`, such as `bedrock/us.amazon.ergo-1.0`, and share the same pagination. When an organization key requests a list that includes the active lifecycle (the default), entries include the provider and payer, plus the Claude family when known. Catalogue entries include any aliases. Managed entries can also include `supply`, `walletSupply`, `capabilities`, `maxOutputTokens` and `price` in USD per million tokens. See [hosted model availability](api.md#hosted-model-availability). Organizations on the operator's Claude credential see the catalogue models they can call, too. |
 | `GET /v1/usage` | the key's spend; for a key that sees the whole organization, also the plan (`plan`), what the wallet may still spend (`leftUsd`), the plan's windows and caps (`caps`), `room` and `creditsPerUsd`. `?format=line` is the one line Claude Code's status line prints, after the platform's name: `Pro · 12,400 credits left · weekly cap 40%`; a project-scoped key, what it spent (`312 of 2,000 credits · today 110 of 500 credits`) |
 | `POST /v1/transcribe` | a recording to text (WAV, 16 kHz mono; `?lang=auto\|fa\|en`): `{text, language, model, seconds}` — what `foldrun talk` sends. Charged per second at the extract media-minute price. With billing enabled, a missing media-minute rate returns `503` (`not_priced`). The gateway authorizes the charge before starting transcription and returns a billing refusal if authorization fails. |
 | `POST /v1/browse` | one page in a cloud browser, no model: [below](#server-tool-a-page-in-a-cloud-browser) |
@@ -366,7 +366,7 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
   -d '{"model": "openai/gpt-5", "max_tokens": 200, "messages": [{"role": "user", "content": "hi"}]}'
 ```
 
-**Fast mode.** Send `speed: "fast"` on `POST /v1/messages` with Fable 5.2,
+**Fast mode.** Managed Bedrock routes require standard speed. Omit `speed` on those routes. On routes that support fast mode, send `speed: "fast"` on `POST /v1/messages` with Fable 5.2,
 Mythos 5.2 or Opus 5.5. Use the usual model ID. The console's fast price row
 for that model sets the rate. Fast mode uses bought credits (top-ups) on
 every key, including Claude Code sign-in through the login pool. If you

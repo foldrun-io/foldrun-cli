@@ -47,16 +47,37 @@ Tokens on your own key are billed by your provider, not by the platform
 
 ## foldrun's models
 
-On foldrun's own hosted platform an organization can run on **foldrun's keys**
-instead of its own: Anthropic, OpenAI, Google Gemini, DeepSeek, Moonshot Kimi, Z.ai GLM,
-Alibaba Qwen, MiniMax or Xiaomi MiMo, one at a
-time for the whole organization. No provider account is needed; the tokens are
-billed in credits at **foldrun's price list**
-([budgets and billing](budgets-and-billing.md#foldruns-models)).
+For hosted models, open **Settings → Models** or run
+`foldrun organization model prices`. Check the exact ID, aliases and price in
+USD per million tokens before choosing. A family follows its current default.
+A pinned version stays fixed. If it retires, choose another enabled version.
+
+Eligible direct Claude calls (including local koder) use subscription credit
+on the login pool. Once that credit runs out, the key and organization must
+allow wallet spending. Cloud runs, agents, flows, eval judges,
+the dashboard assistant, second opinions and koder cloud turns use wallet
+top-ups, even for subscribers. With wallet Bedrock enabled, batches also
+require wallet top-ups. Without it, eligible standard-speed Claude batch
+requests served by the shared login pool can use subscription credit.
+See [usage and billing](budgets-and-billing.md#foldruns-models).
+
+Wallet calls use Amazon Bedrock. An organization with **Anthropic via gateway**
+tries the login pool first for wallet Claude. If the pool is busy or exhausted
+before output, Bedrock can serve the same call at the same wallet price.
+A busy subscription waits. It never starts a wallet charge.
+Bedrock requests originate in Ohio. US profiles can process requests in other
+US regions and global profiles can process them outside the US.
+
+Claude uses native Messages. Other enabled models use Converse. Check the
+catalogue for model-specific features before relying on tools, thinking or
+prompt caching. The gateway uses five-minute cache marks. Input, output,
+cache reads and writes have separate rates. Longer prompts can have their
+own rates. Insufficient credit returns `402`. For a temporary `503`, respect
+`Retry-After` when present. Never replay a partially delivered answer.
 
 - **Choose it:** Settings → Models → *foldrun's models*, pick the
-  provider, *Use*. Or `foldrun organization model use foldrun --provider openai`,
-  or `PUT /v1/organization/model` with `{ "source": "foldrun", "supply": "openai" }`.
+  provider, *Use*. Or `foldrun organization model use foldrun --provider bedrock`,
+  or `PUT /v1/organization/model` with `{ "source": "foldrun", "supply": "bedrock" }`.
   An admin chooses, as for the key. `foldrun organization model use own` (or the
   same page) goes back: a key you stored is kept while you are on
   foldrun's models, so switching back is one command.
