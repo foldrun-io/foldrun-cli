@@ -54,9 +54,12 @@ A pinned version stays fixed. If it retires, choose another enabled version.
 
 Eligible direct Claude calls (including local koder) use subscription credit
 on the login pool. Once that credit runs out, the key and organization must
-allow wallet spending. Cloud runs, agents, flows, eval judges, batches,
+allow wallet spending. Cloud runs, agents, flows, eval judges,
 the dashboard assistant, second opinions and koder cloud turns use wallet
-top-ups, even for subscribers. See [usage and billing](budgets-and-billing.md#foldruns-models).
+top-ups, even for subscribers. With wallet Bedrock enabled, batches also
+require wallet top-ups. Without it, eligible standard-speed Claude batch
+requests served by the shared login pool can use subscription credit.
+See [usage and billing](budgets-and-billing.md#foldruns-models).
 
 Wallet calls use Amazon Bedrock. An organization with **Anthropic via gateway**
 tries the login pool first for wallet Claude. If the pool is busy or exhausted

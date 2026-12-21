@@ -12353,7 +12353,7 @@ async function accountModelCmd(url, positional, flags) {
       const plan = (x) => {
         const m = catalog.find((y) => y.provider === x.provider && y.model === x.model);
         if (!m) return "";
-        const supply = m.walletSupply === "bedrock" ? "Amazon Bedrock" : m.walletSupply === "login-pool-then-bedrock" ? "gateway first, then Amazon Bedrock" : "";
+        const supply = walletRouteLabel(m.walletSupply);
         const availability = m.topUp ? "top up to run" : m.available === false ? "unavailable for runs" : "";
         const aliases = Array.isArray(m.aliases) ? m.aliases.map(plainText).join(", ") : "";
         return [m.covered ? c.green("plan credit") : c.dim("top-ups"), supply, aliases, availability, m.api?.covered ? "direct API: plan credit" : ""].filter(Boolean).join(" · ");
@@ -25153,6 +25153,10 @@ function modelLabel(/** @type {string} */ v, /** @type {ProxyCatalog | null} */ 
   return runs ? `${t.name} (${plainText(runs)})` : t.name;
 }
 
+function walletRouteLabel(/** @type {string | undefined} */ supply) {
+  return supply === "bedrock" ? "Amazon Bedrock" : supply === "login-pool-then-bedrock" ? "gateway first, then Amazon Bedrock" : "";
+}
+
 /**
  * @typedef {{ id: string, provider: string, providerTitle: string, model: string, aliases?: string[], walletSupply?: string, inputPerMTok: number, outputPerMTok: number, over?: import("./code-cost.mjs").PromptCard, available: boolean, covered: boolean, api?: { available: boolean, covered: boolean }, blocked?: string | null, payer?: string, secondAvailable?: boolean, secondPayer?: string | null }} CatalogModel
  *   `blocked`: what the platform says stops it here, in its words, or null when it says nothing; `payer`: who pays for
@@ -25865,7 +25869,7 @@ export function modelRows(now, cat) {
   const order = [...new Set(catalog.map((m) => m.provider))];
   const sorted = [...catalog].sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
   // A row not usable here says so itself, so a search that mixes both kinds still tells them apart (Codex).
-  const row = (/** @type {CatalogModel} */ m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), m.walletSupply && !m.covered ? "Amazon Bedrock" : "", m.payer ?? "", m.available ? "" : `not usable here${m.blocked ? `: ${m.blocked}` : ""}`].filter(Boolean).join(" · "), ...(price(m) ? { more: /** @type {string} */ (price(m)) } : {}) });
+  const row = (/** @type {CatalogModel} */ m) => ({ v: m.id, name: plainText(m.id), note: [plainText(m.providerTitle ?? m.provider), m.covered ? "" : walletRouteLabel(m.walletSupply), m.payer ?? "", m.available ? "" : `not usable here${m.blocked ? `: ${m.blocked}` : ""}`].filter(Boolean).join(" · "), ...(price(m) ? { more: /** @type {string} */ (price(m)) } : {}) });
   const usable = sorted.filter((m) => m.available).map(row);
   const unavailable = sorted.filter((m) => !m.available).map(row);
   // A family in any case is that family (`HAIKU` ticks Haiku); anything else exactly as saved.
@@ -37456,14 +37460,14 @@ const IDLE_SUMMARY_LABEL = "idle summary";
  * about four seconds, once a turn.
  * @param {any} s @param {import("./code-cost.mjs").CostRow[]} rows
  */
-async function platformCallCosts(s, rows) {
+export async function platformCallCosts(s, rows) {
   const ids = s.modelRelay?.takeCallIds?.() ?? [];
   // Whatever the lookup does inside (a key renewed, a route tried), the turn waits four seconds at most (Codex):
   // the rows get the figures only if they came in time, and a late answer changes nothing.
   /** @type {import("./code-cost.mjs").CostRow[]} */
   const copy = rows.map((r) => ({ ...r }));
   const done = await Promise.race([callCostsInto(s, ids, copy).then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 4_000).unref?.())]);
-  if (done && copy.every((r) => r.costUsd !== undefined && r.listUsd !== undefined)) rows.forEach((r, i) => Object.assign(r, { costUsd: copy[i].costUsd, listUsd: copy[i].listUsd }));
+  if (done && copy.every((r) => r.costUsd !== undefined && r.listUsd !== undefined)) rows.forEach((r, i) => Object.assign(r, { costUsd: copy[i].costUsd, listUsd: copy[i].listUsd, paidBy: copy[i].paidBy, provider: copy[i].provider }));
 }
 
 /** @param {any} s @param {string[]} ids @param {import("./code-cost.mjs").CostRow[]} rows */
