@@ -20,6 +20,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [83.1.0] — 2026-12-21
+
+### New in the public API
+
+- `foldrun generate`
+
+- feat(generate): the generate tool, slice 1 — text to files (txt, md, csv, json, zip, docx, pptx, xlsx, pdf, svg, png) (#932) ([1004603](https://github.com/foldrun-io/foldrun-cli/commit/1004603))
+
 ## [83.0.1] — 2026-12-21
 
 ### docs
