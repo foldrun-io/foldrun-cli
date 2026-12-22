@@ -12,7 +12,7 @@ Open a file in Storage and choose **Rename**, or choose **Rename** on a folder r
 
 ## Where it lives, from an agent's point of view
 
-An agent writes a deliverable to `workspace/storage/` (the older
+An agent writes a deliverable to `project/storage/` (the older
 `../../storage/` is the same place) and it appears on the project's Storage page once the
 agent finishes, kept and downloadable. Uploads dropped on that page land in the same
 directory and are there for the next run to read.

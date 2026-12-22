@@ -65,7 +65,7 @@ Existing repositories with `workspaces/<name>/` still work. If the root
 contains both `projects/` and `workspaces/`, Foldrun asks you to consolidate
 into one directory before continuing. In agent paths, use
 `project/storage/…`. `foldrun check` recommends it for older paths such as
-`../../storage/…` and `workspace/storage/…`. Both older paths still resolve.
+`../../storage/…` and `project/storage/…`. Both older paths still resolve.
 
 Use `foldrun init --flat` to create a single project with `agents/` and
 `flows/` at its root.
@@ -385,7 +385,7 @@ Three directories look alike and are not:
 The test is not "is it important", it is **who reads it next**. A value
 regenerated every run is `storage/`; a value accumulated across runs is
 `state/`. From an agent, write `project/storage/x.md` and
-`project/state/x.md`. The older `workspace/storage/x.md` and
+`project/state/x.md`. The older `project/storage/x.md` and
 `../../storage/x.md` still resolve to the same file. See [Storage and sharing](storage-and-sharing).
 
 In the dashboard, a project's state files are under **Data → State** in its

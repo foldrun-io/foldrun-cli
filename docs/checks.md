@@ -806,7 +806,7 @@ filtered, ignored and baselined. Each problem keeps its own level.
 | `knowledge/okf` | a knowledge or memory document that is not a conformant bundle entry, an unreadable date, a stale document |
 | `workspace/config` | an `AGENTS.md` setting that cannot be read; a path a deploy refuses |
 | `library/config` | the same, in the organization's shared library |
-| `paths/project-spelling` | Use `project/storage/x`. Both `../../storage/x` and `workspace/storage/x` still resolve. |
+| `paths/project-spelling` | Use `project/storage/x`. Both `../../storage/x` and `project/storage/x` still resolve. |
 
 ## What it does not do
 

@@ -883,7 +883,7 @@ takes `inputs: ["briefs/brief.pdf"]` on `POST …/agents/<agent>/run` and
   panel links to the copy the run held. Holding costs no extra space: the
   same bytes are stored once.
 - **Never copied back.** Whatever the agent writes inside `inputs/` stays in
-  its sandbox. Put results in `outputs/` or `workspace/storage/`.
+  its sandbox. Put results in `outputs/` or `project/storage/`.
 - **Limits:** at most 20 files and 100 MiB on one run — foldrun's limits.
   What a model can be shown at once is the provider's: an image or a PDF
   past its limits is still staged for scripts to read.
