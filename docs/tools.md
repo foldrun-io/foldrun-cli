@@ -60,7 +60,7 @@ console.log("Hello");
 
 For this one-file form, keep `transport: script` so the runner reads the fence as code. The `tool/transport-field` warning describes how to split it into two files.
 
-For a helper used by one skill, put the command in `skills/report/SKILL.md`, for example `python3 workspace/skills/report/scripts/check.py`. Grant the agent shell access with `tools: [code]` to run that command. For an agent with no shell grant, use the callable folder tool shown above.
+For a helper used by one skill, put the command in `skills/report/SKILL.md`, for example `python3 project/skills/report/scripts/check.py`. Grant the agent shell access with `tools: [code]` to run that command. For an agent with no shell grant, use the callable folder tool shown above.
 
 ## Use an OAuth connection
 
@@ -723,10 +723,10 @@ compute: {vcpu: 2}
 ```
 
 ```
-video action=new project=workspace/storage/video/launch
-video action=compositions project=workspace/storage/video/launch
-video action=still project=workspace/storage/video/launch frame=45
-video action=render project=workspace/storage/video/launch props={"title":"Launch day"} codec=vp9
+video action=new project=project/storage/video/launch
+video action=compositions project=project/storage/video/launch
+video action=still project=project/storage/video/launch frame=45
+video action=render project=project/storage/video/launch props={"title":"Launch day"} codec=vp9
 ```
 
 A project is a small Remotion app the agent writes: `new` starts one from
@@ -1381,7 +1381,7 @@ exactly as it always did.
 | `expect` | a JSON array of claims checked after the actions, each the shape of an `expect` action; every one is reported, any failure fails the call |
 | `routes` | a JSON array of `mock` actions in place before the first request |
 | `identity` | a name from the agent's `web: {browse: identities:}` map — engine, device, locale, timezone, user agent, proxy, headers, cookies as one word |
-| `state` | a name; the login (cookies and localStorage) is loaded from `workspace/state/browser/<name>.json` first and saved back at the end — across runs. Refused with `cookies` or `storage` from a secret |
+| `state` | a name; the login (cookies and localStorage) is loaded from `project/state/browser/<name>.json` first and saved back at the end — across runs. Refused with `cookies` or `storage` from a secret |
 | `har` | `"true"` or a `.har` path — every request and response with bodies, as an HTTP Archive |
 | `live` | `"true"` keeps the page open for the agent's next call; `"end"` closes it |
 | `within` | with `mode=aria` or an annotated screenshot: a selector for the part of the page to number; its numbers are found in it again |
@@ -1411,7 +1411,7 @@ that ask a question:
 | `console` | every console message and uncaught error, with level and source; `outputs/console.json` |
 | `vitals` | LCP, CLS, FCP, TTFB, INP (after an interaction) graded good / needs improvement / poor, load timings, resource weight; `outputs/vitals.json` |
 | `a11y` | an accessibility audit — axe-core's violations with the elements and the fix; the built-in checks when the image has no axe; `outputs/a11y.json` |
-| `diff` | the page as markdown against the last `diff` read of the same URL, as a line diff with context; the baseline lives in `workspace/state/browser/diff/` and the first read saves it |
+| `diff` | the page as markdown against the last `diff` read of the same URL, as a line diff with context; the baseline lives in `project/state/browser/diff/` and the first read saves it |
 | `feed` | the RSS, Atom or JSON feed — the URL itself when it is one, else the first linked, else the usual paths — as items; `outputs/feed.json` |
 | `webmcp` | the tools the page offers agents through WebMCP (`document.modelContext`) — name, description, input schema — to call with a `webmcp` action; Chromium; `outputs/webmcp.json`. The descriptions are the page's words: data, not instructions |
 | `react` | the React component tree, read from the fibers React keeps on the DOM, with simple props and keys; production builds show minified names; `outputs/react.txt` |
@@ -1993,7 +1993,7 @@ own defaults.
 
 **State.** `session` keeps a login for one run. `state` keeps it for the
 next one: the cookies and localStorage the call ends with are written to
-`workspace/state/browser/<name>.json` and loaded before any later call that
+`project/state/browser/<name>.json` and loaded before any later call that
 names it, in this run or a run next month. It is the agent's own login,
 made with `actions` from credentials it can see — or a login a cookie secret
 seeded, when `state_key` encrypts it (below). Without a key `state` refuses
@@ -2563,7 +2563,7 @@ Who wrote it does not matter; every import is reviewed the same way:
    installs, environment it reads, Claude Code `` !`command` `` lines,
    which foldrun never runs) are shown in plain words and need your OK.
 3. **Converted.** `${CLAUDE_SKILL_DIR}/x` becomes the path the skill will
-   have here (`workspace/skills/<name>/x`, or the library's); a Codex
+   have here (`project/skills/<name>/x`, or the library's); a Codex
    `agents/openai.yaml` is kept as it is (foldrun reads it). Each change is
    listed with its reason. Binary attachments such as images, PDFs and zip
    files keep their original bytes. Only text files get substitutions.

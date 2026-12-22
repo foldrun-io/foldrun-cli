@@ -349,7 +349,7 @@ It gives the agent four tools:
 | `a2a_cancel(handle)` | asks the remote to stop; safe to repeat |
 
 A slow remote is never sent the request twice. The remote's task id is kept
-(in `workspace/state/a2a/<agent>/`) before any waiting starts, so a wait that
+(in `project/state/a2a/<agent>/`) before any waiting starts, so a wait that
 runs out says "still running" with the handle, and `a2a_status` picks it up —
 in the same turn, a retry of it, or a later turn of the same agent in the
 same run. The same request asked again in a run returns its handle. A request that ended without
@@ -802,27 +802,27 @@ the file tools and through bash.
 
 An agent's working directory is its own folder, `agents/<name>/`, and every
 path is relative to it. Scratch left in that folder is discarded after the step.
-Use `outputs/` for work the next step needs and `workspace/state/` for later runs.
+Use `outputs/` for work the next step needs and `project/state/` for later runs.
 A step with source-edit approval can update a file it was handed or add a recognized
-project definition or its supporting files. The project root is `workspace/` — write that,
+project definition or its supporting files. The project root is `project/` (the older `workspace/` still works) — write that,
 everywhere: in the agent's prose, in a flow's options, in a script's
 arguments and in a shell command.
 
 | place | write it as |
 |---|---|
-| a deliverable for a person | `workspace/storage/report.md` |
-| what the next run needs | `workspace/state/history.md` |
+| a deliverable for a person | `project/storage/report.md` |
+| what the next run needs | `project/state/history.md` |
 | this run's scratch | `outputs/draft.md` |
 | the organization library (read-only) | `account/knowledge/prices.md` |
 
-`workspace/` resolves the same in the file tools (Read, Write, Edit, MultiEdit, Glob,
+`project/` resolves the same in the file tools (Read, Write, Edit, MultiEdit, Glob,
 Grep), in Bash and the scripts it runs, in folder tools, and
-in a shell `verify:` — while the agent works its folder holds a
-`workspace` link to the project root, removed when its work ends. Existing `../../storage/…` paths still reach the same place.
-`foldrun check` suggests the `workspace/…` spelling.
+in a shell `verify:` — while the agent works its folder links `project` (and the older
+`workspace`) to the project root, removed when its work ends. Existing `../../storage/…` paths still reach the same place.
+`foldrun check` suggests the `project/…` spelling.
 
 A program started through the link is its own main module, as it would be
-anywhere else. `node workspace/tools/check/run.mjs` loads the file by its
+anywhere else. `node project/tools/check/run.mjs` loads the file by its
 real path while `process.argv[1]` holds the path as typed, so the usual
 `import.meta.url === pathToFileURL(process.argv[1]).href` check was false
 and the program exited 0 having done nothing — a `verify:` that ran it
@@ -833,7 +833,7 @@ set to the real path when it goes through the link, by a preload in
 `node_modules/.bin` command runs as before. Python needs nothing:
 `python3 workspace/x.py` is `__main__` either way. The Test button stands in
 an agent's folder with the same link, so a tool that reads
-`workspace/state/…` tests as it runs.
+`project/state/…` tests as it runs.
 
 There is no `/tmp` for an agent, and no absolute path is inside its
 project. A directory a tool made outside the project — a repository it
@@ -847,7 +847,7 @@ the exact path brings the count to zero.
 
 An agent is handed the replies of every earlier group. When the reply is a
 report a person should also read, or a list a later agent must get exactly,
-write it to `workspace/storage/` as well — a tool that takes an `out=` path
+write it to `project/storage/` as well — a tool that takes an `out=` path
 and tees its own output there is the reliable way, because a model asked to
 copy a long report by hand shortens it. Reply with one line saying what you
 concluded; the file is the record.

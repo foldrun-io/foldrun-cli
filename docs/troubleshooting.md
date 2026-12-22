@@ -66,7 +66,7 @@ Settings or in the file, or remove the line.
 The agent reached for a path outside its project — `/tmp/something`, an
 absolute path, a checkout a tool made — and was refused. The message names
 the path it probably meant. It costs a turn, nothing more; if one agent
-collects many, name the exact path in its prompt (`workspace/storage/x.md`).
+collects many, name the exact path in its prompt (`project/storage/x.md`).
 
 ## "this push is not live yet — runs in flight"
 
@@ -112,7 +112,7 @@ actually reach the install on.
 
 The agent wrote to `outputs/` (the run's scratch, archived with the run) or
 to a path relative to somewhere it was not. Deliverables go to
-`workspace/storage/`; the run page's Out column shows what actually landed
+`project/storage/`; the run page's Out column shows what actually landed
 and where.
 
 ## The browser came back with `[page rendered empty]`

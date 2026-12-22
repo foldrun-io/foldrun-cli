@@ -134,7 +134,7 @@ are, with no model call ([koder](koder.md#files-in-a-message)).
 ## For an agent
 
 `tools: [text]` gives an agent `extract_text(path, lang?, ocr?, save?)`: the
-text of any file it can read — in its sandbox, in `workspace/storage/`, or a
+text of any file it can read — in its sandbox, in `project/storage/`, or a
 file it was handed as an input — read the same way and kept the same way.
 `save: true` also writes all of it beside the file as `<path>.txt`, or in
 `outputs/` when that name is taken — never over an existing file. Text longer
@@ -147,7 +147,7 @@ name: intake
 tools: [read, text]
 ---
 
-Read each scanned letter in workspace/storage/inbox/ with extract_text
+Read each scanned letter in project/storage/inbox/ with extract_text
 (lang: fa) and file a one-line summary of each.
 ```
 

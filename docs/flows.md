@@ -147,16 +147,16 @@ instruction.
 | `timeout:` | seconds, or `90s` / `15m` / `4h` / `3d` — **the only clock there is** |
 | `max_turns:` | the most model turns before the agent is stopped (1 to 500) — the third bound beside `budget:` and `timeout:` |
 | `limits:` | the agent's call limits in this flow, on one line — `limits: {web.search: 10, calls: 50}` — combined by taking the lowest count per key. A call past one is refused, never run ([Tools](tools#limits--how-many-calls-an-agent-may-make)) |
-| `verify:` | a shell command, or an assertion (`contains:`, `matches:`, `file:`, `judge:`). The shell runs in the agent's folder and gets the agent's final turn in the file `$FOLDRUN_REPLY_FILE`; `workspace/…` reaches the project root there, and in `file: workspace/storage/x.md`; `node workspace/tools/x/check.mjs` runs as its own main module, so a check it makes counts ([Agents](agents#where-files-live-from-the-agents-point-of-view)). The check runs on what is left of the agent's `timeout:` (at least 30 s of it); with no `timeout:` it has no clock either. A stop ends it |
+| `verify:` | a shell command, or an assertion (`contains:`, `matches:`, `file:`, `judge:`). The shell runs in the agent's folder and gets the agent's final turn in the file `$FOLDRUN_REPLY_FILE`; `project/…` reaches the project root there, and in `file: project/storage/x.md`; `node project/tools/x/check.mjs` runs as its own main module, so a check it makes counts ([Agents](agents#where-files-live-from-the-agents-point-of-view)). The check runs on what is left of the agent's `timeout:` (at least 30 s of it); with no `timeout:` it has no clock either. A stop ends it |
 | `approve:` | park until a person releases it |
 | `ask:` | the same gate carrying a question; the typed answer reaches the prompt (a plain approval with no note reaches it as "approved with no note"). The run parks with no sandbox while it waits, so it costs nothing: prefer it to an agent's `ask_person` while it works, whose wait is paid, for any question known before the agent starts |
-| `preview:` | what the gate shows: paths under `storage/` (a `workspace/storage/` prefix is accepted), comma-separated, globs allowed — `draft/*.mdx, draft/images/*.webp`; at most 12 files |
+| `preview:` | what the gate shows: paths under `storage/` (a `project/storage/` prefix is accepted), comma-separated, globs allowed — `draft/*.mdx, draft/images/*.webp`; at most 12 files |
 | `wait:` | `3d` (`s`/`m`/`h`/`d`, capped at 30 days) or `event` — the run page shows the event URL and can release it with a payload, recorded as released by you (approve with `payload`) |
 | `on-fail:` | another agent takes the work over, with the failure as context — and, for a gated agent, the person's approval and answer, which it acts within. The rescuer owes what the agent owed: its `verify:`, its `output:`, and a `loop:` line's `until:` marker (a loop that runs out of cycles goes to its rescuer too). A `verify:` that accepts `BLOCKED` never fails, so it never reaches the rescuer. An agent refused by the model supply itself — a spent usage window, a credential refused — is not handed to a rescuer on the same supply (the same `provider:`, or both on the project's): it would be refused the same way, and the issue is filed as the cap or the credential |
 | `delegate:` | who the agent may hand follow-up work to, at most 5: the agent does its own work, ends its reply naming its picks (or none), and they run next |
 | `run:` | the line runs this shell command in its agent's sandbox and calls **no model** — see [Commands in place of a model](#commands-in-place-of-a-model) |
 | `context: inputs` | the agent is handed its instruction and the files its `inputs:` names, not the earlier agents' results or data (`all`, the default, hands them on) — see [Reusing an answer](#reusing-an-answer) |
-| `inputs:` | the project files the agent works from, `workspace/…` paths or globs, comma-separated, or `none` — named in its prompt, and pinned by `reuse:` |
+| `inputs:` | the project files the agent works from, `project/…` paths or globs, comma-separated, or `none` — named in its prompt, and pinned by `reuse:` |
 | `reuse: true` | a read-only checker given exactly the same as an earlier run (same instruction, files, agent and model) takes that run's answer instead of running: nothing is charged — see [Reusing an answer](#reusing-an-answer) |
 
 ### What is retried without a `retry:`
@@ -215,18 +215,18 @@ carefully an agent explained itself the more likely it was to trip its own
 condition. Write verdicts as headlines — the line leads with the marker,
 which is the house convention anyway — and both readings agree.
 
-**Or ask the data.** `when: rows of workspace/storage/queue.csv` runs the
+**Or ask the data.** `when: rows of project/storage/queue.csv` runs the
 agent only if that CSV has a data row — the same file, read the same way, as
 `each: rows of`. Use it for the agents after a fan-out:
 
 ```markdown
 1. [[scan]] — write every open item to storage/queue.csv
 2. [[writer]] — one draft per item
-   each: rows of workspace/storage/queue.csv
+   each: rows of project/storage/queue.csv
 3. [[sheet]] — collate the drafts
-   when: rows of workspace/storage/queue.csv
+   when: rows of project/storage/queue.csv
 4! [[poster]] — publish what was approved
-   when: rows of workspace/storage/queue.csv
+   when: rows of project/storage/queue.csv
 ```
 
 On a day with nothing in the queue the writer skips itself, and without the
@@ -279,7 +279,7 @@ stripped). An agent that narrates while it works ("Now let me write the
 file…") does not fan those sentences out. For a list that must survive
 exactly, have the earlier agent write a file and use `each: rows of`.
 `each: items` reads the array an earlier agent returned with `output: json`.
-`each: rows of workspace/storage/leads.csv` runs one instance per data
+`each: rows of project/storage/leads.csv` runs one instance per data
 row, each receiving the header plus its row. Instances run in parallel and are
 labelled by their item in the next group's context.
 
@@ -339,7 +339,7 @@ command in place of the agent's model, and the line passes when it exits 0:
 ```
 
 - **It runs as the agent, without its model.** The command runs with
-  `bash -lc` in the agent's folder (`agents/<name>/`, so `workspace/…`
+  `bash -lc` in the agent's folder (`agents/<name>/`, so `project/…`
   reaches the project), in the agent's sandbox, with its `runtime:`, the
   secrets it lists under `secrets:` (not ones only its tools name), its hooks,
   and its `network:` list — the trusted sites plus what it declares; a web
@@ -410,12 +410,12 @@ take the answer an earlier run gave when it was given exactly the same thing:
 
 ```markdown
 1. [[checker]] — Check the pricing page against the plan.
-   inputs: workspace/storage/site/pricing/**, workspace/knowledge/plan.md
+   inputs: project/storage/site/pricing/**, project/knowledge/plan.md
    context: inputs
    reuse: true
    verify: matches: ^PASS
 2. [[checker]] — Check the about page.
-   inputs: workspace/storage/site/about/**
+   inputs: project/storage/site/about/**
    context: inputs
    reuse: true
 ```
@@ -500,9 +500,9 @@ agent stamp its proof with it, and check the stamp (the `test -n` keeps a
 missing id from passing as equal to a missing file):
 
 ```markdown
-2. [[publisher]] — Publish the draft, then write $FOLDRUN_STEP_ATTEMPT_ID to workspace/storage/draft/published.attempt
+2. [[publisher]] — Publish the draft, then write $FOLDRUN_STEP_ATTEMPT_ID to project/storage/draft/published.attempt
    retry: 1
-   verify: test -n "$FOLDRUN_STEP_ATTEMPT_ID" && test "$(cat workspace/storage/draft/published.attempt)" = "$FOLDRUN_STEP_ATTEMPT_ID"
+   verify: test -n "$FOLDRUN_STEP_ATTEMPT_ID" && test "$(cat project/storage/draft/published.attempt)" = "$FOLDRUN_STEP_ATTEMPT_ID"
 ```
 
 A run's record shows each agent's last one as `attemptId`.
@@ -514,7 +514,7 @@ wrong), a shell check says so: it writes one line, the reason, to the file
 named in `$FOLDRUN_FAIL_RUN_FILE` and exits non-zero.
 
 ```markdown
-   verify: test "$(cat workspace/storage/draft/published.attempt)" = "$FOLDRUN_STEP_ATTEMPT_ID" || { echo "the proof is not this attempt's" > "$FOLDRUN_FAIL_RUN_FILE"; exit 1; }
+   verify: test "$(cat project/storage/draft/published.attempt)" = "$FOLDRUN_STEP_ATTEMPT_ID" || { echo "the proof is not this attempt's" > "$FOLDRUN_FAIL_RUN_FILE"; exit 1; }
 ```
 
 The run then ends as failed: the agent's remaining retries are not used, its
@@ -1144,7 +1144,7 @@ Saving adds one undo entry. The same patterns use the flow Markdown below.
 |---|---|---|
 | Route by outcome | Choose one branch using the preceding group's output or a new deciding agent. The first matching case runs. With no match, run the explicit fallback or skip the branch group. | One number shared by the branches, each with `case: MARKER`, and optionally one `else: true` |
 | Run together | Run independent assignments in parallel before continuing to the next group. | `2. [[writer]] — draft the answer` and `2. [[checker]] — check the facts` |
-| Run for each item | Process text lines, an upstream JSON array, or rows in a CSV. At the start of a flow, use a CSV path. The default cap is 10. | `each: lines`, `each: items` or `each: rows of workspace/storage/input.csv`. Set `max:` for the cap and `parallel:` for concurrency. |
+| Run for each item | Process text lines, an upstream JSON array, or rows in a CSV. At the start of a flow, use a CSV path. The default cap is 10. | `each: lines`, `each: items` or `each: rows of project/storage/input.csv`. Set `max:` for the cap and `parallel:` for concurrency. |
 | Review and repeat | Revise a draft based on a review until it passes or runs out of attempts. | Writer and reviewer in successive groups, with `loop: 2` and `until: APPROVED` on the reviewer |
 | Compare answers | Ask two to four candidates to answer independently, then have a judge pick one or combine the best parts using a rubric. | Candidates share a group number. The next numbered line names the judge and gives the rubric and deliverable. |
 | Use a fallback agent | Let another agent take over a step if it fails. | `on-fail: [[fixer]]` on the protected step |

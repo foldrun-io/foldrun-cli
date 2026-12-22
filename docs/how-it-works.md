@@ -170,7 +170,7 @@ the word and the file deciding the shape.
 
 The declared shape stays one line in the file; the width comes from the data.
 `each: items` fans out over the array an earlier agent returned with `output: json`,
-and `each: rows of workspace/storage/leads.csv` over a CSV.
+and `each: rows of project/storage/leads.csv` over a CSV.
 
 ### Composition
 

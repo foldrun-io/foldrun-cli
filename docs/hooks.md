@@ -547,10 +547,10 @@ starts (the agent reads the reason). `subagent.after` reads the same
 ## Memory
 
 A `memory.before` hook is asked when the agent saves into its `memory/`
-folder or the project's (`workspace/memory/`) with Write, Edit, MultiEdit or
+folder or the project's (`project/memory/`) with Write, Edit, MultiEdit or
 NotebookEdit. For each file it receives `memory: { path, tool, content }`
 (with `old_string` and `new_string` on an edit). The event uses
-`workspace/memory/…` for writes to shared memory with either path spelling.
+`project/memory/…` for writes to shared memory with either path spelling.
 The hook may refuse the save or answer
 `{"content":"…"}` to have other text saved instead (an edit's new text). It
 runs before your `tool.before` hooks, which then see the call as it left it,
