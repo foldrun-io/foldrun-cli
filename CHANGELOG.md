@@ -20,6 +20,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [84.0.0] — 2026-12-22
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 93.0.0, a new major. (f4b58af)
+
+### deps
+
+- @foldrun/core 93.0.0 ([f4b58af](https://github.com/foldrun-io/foldrun-cli/commit/f4b58af))
+
 ## [83.1.1] — 2026-12-21
 
 - fix(models): name the gateway-only wallet route in the picker (#934) ([3516941](https://github.com/foldrun-io/foldrun-cli/commit/3516941))
