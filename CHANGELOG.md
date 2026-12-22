@@ -20,6 +20,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [84.1.0] — 2026-12-22
+
+- feat(koder): verify signed site releases (C-2) (#946) ([254fff7](https://github.com/foldrun-io/foldrun-cli/commit/254fff7))
+
 ## [84.0.8] — 2026-12-22
 
 - test(code): type after a turn only once the prompt is back (pty flake) (#945) ([e695d7e](https://github.com/foldrun-io/foldrun-cli/commit/e695d7e))
