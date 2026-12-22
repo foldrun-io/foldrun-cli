@@ -33,6 +33,8 @@ export function pinnedAt(root) {
   const at = path.join(root, "src", "self-update.mjs");
   const text = fs.existsSync(at) ? fs.readFileSync(at, "utf8") : "";
   const list = /^export const RELEASE_KEYS = Object\.freeze\(.*?\(\[([\s\S]*?)\]\)\);/m.exec(text);
+  // A list this cannot read is an error, never "none pinned": that would ship a release its koder refuses.
+  if (!list && /\bRELEASE_KEYS\s*=/.test(text)) throw new Error(`${at}: RELEASE_KEYS is not in the form this reads (Object.freeze(/** … */ ([ "…", ])))`);
   return list ? [...list[1].matchAll(/"([A-Za-z0-9+/]+={0,2})"/g)].map((m) => m[1]) : [];
 }
 

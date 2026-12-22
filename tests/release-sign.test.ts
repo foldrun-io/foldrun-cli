@@ -220,6 +220,8 @@ test("the release job signs koder.json, and refuses to ship one its own koder wo
     fs.mkdirSync(path.join(dir, "src"));
     fs.writeFileSync(path.join(dir, "src", "self-update.mjs"), `export const RELEASE_KEYS = Object.freeze(/** @type {string[]} */ ([\n  "${ours.line}",\n  "${theirs.line}",\n]));\n`);
     assert.deepEqual(pinnedAt(dir), [ours.line, theirs.line]);
+    fs.writeFileSync(path.join(dir, "src", "self-update.mjs"), `export const RELEASE_KEYS = [\n  "${ours.line}",\n];\n`);
+    assert.throws(() => pinnedAt(dir), /not in the form this reads/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
