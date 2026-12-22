@@ -1776,6 +1776,7 @@ test("a dev server outside the sandbox (FOL-296): bash_outside run_in_background
     assert.match(result(4), /no background job o1 for this agent/, "Bash's jobs are not the outside ones, even when let through");
     assert.match(result(6), /srv-hi/, "the wait read it, unasked");
     assert.doesNotMatch(result(6), /srv-sneak/);
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     assert.equal(await t.done, 0);
   } finally {
@@ -2115,6 +2116,7 @@ test("/<skill> with arguments and disallowed-tools (FOL-799): the words fill $na
     t.send("hi\r");
     at = await t.until(/Hello\./, at, 60_000);
     assert.ok((asked[3].tools ?? []).some((x: any) => x.name === "Write"));
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     assert.equal(await t.ended(), 0);
   } finally {

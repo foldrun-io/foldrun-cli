@@ -271,6 +271,7 @@ test("the agent's web.browse block holds on this computer as in the cloud: its d
     // The agent's block, whole: the project's applies only when the agent has none (core webConfig), so no locale.
     assert.match(result, /DEVICE=undefined DENY=eval HEADLESS=0 LOCALE=undefined/, result.slice(0, 400));
     assert.match(result, /not kept on this computer — device: not applied to the window kept open on this computer; headless: the window on this computer is always visible/);
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     assert.equal(await t.done, 0);
   } finally {
@@ -958,6 +959,7 @@ test("ask_person in a local turn (FOL-314): a list of choices, an answer of one'
     assert.match(result(2), /The person answered: a dashed one/);
     assert.doesNotMatch(result(2), /planted by the model/, "an answer the model wrote is never taken as the person's");
     assert.match(result(3), /The person gave no answer/);
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     assert.equal(await t.done, 0);
   } finally {
@@ -1023,6 +1025,7 @@ process.stdin.on("data", (d) => {
     const result = JSON.stringify((asked[2]?.messages ?? []).at(-1));
     assert.match(result, /definition of add at b\.ts:2:13:\\na\.ts:1:17  export function add/);
     assert.equal(fs.existsSync(path.join(os.homedir(), "foldrun-lsp-escape-test")), false, "the server ran inside the walls: it could not write the home folder");
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     assert.equal(await t.done, 0);
   } finally {
@@ -1236,6 +1239,7 @@ test("the web in the cloud by default (FOL-383, FOL-267): the web tool browses t
     assert.deepEqual(browsed[0].body, { url: "https://shop.example/", mode: "markdown", steps: [{ click: "#more" }], allowed_domains: ["*.shop.example"] });
     assert.ok((asked[0].tools ?? []).some((x: any) => x.name === "web" && /cloud/.test(x.description)), "the cloud web tool is offered");
     assert.match(JSON.stringify(asked[1].messages.at(-1)), /Three hats/);
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -1291,6 +1295,7 @@ test("search and fetch on foldrun's servers in a local turn (FOL-304): offered o
     // Extract (FOL-519) downloads a URL, so it goes where fetch may: not here; browse is not either (the session's web tool browses).
     assert.deepEqual(types(0), ["web_search_20250305:web_search"], "search only of the web actions: the agent's web.actions do not hold fetch, so neither fetch nor extract");
     assert.deepEqual(types(1), ["web_search_20250305:web_search"]);
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/where local\r");
     at = await t.until(/This computer only/, 0, 15_000);
     t.send("/quit\r");
@@ -1342,7 +1347,8 @@ test("/where web here (FOL-383): search and fetch run from this computer under t
     t.send("fetch again\r");
     at = await t.until(/\[y\]es/, at, 30_000);
     t.send("n\r");
-    await t.until(/Asked first\./, at, 30_000);
+    at = await t.until(/Asked first\./, at, 30_000);
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/permissions web bypass\r");
     await t.until(/web calls run without asking/, at);
     t.send("/quit\r");
@@ -1888,6 +1894,7 @@ test("FOL-636 on a terminal: tool tags in one column at the screen's width, a lo
     at = await t.until(/● Run [^\n]*· cloud\r?\n\s+◆ Started 1 agent in the cloud\r?\n[\s\S]*☁ cloud run #1 · run-sub-1 · code-[0-9a-z]+\.job1-[0-9a-f]+ · What is six times seven\?/, at, 60_000);
     at = await t.until(/✓ The cloud agent coder returned · cloud run #1 · run-sub-1 · /, at, 60_000);
     at = await t.until(/All done: 42\./, at, 60_000);
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     assert.equal(await t.ended(30_000), 0);
   } finally {
