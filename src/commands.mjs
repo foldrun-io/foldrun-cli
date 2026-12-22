@@ -36539,7 +36539,7 @@ const MESSAGE_POLL_MS = () => Math.max(200, Number(process.env.FOLDRUN_CODE_MESS
  * @param {any} s @param {(line: string) => void} sayRaw
  * @param {{ silent?: () => void, onDue?: (due: any[]) => boolean, during?: (trusted: any[]) => Promise<void>, turn?: boolean, tick?: () => void }} [o]
  */
-function watchMessages(s, sayRaw, o = {}) {
+export function watchMessages(s, sayRaw, o = {}) {
   if (!s?.url || !s?.ws || !s?.context || s.headless) return undefined;
   // Its lines go to the prompt's own writer, not through the session's `say`: brand them here, which also takes
   // the marks off the sender and preview (keepData) — they reached the screen as ^A…^B before (CI).
@@ -36588,8 +36588,17 @@ function watchMessages(s, sayRaw, o = {}) {
       }
       if (into.length && !stopped) await o.during?.(into);
       else if (room && !stopped) o.onDue?.(startable);
-    } catch {
+    } catch (err) {
       // Not reachable now: looked for again next time, never a line about it.
+      // A 404 is the project gone from this organization (deleted, renamed or
+      // moved; an unknown session answers 200 with none): it will not come
+      // back, so the watch ends (22 Dec 2026: one koder polled a gone project
+      // every 5 s for hours, ~1,000 refusals an hour). Only the platform's own
+      // not_found answer: a proxy's 404 page is looked for again.
+      if (err instanceof HttpError && err.status === 404 && err.body?.errorType === "not_found_error") {
+        stopped = true;
+        clearInterval(every);
+      }
     } finally {
       busy = false;
     }
