@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [84.0.4] — 2026-12-22
+
+### docs
+
+- sync the project/ path spelling from foldrun-docs (#940) ([406b089](https://github.com/foldrun-io/foldrun-cli/commit/406b089))
+
 ## [84.0.3] — 2026-12-22
 
 ### deps
