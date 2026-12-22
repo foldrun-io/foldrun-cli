@@ -751,6 +751,7 @@ test("a turn on this computer holds the other sessions' messages it carries and 
     t.send("again\r");
     at = await t.until(/Reply 2\./, at);
     assert.equal(taken.length, 2, "used, it is not offered again");
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -1385,12 +1386,13 @@ test("the web for an agent whose file names no tools: [web] (FOL-383, FOL-412): 
     t.send("/where web here\r");
     at = await t.until(/The web on this computer/, at);
     t.send("again\r");
-    await t.until(/Answer 2\./, at, 30_000);
+    at = await t.until(/Answer 2\./, at, 30_000);
     for (const req of asked) {
       const names = (req.tools ?? []).map((x: any) => x.name);
       // FOL-412: every web tool foldrun offers is on by default, tools: [web] or not; with /where web here, search and fetch run here.
       assert.ok(names.includes("web") || names.some((n: string) => /search|fetch/.test(n)), `the web is offered without tools: [web] (${names.join(", ")})`);
     }
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     await t.done;
   } finally {
