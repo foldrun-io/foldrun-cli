@@ -40,9 +40,9 @@ curl -fsSL --connect-timeout 15 --max-time 60 "$from/koder.json" -o "$work/koder
 # Signed releases (security review C-2, 22 Dec 2026): the site serves the package and its sha256 from one
 # origin, so with a key pinned here koder.json must come with koder.json.sig, made with one of these keys
 # (koder's own list, src/self-update.mjs RELEASE_KEYS; scripts/RELEASE-SIGNING.md), before anything else is fetched.
-# KODER_TEST_RELEASE_KEY adds one, for the tests; it never takes a pinned key's place.
+# Only these: no variable adds a key (one that could would sign past them); the tests pin their own in a copy.
 RELEASE_KEYS=""
-keys=$(printf '%s %s' "$RELEASE_KEYS" "${KODER_TEST_RELEASE_KEY:-}" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//')
+keys=$(printf '%s' "$RELEASE_KEYS" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//')
 if [ -n "$keys" ]; then
   curl -fsSL --connect-timeout 15 --max-time 60 --max-filesize 4096 "$from/koder.json.sig" -o "$work/koder.json.sig" \
     || die "$from/koder.json has no signature — nothing was installed; tell CloudAgent's support"

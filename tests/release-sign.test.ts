@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { RELEASE_KEYS, releaseKeys, verifyRelease, signRelease, keyLine } from "../src/self-update.mjs";
+import { RELEASE_KEYS, verifyRelease, signRelease, keyLine } from "../src/self-update.mjs";
 import { bundleManifest } from "../src/self-update.mjs";
 
 const pair = () => {
@@ -35,11 +35,6 @@ test("a signature checks only the exact bytes, under a pinned P-256 key", () => 
   assert.equal(verifyRelease(manifest, edSig, [ed.publicKey.export({ type: "spki", format: "der" }).toString("base64")]), false);
   assert.throws(() => signRelease(manifest, ed.privateKey.export({ type: "pkcs8", format: "pem" }).toString()), /not an ECDSA P-256 key/);
   assert.equal(verifyRelease(manifest, sig, ["junk"]), false);
-});
-
-test("the test key is added to the pinned keys, never instead of them", () => {
-  assert.deepEqual(releaseKeys({}), [...RELEASE_KEYS]);
-  assert.deepEqual(releaseKeys({ FOLDRUN_TEST_RELEASE_KEY: ` ${ours.line}\n` }), [...RELEASE_KEYS, ours.line]);
 });
 
 const cosign = spawnSync("cosign", ["version"], { encoding: "utf8" }).status === 0;
@@ -88,12 +83,12 @@ globalThis.fetch = async (url) => {
 
 const source = "https://cloudagent.ir/koder";
 const unix = { skip: process.platform === "win32" ? "fetch is stood in for through NODE_OPTIONS" : false };
-const keyed = { FOLDRUN_TEST_RELEASE_KEY: ours.line } as NodeJS.ProcessEnv;
+const pinned = [ours.line];
 const release = { version: "27.3.0", file: "koder-27.3.0.tgz", sha256: "a".repeat(64) };
 
 test("koder's update takes a site release signed by a pinned key", unix, (t) => {
   const asked = serve(t, { [`${source}/koder.json`]: manifest, [`${source}/koder.json.sig`]: signRelease(manifest, ours.pem) });
-  assert.deepEqual(bundleManifest(source, keyed), release);
+  assert.deepEqual(bundleManifest(source, {}, pinned), release);
   assert.deepEqual(asked(), [`${source}/koder.json`, `${source}/koder.json.sig`]);
 });
 
@@ -106,10 +101,30 @@ test("koder's update refuses a site release whose signature is missing, wrong or
     [{ [`${source}/koder.json`]: manifest, [`${source}/koder.json.sig`]: "<html>" }, /not signed by a key this koder trusts/],
   ] as const) {
     serve(t, files);
-    const got = bundleManifest(source, keyed);
+    const got = bundleManifest(source, {}, pinned);
     assert.ok("error" in got, JSON.stringify(got));
     assert.match(String(got.error), why);
   }
+});
+
+test("no variable adds a key: a release signed only by a key the environment names is refused while a real one is pinned", unix, (t) => {
+  serve(t, { [`${source}/koder.json`]: manifest, [`${source}/koder.json.sig`]: signRelease(manifest, theirs.pem) });
+  const env = { FOLDRUN_TEST_RELEASE_KEY: theirs.line, KODER_TEST_RELEASE_KEY: theirs.line } as NodeJS.ProcessEnv;
+  const got = bundleManifest(source, env, pinned);
+  assert.ok("error" in got, JSON.stringify(got));
+  assert.match(String(got.error), /not signed by a key this koder trusts/);
+});
+
+test("no folder for koder.json (a full disk) is an answer, not a throw out of the update check", (t) => {
+  const tmp = process.env.TMPDIR;
+  t.after(() => {
+    if (tmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = tmp;
+  });
+  process.env.TMPDIR = path.join(os.tmpdir(), `no-such-${crypto.randomUUID()}`, "deeper");
+  const got = bundleManifest(source, {}, pinned);
+  assert.ok("error" in got, JSON.stringify(got));
+  assert.match(String(got.error), /could not make a folder for cloudagent\.ir's release here \(ENOENT\)/);
 });
 
 test("with no key pinned, a site release is read as before and no signature is asked for", unix, (t) => {
@@ -120,7 +135,7 @@ test("with no key pinned, a site release is read as before and no signature is a
 
 // The site's installer (scripts/install-site.sh), with curl and npm stood in for: it stops before the
 // package is downloaded when the signature does not check, and goes on to npm when it does.
-function installer(files: Record<string, Buffer | string>, env: Record<string, string>) {
+function installer(files: Record<string, Buffer | string>, env: Record<string, string>, keys: readonly string[] = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "install-site-"));
   try {
     const bin = path.join(dir, "bin"), site = path.join(dir, "site"), home = path.join(dir, "home");
@@ -138,7 +153,9 @@ cp "$f" "$out"
     // Filled as the site fills it.
     const script = path.join(dir, "install.sh");
     fs.writeFileSync(script, fs.readFileSync(path.join(import.meta.dirname, "..", "scripts", "install-site.sh"), "utf8")
-      .replaceAll("__SITE_URL__", "https://cloudagent.ir").replaceAll("__SITE_HOST__", "cloudagent.ir").replaceAll("__SITE__", "cloudagent.ir"));
+      .replaceAll("__SITE_URL__", "https://cloudagent.ir").replaceAll("__SITE_HOST__", "cloudagent.ir").replaceAll("__SITE__", "cloudagent.ir")
+      // The keys this test pins, where a release pins its own.
+      .replace(/^RELEASE_KEYS=""$/m, `RELEASE_KEYS="${keys.join(" ")}"`));
     const r = spawnSync("sh", [script], {
       encoding: "utf8",
       env: { PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, TMPDIR: os.tmpdir(), ...env },
@@ -152,18 +169,23 @@ cp "$f" "$out"
 test("the site's installer checks koder.json's signature before downloading the package", unix, () => {
   const tgz = Buffer.from("package");
   const json = Buffer.from(JSON.stringify({ version: "27.3.0", file: "koder-27.3.0.tgz", sha256: crypto.createHash("sha256").update(tgz).digest("hex") }) + "\n");
-  const good = installer({ "koder.json": json, "koder.json.sig": signRelease(json, ours.pem), "koder-27.3.0.tgz": tgz }, { KODER_TEST_RELEASE_KEY: ours.line });
+  const good = installer({ "koder.json": json, "koder.json.sig": signRelease(json, ours.pem), "koder-27.3.0.tgz": tgz }, {}, pinned);
   assert.match(good.asked, /koder\.json\.sig\n.*koder-27\.3\.0\.tgz\n.*npm install/s, good.out);
   for (const [files, why] of [
     [{ "koder.json": json, "koder-27.3.0.tgz": tgz }, /has no signature/],
     [{ "koder.json": json, "koder.json.sig": signRelease(json, theirs.pem), "koder-27.3.0.tgz": tgz }, /not signed by a key this installer trusts/],
   ] as const) {
-    const bad = installer(files, { KODER_TEST_RELEASE_KEY: ours.line });
+    const bad = installer(files, {}, pinned);
     assert.equal(bad.status, 1, bad.out);
     assert.match(bad.out, why);
     assert.doesNotMatch(bad.asked, /\.tgz|npm/, "nothing downloaded, nothing installed");
   }
-  // No key pinned and none given: as before, no signature asked for.
+  // A key only the environment names signs nothing past the pinned one.
+  const named = installer({ "koder.json": json, "koder.json.sig": signRelease(json, theirs.pem), "koder-27.3.0.tgz": tgz }, { KODER_TEST_RELEASE_KEY: theirs.line }, pinned);
+  assert.equal(named.status, 1, named.out);
+  assert.match(named.out, /not signed by a key this installer trusts/);
+  assert.doesNotMatch(named.asked, /\.tgz|npm/);
+  // No key pinned: as before, no signature asked for.
   const before = installer({ "koder.json": json, "koder-27.3.0.tgz": tgz }, {});
   assert.doesNotMatch(before.asked, /\.sig/);
   assert.match(before.asked, /npm install/);

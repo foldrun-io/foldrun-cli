@@ -109,13 +109,6 @@ export function setAutoUpdate(/** @type {boolean} */ on, env = process.env) {
  *  the other one signs. Empty: nothing is pinned yet and nothing is checked. */
 export const RELEASE_KEYS = Object.freeze(/** @type {string[]} */ ([]));
 
-/** The keys this copy checks against: the pinned ones, and FOLDRUN_TEST_RELEASE_KEY for the tests
- *  (added, never instead: a pinned key stays required). */
-export function releaseKeys(env = process.env) {
-  const test = typeof env.FOLDRUN_TEST_RELEASE_KEY === "string" ? env.FOLDRUN_TEST_RELEASE_KEY.trim() : "";
-  return test ? [...RELEASE_KEYS, test] : [...RELEASE_KEYS];
-}
-
 /** A pinned key, or null when it is not an ECDSA P-256 public key. @param {string} line */
 function publicKey(line) {
   try {
@@ -242,12 +235,15 @@ function platformCliVersion(env = process.env) {
 }
 
 /** The source's koder.json, checked: { version, file, sha256 }, or { error }. With a release key pinned
- *  (RELEASE_KEYS above), only when koder.json.sig signs its exact bytes under one of them. */
-export function bundleManifest(/** @type {string} */ source, env = process.env) {
+ *  (RELEASE_KEYS above), only when koder.json.sig signs its exact bytes under one of them. `keys` is
+ *  for the tests, which pin their own; nothing in the environment adds a key (a key a variable could
+ *  add would sign past the pinned ones). Never throws: a full disk is an { error } too. */
+export function bundleManifest(/** @type {string} */ source, env = process.env, /** @type {readonly string[]} */ keys = RELEASE_KEYS) {
   const host = new URL(source).host;
-  const keys = releaseKeys(env);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-manifest-"));
+  /** @type {string | null} */
+  let dir = null;
   try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-manifest-"));
     // To a file, as it came: the signature is over the bytes, last newline and all.
     const at = path.join(dir, "koder.json");
     const got = fetchOne(`${source}/koder.json`, at, 64 * 1024, 30_000);
@@ -261,10 +257,12 @@ export function bundleManifest(/** @type {string} */ source, env = process.env) 
     const j = JSON.parse(bytes.toString("utf8"));
     if (!VERSION.test(String(j.version)) || j.file !== `koder-${j.version}.tgz` || !/^[0-9a-f]{64}$/.test(String(j.sha256))) return { error: `${host} answered something that is not a release` };
     return { version: String(j.version), file: String(j.file), sha256: String(j.sha256) };
-  } catch {
+  } catch (err) {
+    // No folder for it (a full disk, an unwritable TMPDIR): this computer's fault, not the site's.
+    if (!dir) return { error: `could not make a folder for ${host}'s release here (${/** @type {NodeJS.ErrnoException} */ (err)?.code ?? "error"})` };
     return { error: `${host} answered something that is not a release` };
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 

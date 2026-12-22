@@ -44,9 +44,9 @@ try {
   catch { Fail "$from/koder.json could not be fetched - check the connection and run this again" }
   # Signed releases (security review C-2, 22 Dec 2026): with a key pinned here, koder.json must come with
   # koder.json.sig, made with one of these keys (koder's own list, src/self-update.mjs RELEASE_KEYS), before anything
-  # else is fetched. $env:KODER_TEST_RELEASE_KEY adds one, for the tests; it never takes a pinned key's place.
+  # else is fetched. Only these: no variable adds a key (one that could would sign past them).
   $releaseKeys = ""
-  $keys = @("$releaseKeys $env:KODER_TEST_RELEASE_KEY".Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries))
+  $keys = @("$releaseKeys".Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries))
   if ($keys.Count -gt 0) {
     try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$from/koder.json.sig" -OutFile (Join-Path $work "koder.json.sig") }
     catch { Fail "$from/koder.json has no signature - nothing was installed; tell CloudAgent's support" }
