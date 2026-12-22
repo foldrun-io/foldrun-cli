@@ -92,7 +92,7 @@ or model call that needs more credits than are available returns this shape.
   "type": "error",
   "error": {
     "type": "credits_empty",
-    "message": "You're out of credits (0 left). Tools, cloud runs, compute, storage and other models are paid from credits. Top up at https://dash.foldrun.io/dashboard/billing",
+    "message": "Your foldrun credits have run out, so web search can't run. Top up: https://dash.foldrun.io/dashboard/billing",
     "needs": { "balance": "credits", "name": "web_search" },
     "balances": { "credits": 0, "subscription_credit": null },
     "plan_adds": null,
