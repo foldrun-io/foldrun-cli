@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [84.1.1] — 2026-12-22
+
+### deps
+
+- @foldrun/core 93.3.0 ([9026f77](https://github.com/foldrun-io/foldrun-cli/commit/9026f77))
+
 ## [84.1.0] — 2026-12-22
 
 - feat(koder): verify signed site releases (C-2) (#946) ([254fff7](https://github.com/foldrun-io/foldrun-cli/commit/254fff7))
