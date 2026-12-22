@@ -203,6 +203,12 @@ shape, so Claude Code and the Anthropic SDKs wait and retry by themselves:
 
 The refusal also carries `anthropic-ratelimit-requests-limit`,
 `anthropic-ratelimit-requests-remaining` and `anthropic-ratelimit-requests-reset`.
+
+The organization also has a limit on **model calls open at once** across all
+its keys: 24 (the operator's setting; on a self-hosted install
+`gateway.org_concurrency`, where empty or 0 turns it off). Past it the answer
+is `429` with `Retry-After: 2`, code `org_concurrency`; a call refused there
+does not use one of the minute's requests.
 The counters are shared by every server in the deployment. A self-hosted
 install can switch them off with `FOLDRUN_API_RATE_LIMIT=off` (for example
 behind its own gateway).
