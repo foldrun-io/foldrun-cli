@@ -37,6 +37,30 @@ trap 'rm -rf "$work"' EXIT INT TERM
 
 say "Fetching koder from $from"
 curl -fsSL --connect-timeout 15 --max-time 60 "$from/koder.json" -o "$work/koder.json" || die "$from/koder.json could not be fetched — check the connection and run this again"
+# Signed releases (security review C-2, 22 Dec 2026): the site serves the package and its sha256 from one
+# origin, so with a key pinned here koder.json must come with koder.json.sig, made with one of these keys
+# (koder's own list, src/self-update.mjs RELEASE_KEYS; scripts/RELEASE-SIGNING.md), before anything else is fetched.
+# Only these: no variable adds a key (one that could would sign past them); the tests pin their own in a copy.
+RELEASE_KEYS=""
+keys=$(printf '%s' "$RELEASE_KEYS" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//')
+if [ -n "$keys" ]; then
+  curl -fsSL --connect-timeout 15 --max-time 60 --max-filesize 4096 "$from/koder.json.sig" -o "$work/koder.json.sig" \
+    || die "$from/koder.json has no signature — nothing was installed; tell CloudAgent's support"
+  node -e '
+    const c = require("crypto"), f = require("fs");
+    const [file, sigFile, keys] = process.argv.slice(1);
+    const text = f.readFileSync(sigFile, "utf8").trim();
+    if (text.length > 512 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) process.exit(1);
+    const data = f.readFileSync(file), sig = Buffer.from(text, "base64");
+    const ok = keys.split(" ").some((k) => {
+      try {
+        const key = c.createPublicKey({ key: Buffer.from(k, "base64"), format: "der", type: "spki" });
+        return key.asymmetricKeyType === "ec" && key.asymmetricKeyDetails.namedCurve === "prime256v1" && c.verify("sha256", data, key, sig);
+      } catch { return false; }
+    });
+    process.exit(ok ? 0 : 1);' "$work/koder.json" "$work/koder.json.sig" "$keys" \
+    || die "$from/koder.json is not signed by a key this installer trusts — nothing was installed; tell CloudAgent's support"
+fi
 # The version, file and sha256, checked before anything is downloaded; no shell word comes from the file.
 meta=$(node -e '
   const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
