@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [84.0.5] — 2026-12-22
+
+### docs
+
+- sync the out-of-credits message (#942) ([44b4f0b](https://github.com/foldrun-io/foldrun-cli/commit/44b4f0b))
+
 ## [84.0.4] — 2026-12-22
 
 ### docs
