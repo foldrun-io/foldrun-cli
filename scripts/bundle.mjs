@@ -10,6 +10,8 @@
 //                        so `npm install -g ./koder-<version>.tgz --offline` needs no registry at all
 //   koder.json           { version, file, sha256, size, node } — what an installer and koder's
 //                        self-update read first, and check the download against
+//   koder.json.sig       its signature, with KODER_SIGNING_KEY (scripts/RELEASE-SIGNING.md); required
+//                        when the release pins a key (src/self-update.mjs RELEASE_KEYS), or its koder would refuse it
 //
 // What it leaves out: devDependencies, and optional dependencies (the Claude Agent SDK's per-platform
 // program, one per OS and CPU: a bundle built on one machine would carry the wrong one, and koder itself
@@ -23,6 +25,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pinnedAt, signFile } from "./release-key.mjs";
 
 const args = process.argv.slice(2);
 // --from <dir>: pack that checkout (the commit a tag names), not this one (release.yml, Codex).
@@ -87,6 +90,9 @@ try {
   const manifest = { version: pkg.version, file, sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, node: pkg.engines?.node ?? ">=22" };
   fs.writeFileSync(path.join(OUT, "koder.json"), JSON.stringify(manifest, null, 2) + "\n");
   console.log(`${path.join(OUT, file)} (${(bytes.length / 1e6).toFixed(1)} MB) sha256 ${manifest.sha256}`);
+  // The keys the packed tree pins, not this checkout's: those are the ones its koder checks.
+  const signed = signFile(path.join(OUT, "koder.json"), { key: process.env.KODER_SIGNING_KEY, pinned: pinnedAt(ROOT) });
+  console.log(signed ? `${signed} written` : "koder.json is not signed (no KODER_SIGNING_KEY, and this release pins no key)");
 } finally {
   fs.rmSync(work, { recursive: true, force: true });
 }

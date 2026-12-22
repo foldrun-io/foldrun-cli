@@ -249,6 +249,8 @@ jobs:
         env:
           TAGSHA: ${{ steps.what.outputs.tagsha }}
           V: ${{ steps.what.outputs.version }}
+          # Signs koder.json (scripts/RELEASE-SIGNING.md); bundle.mjs fails when the release pins a key and this is unset.
+          KODER_SIGNING_KEY: ${{ secrets.KODER_SIGNING_KEY }}
         run: |
           at="${TAGSHA:-HEAD}"
           # Only a package the site's installers can record (recordInstall), as in the repair paths (Codex).
@@ -257,7 +259,7 @@ jobs:
           fi
           git worktree add --detach "$RUNNER_TEMP/at-tag" "$at"
           node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
-          { echo "files<<EOF"; echo "dist-koder/koder-$V.tgz"; echo "dist-koder/koder.json"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+          { echo "files<<EOF"; echo "dist-koder/koder-$V.tgz"; echo "dist-koder/koder.json"; [ ! -f dist-koder/koder.json.sig ] || echo "dist-koder/koder.json.sig"; echo "EOF"; } >> "$GITHUB_OUTPUT"
 
       - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         if: steps.what.outputs.go == 'true'
@@ -278,6 +280,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           T: ${{ steps.what.outputs.repair }}
           HOLD: ${{ vars.NPM_DIST_TAG }}
+          KODER_SIGNING_KEY: ${{ secrets.KODER_SIGNING_KEY }}
         run: |
           v="${T#v}"
           awk -v v="$v" '$0 ~ "^## \\[" v "\\]" { on = 1; next } on && /^## \[/ { exit } on { print }' CHANGELOG.md > RELEASE_NOTES.md
@@ -292,6 +295,7 @@ jobs:
             git worktree add --detach "$RUNNER_TEMP/at-tag" "$T"
             node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
             files="dist-koder/koder-$v.tgz dist-koder/koder.json"
+            [ ! -f dist-koder/koder.json.sig ] || files="$files dist-koder/koder.json.sig"
           fi
           gh release create "$T" --verify-tag --title "$T" --notes-file RELEASE_NOTES.md $pre $files
 
@@ -300,6 +304,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           T: ${{ steps.what.outputs.assets }}
+          KODER_SIGNING_KEY: ${{ secrets.KODER_SIGNING_KEY }}
         run: |
           v="${T#v}"
           # Only a release whose package has what the site's installers call (recordInstall, 7 Dec 2026):
@@ -309,7 +314,8 @@ jobs:
           fi
           git worktree add --detach "$RUNNER_TEMP/at-tag" "$T"
           node scripts/bundle.mjs --from "$RUNNER_TEMP/at-tag" --out dist-koder
-          gh release upload "$T" "dist-koder/koder-$v.tgz" dist-koder/koder.json --clobber
+          sig=""; [ ! -f dist-koder/koder.json.sig ] || sig=dist-koder/koder.json.sig
+          gh release upload "$T" "dist-koder/koder-$v.tgz" dist-koder/koder.json $sig --clobber
 
       # Whatever landed on main while this published was skipped by
       # release-pr.yml ("a release in flight"): draft it now (Codex review).
