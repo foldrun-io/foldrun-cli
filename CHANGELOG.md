@@ -20,6 +20,11 @@ edited by a person.
 
 <!-- releases -->
 
+## [84.0.8] — 2026-12-22
+
+- test(code): type after a turn only once the prompt is back (pty flake) (#945) ([e695d7e](https://github.com/foldrun-io/foldrun-cli/commit/e695d7e))
+- fix(code): message watch stops on project gone (#947) ([4998900](https://github.com/foldrun-io/foldrun-cli/commit/4998900))
+
 ## [84.0.7] — 2026-12-22
 
 ### deps
