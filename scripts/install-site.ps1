@@ -42,6 +42,33 @@ try {
   Write-Host "Fetching koder from $from"
   try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$from/koder.json" -OutFile (Join-Path $work "koder.json") }
   catch { Fail "$from/koder.json could not be fetched - check the connection and run this again" }
+  # Signed releases (security review C-2, 22 Dec 2026): with a key pinned here, koder.json must come with
+  # koder.json.sig, made with one of these keys (koder's own list, src/self-update.mjs RELEASE_KEYS), before anything
+  # else is fetched. $env:KODER_TEST_RELEASE_KEY adds one, for the tests; it never takes a pinned key's place.
+  $releaseKeys = ""
+  $keys = @("$releaseKeys $env:KODER_TEST_RELEASE_KEY".Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries))
+  if ($keys.Count -gt 0) {
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri "$from/koder.json.sig" -OutFile (Join-Path $work "koder.json.sig") }
+    catch { Fail "$from/koder.json has no signature - nothing was installed; tell CloudAgent's support" }
+    $verify = @'
+const c = await import("node:crypto"), f = await import("node:fs");
+const [file, sigFile, ...keys] = process.argv.slice(2);
+const text = f.readFileSync(sigFile, "utf8").trim();
+if (text.length > 512 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) process.exit(1);
+const data = f.readFileSync(file), sig = Buffer.from(text, "base64");
+const ok = keys.some((k) => {
+  try {
+    const key = c.createPublicKey({ key: Buffer.from(k, "base64"), format: "der", type: "spki" });
+    return key.asymmetricKeyType === "ec" && key.asymmetricKeyDetails.namedCurve === "prime256v1" && c.verify("sha256", data, key, sig);
+  } catch { return false; }
+});
+process.exit(ok ? 0 : 1);
+'@
+    $verifyFile = Join-Path $work "verify.mjs"
+    Set-Content -Path $verifyFile -Value $verify -Encoding ASCII
+    & node $verifyFile (Join-Path $work "koder.json") (Join-Path $work "koder.json.sig") @keys
+    if ($LASTEXITCODE -ne 0) { Fail "$from/koder.json is not signed by a key this installer trusts - nothing was installed; tell CloudAgent's support" }
+  }
   $j = Get-Content -Raw (Join-Path $work "koder.json") | ConvertFrom-Json
   if (-not ("$($j.version)" -match '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') -or $j.file -ne "koder-$($j.version).tgz" -or -not ("$($j.sha256)" -match '^[0-9a-f]{64}$')) {
     Fail "$from/koder.json is not a koder release"

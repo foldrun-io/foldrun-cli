@@ -91,6 +91,69 @@ export function setAutoUpdate(/** @type {boolean} */ on, env = process.env) {
   writeJsonOrThrow(settingFile(env), { ...readJson(settingFile(env)), auto: on });
 }
 
+// ------------------------------------------------------------- signed site releases
+//
+// A site install (cloudagent.ir): the site and the edge in front of it serve koder's package and its
+// sha256 from one origin, so a checksum from there proves nothing about who made it (security review
+// C-2, 22 Dec 2026). The release job signs koder.json with a key held outside the site (a CI secret, or
+// a KMS key through cosign); koder and the site's installers check it against the public keys pinned
+// here before they install or update. Here and not in a module of its own: an idle session loads this
+// file anyway (tests/cli-code-light.test.ts). scripts/RELEASE-SIGNING.md: making, pinning, rotating.
+//
+// The signature is cosign's: ECDSA P-256 over SHA-256 of the file's exact bytes, DER, base64, in
+// <file>.sig beside it (`cosign sign-blob --key …` makes the same; `cosign verify-blob --key pub.pem
+// --signature koder.json.sig --insecure-ignore-tlog=true koder.json` checks one by hand).
+
+/** The public keys a release may be signed with: SPKI DER, base64, one line each. Two from the first
+ *  pin on (the signing key and an offline spare), so a lost or leaked key is replaced by a release
+ *  the other one signs. Empty: nothing is pinned yet and nothing is checked. */
+export const RELEASE_KEYS = Object.freeze(/** @type {string[]} */ ([]));
+
+/** The keys this copy checks against: the pinned ones, and FOLDRUN_TEST_RELEASE_KEY for the tests
+ *  (added, never instead: a pinned key stays required). */
+export function releaseKeys(env = process.env) {
+  const test = typeof env.FOLDRUN_TEST_RELEASE_KEY === "string" ? env.FOLDRUN_TEST_RELEASE_KEY.trim() : "";
+  return test ? [...RELEASE_KEYS, test] : [...RELEASE_KEYS];
+}
+
+/** A pinned key, or null when it is not an ECDSA P-256 public key. @param {string} line */
+function publicKey(line) {
+  try {
+    const key = crypto.createPublicKey({ key: Buffer.from(line, "base64"), format: "der", type: "spki" });
+    return key.asymmetricKeyType === "ec" && key.asymmetricKeyDetails?.namedCurve === "prime256v1" ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when `sig` (base64 DER, as in a .sig file) signs exactly `bytes` under one of `keys`.
+ *  @param {Buffer | Uint8Array} bytes @param {string} sig @param {readonly string[]} keys */
+export function verifyRelease(bytes, sig, keys) {
+  const text = String(sig ?? "").trim();
+  if (!text || text.length > 512 || !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return false;
+  const der = Buffer.from(text, "base64");
+  return keys.some((line) => {
+    const key = publicKey(line);
+    try {
+      return key !== null && crypto.verify("sha256", bytes, key, der);
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** The .sig text for `bytes` under a PEM private key (the release job's). @param {Buffer | Uint8Array} bytes @param {string} privatePem */
+export function signRelease(bytes, privatePem) {
+  const key = crypto.createPrivateKey(privatePem);
+  if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") throw new Error("the signing key is not an ECDSA P-256 key");
+  return crypto.sign("sha256", bytes, key).toString("base64") + "\n";
+}
+
+/** A key's line for RELEASE_KEYS: SPKI DER, base64. @param {string} pem a public or private PEM key */
+export function keyLine(pem) {
+  return crypto.createPublicKey(pem).export({ type: "spki", format: "der" }).toString("base64");
+}
+
 // ------------------------------------------------------------- where releases come from
 //
 // npm's registry (`foldrun@latest`), unless this copy was installed from a site's own package
@@ -178,16 +241,30 @@ function platformCliVersion(env = process.env) {
   }
 }
 
-/** The source's koder.json, checked: { version, file, sha256 }, or { error }. */
-export function bundleManifest(/** @type {string} */ source) {
-  const got = fetchOne(`${source}/koder.json`, "", 64 * 1024, 30_000);
-  if (!got.ok) return { error: got.err || "no answer" };
+/** The source's koder.json, checked: { version, file, sha256 }, or { error }. With a release key pinned
+ *  (RELEASE_KEYS above), only when koder.json.sig signs its exact bytes under one of them. */
+export function bundleManifest(/** @type {string} */ source, env = process.env) {
+  const host = new URL(source).host;
+  const keys = releaseKeys(env);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-manifest-"));
   try {
-    const j = JSON.parse(got.out);
-    if (!VERSION.test(String(j.version)) || j.file !== `koder-${j.version}.tgz` || !/^[0-9a-f]{64}$/.test(String(j.sha256))) return { error: `${new URL(source).host} answered something that is not a release` };
+    // To a file, as it came: the signature is over the bytes, last newline and all.
+    const at = path.join(dir, "koder.json");
+    const got = fetchOne(`${source}/koder.json`, at, 64 * 1024, 30_000);
+    if (!got.ok) return { error: got.err || "no answer" };
+    const bytes = fs.readFileSync(at);
+    if (keys.length) {
+      const sig = fetchOne(`${source}/koder.json.sig`, "", 4096, 30_000);
+      if (!sig.ok) return { error: `${host} has no signature for its release (${sig.err || "no answer"}) — nothing was installed` };
+      if (!verifyRelease(bytes, sig.out, keys)) return { error: `${host}'s release is not signed by a key this koder trusts — nothing was installed` };
+    }
+    const j = JSON.parse(bytes.toString("utf8"));
+    if (!VERSION.test(String(j.version)) || j.file !== `koder-${j.version}.tgz` || !/^[0-9a-f]{64}$/.test(String(j.sha256))) return { error: `${host} answered something that is not a release` };
     return { version: String(j.version), file: String(j.file), sha256: String(j.sha256) };
   } catch {
-    return { error: `${new URL(source).host} answered something that is not a release` };
+    return { error: `${host} answered something that is not a release` };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -959,7 +1036,7 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
       if (b) {
         // The site's own package: koder.json again (the version asked for, its file and sha256), the file
         // fetched and checked, then installed with no registry at all.
-        const m = bundleManifest(b.source);
+        const m = bundleManifest(b.source, env);
         if ("error" in m) return m.error;
         if (m.version !== version) return `${new URL(b.source).host} now offers ${m.version}, not ${version}`;
         // Beside the staging folder, not in it: the folder becomes the version, and the archive must not stay (Codex).
@@ -1050,7 +1127,7 @@ function checkAndUpdateLocked({ current, install, major, background, env, pkgRoo
     const prev = readState(env, pkgRoot);
     const save = (/** @type {Record<string, any>} */ s) => writeState(s, env, pkgRoot);
     const b = bundleInstall(env, pkgRoot);
-    const m = b ? bundleManifest(b.source) : null;
+    const m = b ? bundleManifest(b.source, env) : null;
     const view = m ? ("error" in m ? { ok: false, out: "", err: m.error } : { ok: true, out: m.version, err: "" }) : npm(["view", "foldrun@latest", "version"], 30_000, env);
     if (!view.ok) {
       if (install) save({ ...prev, checkedAt: now });
