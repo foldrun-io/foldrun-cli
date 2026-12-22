@@ -916,6 +916,7 @@ test("/model effort on this computer (FOL-256): the next turn's model call carri
     t.send("say three\r");
     at = await t.until(/\(no more\)/, at);
     assert.equal("output_config" in asked[2], false, "no effort: line, no effort sent — the model decides");
+    at = await t.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     await t.ended(30_000);
   } finally {
@@ -2391,6 +2392,10 @@ test("a background job (FOL-293): started as a command is, its input asked every
     at = await t.until(/typed into the background job b1[\s\S]*> hi[\s\S]*allow\? \[y\]es · \[n\]o/, at, 30_000);
     t.send("y\r");
     at = await t.until(/Job handled\./, at, 30_000);
+    // The prompt, before anything is typed: until it is drawn the turn's keyboard still reads, and under load
+    // "/quit" and its Enter arrive in one read there, which it takes as pasted text (Enter a space), so the CLI
+    // never leaves (the dev-deploy gate, 21 Dec 2026: this test at its 120 s limit).
+    at = await t.until(/\w ❯ (?!Enter)/, at);
     const result = (n: number) => JSON.stringify((asked[n]?.messages ?? []).at(-1));
     assert.match(result(1), /job b1 is running/);
     assert.match(result(4), /got-hi/, "the wait read what the job printed, unasked");
@@ -2734,6 +2739,7 @@ test("--local: foldrun's own agent; the sign-in is the model key, nothing made o
       at = await again.until(/\w ❯ /, at);
       again.send("still?\r");
       at = await again.until(/Still here\./, at);
+      at = await again.until(/\w ❯ (?!Enter)/, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
       again.send("/quit\r");
       await again.done;
     } finally {

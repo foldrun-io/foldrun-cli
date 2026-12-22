@@ -686,6 +686,7 @@ test("/permissions strict asks before the agent keeps a colour change; reading t
     t.send("n\r");
     at = await t.until(/Done asking\./, at, 30_000);
     assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).band, undefined, "a no keeps nothing");
+    at = await t.until(PROMPT, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/quit\r");
     assert.equal(await t.done, 0);
   } finally {
@@ -793,6 +794,7 @@ test("koder knows its commands and changes its own colours when asked (display_s
     at = await t.until(/Seen it\./, at, 30_000);
     const sent = t.out().split(/\r?\n/).filter((r) => strip(r).includes("and now?") && r.includes(`${ESC}[48;5;102;38;5;234m`));
     assert.equal(sent.length, 1, "the next message is drawn on the grey band, dark text");
+    at = await t.until(PROMPT, at); // the idle prompt: typed before it, Enter can be lost (see FOL-293's test)
     t.send("/theme band off\r");
     at = await t.until(/band: the theme's own grey again/, at);
     assert.deepEqual(prefs(), { tips: false });
