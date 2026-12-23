@@ -361,9 +361,9 @@ test("secrets projects --if-projects sends the list read (all: null, none: [])",
   conflict.close();
   const bodies = s.seen.filter((x) => x.method === "PATCH").map((x) => JSON.parse(x.body));
   assert.deepEqual(bodies, [
-    { name: "CRM", workspaces: ["sales"], ifWorkspaces: ["sales", "ops"] },
-    { name: "CRM", workspaces: ["sales"], ifWorkspaces: null },
-    { name: "CRM", workspaces: null, ifWorkspaces: [] },
+    { name: "CRM", projects: ["sales"], ifProjects: ["sales", "ops"] },
+    { name: "CRM", projects: ["sales"], ifProjects: null },
+    { name: "CRM", projects: null, ifProjects: [] },
   ]);
   assert.equal(r.code, 1);
   assert.match(r.out, /changed since you read it/);

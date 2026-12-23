@@ -1,6 +1,6 @@
 // `foldrun secrets projects NAME [project…] [--all]`: limit an account
 // secret to selected workspaces on the platform (PATCH /v1/secrets
-// { name, workspaces }), open it to all again, or show the limit — against a
+// { name, projects }), open it to all again, or show the limit — against a
 // fake platform, through the real binary (30 Oct 2026).
 
 import test from "node:test";
@@ -36,11 +36,11 @@ function fakePlatform() {
         const json = body.length ? JSON.parse(Buffer.concat(body).toString()) : {};
         if (req.url?.startsWith("/v1/secrets") && req.method === "PUT") {
           patches.push({ put: json });
-          return res.end(JSON.stringify({ ok: true, name: json.name, scope: json.workspace ? "workspace" : "account", ...(json.workspaces !== undefined ? { workspaces: json.workspaces } : {}) }));
+          return res.end(JSON.stringify({ ok: true, name: json.name, scope: json.project ? "workspace" : "account", ...(json.projects !== undefined ? { workspaces: json.projects } : {}) }));
         }
         if (req.url?.startsWith("/v1/secrets") && req.method === "PATCH") {
           patches.push(json);
-          limit = json.workspaces === null ? null : [...json.workspaces].sort();
+          limit = json.projects === null ? null : [...json.projects].sort();
           return res.end(JSON.stringify({ ok: true, name: json.name, scope: "account", workspaces: limit }));
         }
         if (req.url?.startsWith("/v1/secrets")) {
@@ -66,7 +66,7 @@ test("limits, shows and lifts an account secret's workspaces on the platform", a
 
     r = await run("secrets", "projects", "STRIPE_KEY", "sales", "ops,blog", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.deepEqual(p.patches.at(-1), { name: "STRIPE_KEY", workspaces: ["sales", "ops", "blog"] }, "no workspace scope is sent: it is an account secret");
+    assert.deepEqual(p.patches.at(-1), { name: "STRIPE_KEY", projects: ["sales", "ops", "blog"] }, "no project scope is sent: it is an account secret");
     assert.match(r.stdout, /only in blog, ops, sales/);
 
     r = await run("secrets", "projects", "STRIPE_KEY", "--url", p.url, "--token", "k");
@@ -74,12 +74,12 @@ test("limits, shows and lifts an account secret's workspaces on the platform", a
 
     r = await run("secrets", "projects", "STRIPE_KEY", "--all", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.deepEqual(p.patches.at(-1), { name: "STRIPE_KEY", workspaces: null });
+    assert.deepEqual(p.patches.at(-1), { name: "STRIPE_KEY", projects: null });
     assert.match(r.stdout, /every project/);
 
     r = await run("secrets", "projects", "STRIPE_KEY", "--none", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.deepEqual(p.patches.at(-1), { name: "STRIPE_KEY", workspaces: [] });
+    assert.deepEqual(p.patches.at(-1), { name: "STRIPE_KEY", projects: [] });
     assert.match(r.stdout, /may be used in no project/);
 
     r = await run("secrets", "projects", "STRIPE_KEY", "sales", "--all", "--url", p.url, "--token", "k");
@@ -98,11 +98,11 @@ test("secrets set --organization --projects sends the limit with the value, in o
   try {
     let r = await run("secrets", "set", "CRM_KEY", "--organization", "--value", "v", "--projects", "sales,ops", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.deepEqual(p.patches.at(-1), { put: { name: "CRM_KEY", value: "v", workspaces: ["sales", "ops"] } });
+    assert.deepEqual(p.patches.at(-1), { put: { name: "CRM_KEY", value: "v", projects: ["sales", "ops"] } });
     assert.match(r.stdout, /only for sales, ops/);
     r = await run("secrets", "set", "CRM_KEY", "--organization", "--value", "v", "--none", "--url", p.url, "--token", "k");
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.deepEqual(p.patches.at(-1), { put: { name: "CRM_KEY", value: "v", workspaces: [] } });
+    assert.deepEqual(p.patches.at(-1), { put: { name: "CRM_KEY", value: "v", projects: [] } });
     // A workspace's own secret has no list: refused before anything is sent.
     const before = p.patches.length;
     r = await run("secrets", "set", "CRM_KEY", "--value", "v", "--projects", "sales", "--to", "sales", "--url", p.url, "--token", "k");

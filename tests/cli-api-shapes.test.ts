@@ -1,4 +1,4 @@
-// The CLI asks for API 2026-12-28 and reads its answers in that shape and in
+// The CLI asks for API 2026-12-29 and reads its answers in that shape and in
 // the older ones a platform may still answer in. The shapes below are what
 // production answered on 16 Dec 2026 for each version (GET …/runs,
 // …/usage/compute, /v1/schedule, a 404, an unknown Foldrun-Version).
@@ -9,12 +9,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { serve, at, failing } from "./fake-platform.ts";
 import { API_VERSION, OLDEST_API_VERSION, fallbackVersion, run as runCommand } from "../src/commands.mjs";
-import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, startedCount } from "../src/api-shapes.mjs";
+import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, startedCount, projectRequestFor, PROJECT_REQUEST_API } from "../src/api-shapes.mjs";
 
 const envelope = (type: string, message: string, extra: Record<string, unknown> = {}) => ({ type: "error", error: { type, message, ...extra } });
 
 test("the CLI pins the API version that carries organization fields", () => {
-  assert.equal(API_VERSION, "2026-12-28");
+  assert.equal(API_VERSION, "2026-12-29");
+  assert.equal(API_VERSION, PROJECT_REQUEST_API);
   assert.ok(OLDEST_API_VERSION < API_VERSION);
 });
 
@@ -237,4 +238,32 @@ test("a rolling deploy: the retry reaches a server older still, and the CLI step
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /4 steps/);
   assert.deepEqual(s.seen.map((x) => x.headers["foldrun-version"]), [API_VERSION, "2026-12-13", "2026-10-01"]);
+});
+
+test("requests go with project names; a platform asked in an earlier version gets the names it reads", () => {
+  const url = new URL("https://api.example/v1/secrets?project=sales&limit=5");
+  const body = JSON.stringify({ name: "X", project: "sales", projects: ["a"], ifProjects: null, allProjects: true, value: "v" });
+  const now = projectRequestFor(API_VERSION, "PATCH", url, body);
+  assert.equal(now.url, url);
+  assert.equal(now.body, body);
+  const before = projectRequestFor("2026-12-28", "PATCH", url, body);
+  assert.equal(before.url.search, "?limit=5&workspace=sales");
+  assert.deepEqual(JSON.parse(String(before.body)), { name: "X", workspace: "sales", workspaces: ["a"], ifWorkspaces: null, allWorkspaces: true, value: "v" });
+  assert.equal(String(url), "https://api.example/v1/secrets?project=sales&limit=5", "the caller's URL is left as it was");
+});
+
+test("the nested places follow the top level, and nothing else nested is touched", () => {
+  const onboarding = projectRequestFor("2026-10-01", "PATCH", new URL("https://api.example/v1/me/onboarding"), JSON.stringify({ checklist: { project: "sales", dismissed: true } }));
+  assert.deepEqual(JSON.parse(String(onboarding.body)), { checklist: { workspace: "sales", dismissed: true } });
+  const mail = projectRequestFor("2026-12-14", "PATCH", new URL("https://api.example/v1/me/notifications"), JSON.stringify({ preferences: [{ category: "runs", enabled: true, project: "sales" }] }));
+  assert.deepEqual(JSON.parse(String(mail.body)), { preferences: [{ category: "runs", enabled: true, workspace: "sales" }] });
+  const run = projectRequestFor("2026-12-14", "POST", new URL("https://api.example/v1/projects/sales/flows/f/run"), JSON.stringify({ inputs: { project: "theirs" } }));
+  assert.deepEqual(JSON.parse(String(run.body)), { inputs: { project: "theirs" } });
+});
+
+test("other protocols' doors and non-JSON bodies go as they are", () => {
+  const body = JSON.stringify({ project: "theirs" });
+  assert.equal(projectRequestFor("2026-10-01", "POST", new URL("https://api.example/v1/messages"), body).body, body);
+  assert.equal(projectRequestFor("2026-10-01", "POST", new URL("https://api.example/v1/inbound/x"), body).body, body);
+  assert.equal(projectRequestFor("2026-10-01", "POST", new URL("https://api.example/v1/keys"), "not json").body, "not json");
 });

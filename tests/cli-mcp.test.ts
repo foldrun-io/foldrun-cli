@@ -288,7 +288,7 @@ test("mcp clients add: registers a machine client with the role, workspaces and 
   const r = await at(s.url, "mcp", "clients", "add", "Nightly bot", "--role", "editor", "--projects", "desk,ops", "--write");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(sent[0], { name: "Nightly bot", role: "editor", workspaces: ["desk", "ops"], access: "write", token_auth: "client_secret_basic" });
+  assert.deepEqual(sent[0], { name: "Nightly bot", role: "editor", projects: ["desk", "ops"], access: "write", token_auth: "client_secret_basic" });
   assert.match(r.out, /client_secret\s+fmcp_cs_y/);
   assert.match(r.out, /mcp disconnect g1/);
 });

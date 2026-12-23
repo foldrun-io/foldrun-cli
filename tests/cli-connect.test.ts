@@ -126,10 +126,10 @@ test("connect: consent → exchange → refresh recipe stored on the platform, n
     assert.match(exchanges[0], /grant_type=authorization_code/);
     assert.match(exchanges[0], /code=c0de/);
     assert.equal(stored.length, 1);
-    const s = stored[0] as { auth: string; body: { name: string; workspace: string; oauth2: { refresh_token: string; token_url: string } } };
+    const s = stored[0] as { auth: string; body: { name: string; project: string; oauth2: { refresh_token: string; token_url: string } } };
     assert.equal(s.auth, "Bearer ptok");
     assert.equal(s.body.name, "LI_TOKEN");
-    assert.equal(s.body.workspace, "desk");
+    assert.equal(s.body.project, "desk");
     assert.equal(s.body.oauth2.refresh_token, "r3fresh");
     assert.doesNotMatch(r.out, /r3fresh|acc3ss|csec/, "nothing secret reaches the terminal");
     assert.match(r.out, /auto-refreshing/);
@@ -171,7 +171,7 @@ test("connect: a secret with a saved client reconnects through the platform — 
     calls.push(`${req.method} ${req.url}`);
     if (req.url === "/v1/oauth/reconnect" && req.method === "POST") {
       const body = JSON.parse(await readBody(req));
-      assert.deepEqual({ secret: body.secret, workspace: body.workspace }, { secret: "LINKEDIN_OAUTH", workspace: "linkedin-desk" });
+      assert.deepEqual({ secret: body.secret, project: body.project }, { secret: "LINKEDIN_OAUTH", project: "linkedin-desk" });
       reconnected = true;
       res.end(JSON.stringify({ ok: true, url: "https://www.linkedin.com/oauth/v2/authorization?state=abc", client: "linkedin", redirectUri: "https://dev.example/api/oauth/callback" }));
     } else if (req.url === "/v1/oauth/connections") {

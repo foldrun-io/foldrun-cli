@@ -398,7 +398,7 @@ foldrun webhooks subscriptions add https://hooks.example.com/foldrun \
 foldrun webhooks subscriptions test whs_…
 ```
 
-or `POST /v1/webhooks` with `{ "url", "events", "workspaces"?, "description"? }`
+or `POST /v1/webhooks` with `{ "url", "events", "projects"?, "description"? }`
 ([API](api)). The answer carries the
 subscription and its `secret`, shown that once; later reads show only its
 first characters, and a retry of the same request with its `Idempotency-Key`

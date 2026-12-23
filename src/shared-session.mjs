@@ -820,10 +820,10 @@ export async function shareCmd(args, flags, d) {
     const m = members.find((x) => String(x.email).toLowerCase() === email.toLowerCase());
     const projects = m?.projects ?? m?.workspaces;
     if (!m) {
-      const r = await remoteCall(url, flags, "/v1/organization", { method: "POST", body: JSON.stringify({ email, role: "editor", workspaces: [ws] }) });
+      const r = await remoteCall(url, flags, "/v1/organization", { method: "POST", body: JSON.stringify({ email, role: "editor", projects: [ws] }) });
       said = r.sent === false ? `invited ${email} as an editor of ${ws} — the mail did not go (${r.sendError ?? "no mail"}); the join line below takes the invite too` : `invited ${email} as an editor of ${ws} (mailed)`;
     } else if (Array.isArray(projects) && !projects.includes(ws)) {
-      await remoteCall(url, flags, `/v1/organization/members/${encodeURIComponent(m.id)}`, { method: "PATCH", body: JSON.stringify({ workspaces: [...projects, ws] }) });
+      await remoteCall(url, flags, `/v1/organization/members/${encodeURIComponent(m.id)}`, { method: "PATCH", body: JSON.stringify({ projects: [...projects, ws] }) });
       said = `${email} can now open ${ws}${m.role === "viewer" ? ` — as a viewer: they read the session; \`foldrun organization role ${email} editor\` (an admin) lets them take turns` : ""}`;
     } else {
       said = `${email} is already in ${ws}${m.role === "viewer" ? ` as a viewer (reads only) — \`foldrun organization role ${email} editor\` (an admin) lets them take turns` : ""}`;

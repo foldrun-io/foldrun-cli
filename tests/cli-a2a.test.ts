@@ -174,7 +174,7 @@ test("keys create --a2a posts { purpose: a2a, workspace, flows, maxTasks } and p
   const r = await at(s.url, "keys", "create", "partner bot", "--a2a", "--to", "blog-desk", "--flows", "publish, draft,publish", "--max-tasks", "3", "--expires", "90d");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "partner bot", purpose: "a2a", workspace: "blog-desk", flows: ["publish", "draft"], maxTasks: 3, expires: "90d" });
+  assert.deepEqual(JSON.parse(s.seen[0].body), { label: "partner bot", purpose: "a2a", project: "blog-desk", flows: ["publish", "draft"], maxTasks: 3, expires: "90d" });
   assert.match(r.out, /✓ partner bot\s+k9\s+A2A · blog-desk · publish, draft · up to 3 open/);
   assert.equal(r.out.split("fr_a2a_a2asecret").length - 1, 1, "the key is printed once");
   assert.match(r.out, /GET \/a2a lists the granted flows and their card URLs/);

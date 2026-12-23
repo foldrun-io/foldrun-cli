@@ -186,7 +186,7 @@ shown once.
   them.
 - It counts in its organization's rate limit with its own bucket, like any key.
 
-The API: `POST /v1/keys { purpose: "a2a", workspace, flows, maxTasks?, label?, expires? }`
+The API: `POST /v1/keys { purpose: "a2a", project, flows, maxTasks?, label?, expires? }`
 ([api](api#organization)).
 
 ### Service accounts
@@ -222,7 +222,7 @@ In the dashboard: the project's **In → Service accounts**. A2A keys without a
 service account are listed there too, apart; each works until revoked or
 expired, and one a person made also ends when they leave. The API:
 `/v1/projects/<ws>/service-accounts` and `POST /v1/keys { serviceAccount,
-workspace, flows }` ([api](api#flows)).
+project, flows }` ([api](api#flows)).
 
 ## Calling a published flow
 

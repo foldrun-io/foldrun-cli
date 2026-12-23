@@ -22,7 +22,7 @@ test("team invite posts the role, workspaces and address, and prints the full li
   const r = await at(s.url, "organization", "invite", "new@acme.test", "--role", "viewer", "--projects", "sales,ops", "--no-send");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { role: "viewer", workspaces: ["sales", "ops"], email: "new@acme.test", send: false });
+  assert.deepEqual(JSON.parse(s.seen[0].body), { role: "viewer", projects: ["sales", "ops"], email: "new@acme.test", send: false });
   assert.ok(s.seen[0].headers["idempotency-key"], "one Idempotency-Key per invite");
   assert.match(r.out, new RegExp(`${s.url.replace(/[.]/g, "\\.")}/signup\\?invite=tok`));
 });
@@ -31,7 +31,7 @@ test("team invite --all opens every workspace; a role that is not one is refused
   const s = await serve({ "POST /v1/organization": (body) => ({ ok: true, id: "i", ...JSON.parse(body), path: "/signup?invite=t", expires: "2026-11-12" }) });
   const r = await at(s.url, "organization", "invite", "--all");
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { role: "editor", workspaces: null });
+  assert.deepEqual(JSON.parse(s.seen[0].body), { role: "editor", projects: null });
   const bad = await at(s.url, "organization", "invite", "--role", "owner");
   s.close();
   assert.notEqual(bad.code, 0);
@@ -53,7 +53,7 @@ test("team access sends the list, null for --all and [] for --none", async () =>
   for (const [args, want] of [[["--projects", "ops"], ["ops"]], [["--all"], null], [["--none"], []]] as const) {
     const r = await at(s.url, "organization", "access", "u2", ...args);
     assert.equal(r.code, 0, r.out);
-    assert.deepEqual(JSON.parse(s.seen.filter((x) => x.method === "PATCH").at(-1)!.body), { workspaces: want });
+    assert.deepEqual(JSON.parse(s.seen.filter((x) => x.method === "PATCH").at(-1)!.body), { projects: want });
   }
   const none = await at(s.url, "organization", "access", "u2");
   s.close();

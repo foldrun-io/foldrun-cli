@@ -169,7 +169,7 @@ test("inbox read --all marks every unread item read, in calls of 200; a tab flag
   assert.equal(team.code, 0, team.out);
   const gets = s.seen.filter((x) => x.method === "GET");
   assert.equal(gets[0].query.get("bucket"), "all");
-  assert.deepEqual(Object.fromEntries(gets[1].query), { bucket: "organization", workspace: "blog-desk" });
+  assert.deepEqual(Object.fromEntries(gets[1].query), { bucket: "organization", project: "blog-desk" });
   const posts = s.seen.filter((x) => x.method === "POST").slice(0, 2).map((x) => JSON.parse(x.body));
   assert.equal(posts[0].ids.length, 200);
   assert.equal(posts[1].ids.length, 45);

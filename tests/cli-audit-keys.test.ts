@@ -25,7 +25,7 @@ test("audit: one page of the log, with the filters as query parameters", async (
   assert.equal(q.get("since"), "30d");
   assert.equal(q.get("action"), "apikey");
   assert.equal(q.get("actor"), "owner@acme.test");
-  assert.equal(q.get("workspace"), "leads");
+  assert.equal(q.get("project"), "leads");
   assert.match(r.out, /support\.viewed\s+support:boss@foldrun\.io\s+support viewed your organization: Ticket 42/);
   assert.match(r.out, /apikey\.created\s+owner@acme\.test\s+ci · fr_api_abcdef12… · editor/);
   assert.match(r.out, /secret\.set[\s\S]*CRM_TOKEN/);
@@ -104,14 +104,14 @@ test("keys create with no --expires asks for 90 days, as the dashboard does; --f
 });
 
 test("keys create --to <ws> sends the scope, as --workspaces does (never an all-workspaces key)", async () => {
-  const s = await serve({ "POST /v1/keys": (b) => ({ ok: true, key: "fr_api_new", id: "k9", prefix: "fr_api_new", role: "editor", workspaces: JSON.parse(b).workspaces, expiresAt: null }) });
+  const s = await serve({ "POST /v1/keys": (b) => ({ ok: true, key: "fr_api_new", id: "k9", prefix: "fr_api_new", role: "editor", workspaces: JSON.parse(b).projects, expiresAt: null }) });
   const one = await at(s.url, "keys", "create", "ci", "--to", "leads");
   assert.equal(one.code, 0, one.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body).workspaces, ["leads"]);
+  assert.deepEqual(JSON.parse(s.seen[0].body).projects, ["leads"]);
   assert.equal((await at(s.url, "keys", "create", "ci", "--to", "leads, blog")).code, 0);
-  assert.deepEqual(JSON.parse(s.seen[1].body).workspaces, ["leads", "blog"]);
+  assert.deepEqual(JSON.parse(s.seen[1].body).projects, ["leads", "blog"]);
   assert.equal((await at(s.url, "keys", "create", "ci", "--projects", "leads")).code, 0);
-  assert.deepEqual(JSON.parse(s.seen[2].body).workspaces, ["leads"]);
+  assert.deepEqual(JSON.parse(s.seen[2].body).projects, ["leads"]);
   s.close();
 });
 

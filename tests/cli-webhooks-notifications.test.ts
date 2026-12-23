@@ -96,7 +96,7 @@ test("notifications set sends the change — with --to as the workspace", async 
   const r = await at(s.url, "notifications", "set", "run-alerts", "off", "--to", "seo-desk");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { category: "run-alerts", enabled: false, workspace: "seo-desk" });
+  assert.deepEqual(JSON.parse(s.seen[0].body), { category: "run-alerts", enabled: false, project: "seo-desk" });
   assert.match(r.out, /Run alerts off for seo-desk/);
 });
 
