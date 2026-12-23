@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
-import { browserDetails, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer } from "./browse-cloud.mjs";
+import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer, plainTextSteps } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
@@ -14967,8 +14967,10 @@ function issueDoctor(issue) {
  * foldrun mcp`. Each line on stdin is one JSON-RPC message, forwarded to the
  * platform's POST /v1/mcp with this machine's sign-in; each answer is one
  * line on stdout. The tools live on the platform, so they are always the
- * platform's own — this end holds no list to go stale. stdout carries
- * nothing but protocol; every note goes to stderr.
+ * platform's own — this end holds no list to go stale, but for one tool it
+ * adds: `web_browse`, the cloud browser (POST /v1/browse with the same
+ * sign-in), not offered under --read-only. stdout carries nothing but
+ * protocol; every note goes to stderr.
  * @param {string[]} positional @param {Record<string, any>} flags
  */
 async function mcpCmd(positional, flags) {
@@ -15022,6 +15024,41 @@ async function mcpCmd(positional, flags) {
   };
   const fail = (id, code, message) => send({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
+  const cloudBrowser = flags["read-only"] !== true;
+  /** Calls to the cloud browser that may be cancelled, by request id. @type {Map<unknown, AbortController>} */
+  const browsing = new Map();
+  /** The cloud browser, for this app: never sent to /v1/mcp. @param {any} msg */
+  const browse = async (msg) => {
+    const say = (/** @type {string} */ text, isError = true, /** @type {string | undefined} */ image = undefined) =>
+      send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }, ...(image ? [{ type: "image", data: image, mimeType: "image/png" }] : [])], isError } });
+    const input = msg.params?.arguments ?? {};
+    const call = "action" in Object(input) ? { problem: "web_browse does not take action" } : cloudBrowseBody({ action: "browse", ...input, ...(input.steps === undefined ? {} : { steps: plainTextSteps(input.steps) }) }, {});
+    if ("problem" in call) return say(call.problem);
+    if (isThisComputer(input.url)) return say(`${input.url} is on this computer, and a browser in the cloud cannot reach it: use a browser on this computer`);
+    const stop = new AbortController();
+    browsing.set(msg.id, stop);
+    try {
+      const token = await currentToken();
+      const res = await remoteFetch(url, "/v1/me", {}, { token, seconds: 30 });
+      /** @type {any} */
+      const me = res.ok ? await res.json().catch(() => null) : null;
+      if (!me) return say(`the cloud browser could not read your sign-in (HTTP ${res.status})${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : ""}; no page was opened`);
+      if (typeof me.modelsUrl !== "string" || !me.modelsUrl) return say(`${new URL(url).host} has no cloud browser`);
+      const at = modelOrigin(url, me.modelsUrl.replace(/\/+$/, ""));
+      const to = new URL(at);
+      if (to.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(to.hostname)) return say("the platform named an address that is not https; no page was opened");
+      if (stop.signal.aborted) return;
+      const r = await cloudBrowse({ gatewayUrl: at, key: token, userAgent: USER_AGENT, inline: true }, call.body, stop.signal);
+      // The door names the page it was asked for, not the one the steps led to.
+      const moved = !r.isError && Array.isArray(input.steps) && input.steps.length ? "The page after your steps. The address is the one first opened, and may have changed.\n" : "";
+      if (!stop.signal.aborted) say(moved + r.text, r.isError, r.image);
+    } catch (err) {
+      if (!stop.signal.aborted) say(`the cloud browser could not be reached: ${explain(err)}; no page was opened`);
+    } finally {
+      browsing.delete(msg.id);
+    }
+  };
+
   /** @param {string} line */
   const forward = async (line) => {
     let msg;
@@ -15032,6 +15069,8 @@ async function mcpCmd(positional, flags) {
     }
     const id = msg && typeof msg === "object" && !Array.isArray(msg) ? msg.id : undefined;
     const isRequest = id !== undefined && typeof msg?.method === "string";
+    if (cloudBrowser && isRequest && msg.method === "tools/call" && msg.params?.name === CLOUD_BROWSE_TOOL.name) return browse(msg);
+    if (msg?.method === "notifications/cancelled" && browsing.has(msg.params?.requestId)) return browsing.get(msg.params.requestId)?.abort();
     let res;
     try {
       const token = await currentToken();
@@ -15070,6 +15109,8 @@ async function mcpCmd(positional, flags) {
     if (body?.error && (res.status === 401 || res.status === 403)) body.error.message += refusedHint(url, flags);
     if (msg?.method === "initialize" && typeof body?.result?.protocolVersion === "string") protocol = body.result.protocolVersion;
     if (!isRequest && !body?.error) return;
+    // On the last page of the list, and only when the platform has no tool of that name itself.
+    if (cloudBrowser && msg?.method === "tools/list" && Array.isArray(body?.result?.tools) && !body.result.nextCursor && !body.result.tools.some((/** @type {any} */ t) => t?.name === CLOUD_BROWSE_TOOL.name)) body.result.tools.push(CLOUD_BROWSE_TOOL);
     send(body);
   };
 
