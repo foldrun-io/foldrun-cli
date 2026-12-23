@@ -15033,6 +15033,8 @@ async function mcpCmd(positional, flags) {
 
   const web = webTools ? await import("./web-mcp.mjs") : null;
   const offered = cloudOnly ? [CLOUD_BROWSE_TOOL] : web?.WEB_TOOLS ?? [];
+  /** Our own words, in the person's brand. @param {string} text */
+  const own = (text) => web?.inOurWords(text) ?? text;
   const hungUp = new AbortController();
   const here = web && !cloudOnly ? windowFor(flags, { credentialsDir, remoteUrl, remoteCall, galleryCacheDir, writeGalleryCache, explain }).served() : null;
   /** The window's calls run one at a time: there is one window. */
@@ -15058,7 +15060,7 @@ async function mcpCmd(positional, flags) {
       const res = await remoteFetch(url, "/v1/me", {}, { token, seconds: 30 });
       /** @type {any} */
       const me = res.ok ? await res.json().catch(() => null) : null;
-      if (!me) return say(`the cloud could not read your sign-in (HTTP ${res.status})${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : ""}; no page was opened`);
+      if (!me) return say(own(`the cloud could not read your sign-in (HTTP ${res.status})${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : ""}; no page was opened`));
       if (typeof me.modelsUrl !== "string" || !me.modelsUrl) return say(`${new URL(url).host} has no web tools in the cloud`);
       const at = modelOrigin(url, me.modelsUrl.replace(/\/+$/, ""));
       const to = new URL(at);
@@ -15075,7 +15077,7 @@ async function mcpCmd(positional, flags) {
       const moved = !r.isError && Array.isArray(input.steps) && input.steps.length ? "The page after your steps. The address is the one first opened, and may have changed.\n" : "";
       if (!stop.signal.aborted) say(moved + r.text, r.isError, r.image);
     } catch (err) {
-      if (!stop.signal.aborted) say(`the cloud could not be reached: ${explain(err)}; no page was opened`);
+      if (!stop.signal.aborted) say(own(`the cloud could not be reached: ${explain(err)}; no page was opened`));
     } finally {
       browsing.delete(msg.id);
     }
@@ -15102,7 +15104,7 @@ async function mcpCmd(positional, flags) {
       }
       if (result && !stop.signal.aborted) send({ jsonrpc: "2.0", id: msg.id, result });
     } catch (err) {
-      if (!stop.signal.aborted) send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: explain(err) }], isError: true } });
+      if (!stop.signal.aborted) send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: own(explain(err)) }], isError: true } });
     } finally {
       browsing.delete(msg.id);
     }

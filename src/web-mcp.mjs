@@ -8,6 +8,8 @@ import net from "node:net";
 import { callTool, runBrowse, humanise, shapeOutput, TOOLS, ACTIONS_HELP } from "./browser.mjs";
 import { CLOUD_TOOLS, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
 import { privateAddress } from "./web-here.mjs";
+import { brandWords } from "./brand-words.mjs";
+import { wordsBrand } from "./site.mjs";
 
 const cloudTool = (/** @type {string} */ name) => /** @type {any} */ (CLOUD_TOOLS.find((t) => t.name === name));
 const WHERE = { type: "string", enum: ["here", "cloud"], description: "here (default): this computer, free. cloud: our servers, on the person's credits. Use cloud only when they asked for it, or agreed after here failed" };
@@ -98,8 +100,8 @@ export function forCloud(name, input) {
 
 const OFFER = "The cloud may manage it (the same call with where: \"cloud\"). It uses the person's credits: ask them first, unless they already agreed in this conversation.";
 
-/** Our own notes in the words of this server; never applied to a page. @param {string} text */
-const inOurWords = (text) => text.replace(/\bbrowser_open\b/g, "web_browse").replace(/\bbrowser_read\b/g, "web_browse");
+/** Our own notes in the words of this server and the person's brand (`koder browser setup`); never applied to a page. @param {string} text */
+export const inOurWords = (text) => brandWords(text.replace(/\bbrowser_open\b/g, "web_browse").replace(/\bbrowser_read\b/g, "web_browse"), wordsBrand());
 /** One call's answer: the notes in our words, the page as it is. @param {any} r */
 const said = (r) => shapeOutput({ ...r, stderr: inOurWords(r.stderr) }).replace(/ — read a part with browser_read mode text or a selector\)$/, " — read it with mode text)");
 /** @param {any} r */
@@ -132,7 +134,7 @@ export async function browseOnThisComputer(context, name, input, o) {
   try {
     const got = await context();
     if (o.signal?.aborted) return bad("stopped");
-    if ("error" in got) return bad(`The browser on this computer is not ready: ${got.error}${offer}`);
+    if ("error" in got) return bad(`The browser on this computer is not ready: ${inOurWords(got.error)}${offer}`);
     const ctx = { ...got, label: o.label, hold: true, hungUp: o.hungUp, signal: o.signal };
     if (name !== "web_browse") {
       const { where: _w, ...rest } = input ?? {};
