@@ -165,6 +165,23 @@ test("--conversation carries a kept one on: its messages go back, its id rides a
   assert.match(r.out, /kept as c_abc123def45/);
 });
 
+const SETUP = { setup: [{ name: "TELEGRAM_BOT_TOKEN", label: "Telegram bot token", how: "1. Open BotFather.\n2. Send /newbot." }], flow: "digest" };
+
+test("a value it asks for is printed with the command that sets it, and rides a kept conversation", async () => {
+  const s = await serve({
+    "GET /v1/assistant/conversations/c_abc123def45": () => ({ ...CONV, messages: [{ role: "user", content: "send me news" }, { role: "assistant", content: "Set the token." }], files: [], ...SETUP }),
+    "/v1/projects/desk/assistant": () => ({ ...REPLY, files: [], issues: [], ...SETUP }),
+  });
+  for (const args of [["assistant", "send me news", "--to", "desk"], ["assistant", "show", "c_abc123def45"], ["assistant", "and now?", "--conversation", "c_abc123def45"]]) {
+    const r = await at(s.url, ...args);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /Telegram bot token \(TELEGRAM_BOT_TOKEN\)\s+1\. Open BotFather\.\s+2\. Send \/newbot\.\s+foldrun secrets set TELEGRAM_BOT_TOKEN --to desk/);
+  }
+  s.close();
+  const posts = s.seen.filter((x) => x.url === "/v1/projects/desk/assistant").map((x) => JSON.parse(x.body));
+  assert.deepEqual(posts.map((p) => [p.setup, p.flow]), [[undefined, undefined], [SETUP.setup, "digest"]]);
+});
+
 test("on a terminal: Ctrl-D at a later prompt leaves with 0 (Node 26 leaves question() unsettled when the input closes)", { timeout: 20_000 }, async (t) => {
   const { spawn } = await import("node:child_process");
   const path = await import("node:path");
