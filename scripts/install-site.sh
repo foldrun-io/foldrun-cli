@@ -86,7 +86,21 @@ if [ -z "$prefix" ]; then
 fi
 mkdir -p "$prefix"
 prefix=$(cd "$prefix" && pwd) || die "$prefix cannot be used"
-npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$work/$file" || die "npm could not install the package (its message is above)"
+# An install stopped part way (a closed terminal, a lost connection) leaves npm's own temporary
+# folders (lib/node_modules/.foldrun-XXXXXXXX) behind, and the next npm install then stops with
+# ENOTEMPTY when it moves the old package aside (a tester's Mac, 23 Dec 2026). They are only
+# npm's leftovers, so they go first; when npm still stops, the old copy goes too and npm runs once
+# more, since this install replaces it anyway.
+modules=$prefix/lib/node_modules
+leftovers() { for d in "$modules"/.foldrun-* "$modules"/.koder-*; do [ -d "$d" ] && rm -rf "$d"; done; return 0; }
+leftovers
+npmi() { npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$work/$file"; }
+if ! npmi; then
+  say "npm stopped; clearing what an earlier install left behind and trying once more"
+  leftovers
+  rm -rf "$modules/foldrun"
+  npmi || die "npm could not install the package (its message is above)"
+fi
 
 # The package just installed, by the name in its own package.json (not the first one in the folder).
 name=$(tar -xzOf "$work/$file" package/package.json | node -e '
