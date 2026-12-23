@@ -21,7 +21,7 @@ In the dashboard, use **Project Settings → Secrets** for a project secret or
 To set the project secret over the API:
 
 ```sh
-PUT /v1/secrets?workspace=blog-desk   { "name": "STRIPE_KEY", "value": "sk_live_…" }
+PUT /v1/secrets?project=blog-desk   { "name": "STRIPE_KEY", "value": "sk_live_…" }
 ```
 
 `PUT` takes a name plus exactly one shape:
@@ -91,12 +91,12 @@ foldrun secrets projects STRIPE_KEY --all           # every project again
 A script that read the list first can say so: `--if-projects sales,billing`
 (or `all`, or `none`) changes it only while it is still that list, and is
 refused (409) when another admin changed it since — what Settings sends as
-`ifWorkspaces`.
+`ifProjects`.
 
 In the dashboard it is **Projects: all / selected** on the secret's row in
 Settings → Secrets & connections, and on the form that adds one; over the API,
-`PATCH /v1/secrets { name, workspaces }` (`null` for every project, `[]`
-for none), or `workspaces` on the `PUT` that stores the value. Given with the
+`PATCH /v1/secrets { name, projects }` (`null` for every project, `[]`
+for none), or `projects` on the `PUT` that stores the value. Given with the
 value, the two are saved in one write: the secret is never open to every
 project in between. "All" includes projects made later. Every other project finds the
 secret **not set**, exactly as if it had never been stored: a run reports it
@@ -219,8 +219,8 @@ or **Organization Settings → Secrets & connections**, depending on where it is
 For a project secret, the API equivalent is:
 
 ```sh
-PATCH /v1/secrets?workspace=blog-desk   { "name": "DATAFORSEO_PASSWORD", "sites": ["api.dataforseo.com"] }
-PUT   /v1/secrets?workspace=blog-desk   { "name": "…", "value": "…", "sites": ["api.dataforseo.com"] }   # set and bind at once
+PATCH /v1/secrets?project=blog-desk   { "name": "DATAFORSEO_PASSWORD", "sites": ["api.dataforseo.com"] }
+PUT   /v1/secrets?project=blog-desk   { "name": "…", "value": "…", "sites": ["api.dataforseo.com"] }   # set and bind at once
 ```
 
 A **remote MCP server**'s `headers:` and `url:` work the same way: bind the

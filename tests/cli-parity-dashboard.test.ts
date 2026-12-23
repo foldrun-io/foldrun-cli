@@ -462,7 +462,7 @@ test("connect --client --scopes asks for this connection's own scopes from a sav
   s.close();
   assert.equal(c.code, 0, c.out);
   assert.deepEqual(writes(s), [
-    { method: "POST", url: "/v1/oauth/start", body: { client: "google", secret: "GSC_OAUTH", workspace: "blog-desk", scopes: "https://www.googleapis.com/auth/webmasters.readonly" } },
+    { method: "POST", url: "/v1/oauth/start", body: { client: "google", secret: "GSC_OAUTH", project: "blog-desk", scopes: "https://www.googleapis.com/auth/webmasters.readonly" } },
   ]);
 });
 
@@ -490,7 +490,7 @@ test("connect --mcp: the platform saves the app from the server's URL, then the 
   const w = writes(s);
   assert.deepEqual(w.slice(0, 2), [
     { method: "POST", url: "/v1/oauth/clients", body: { mcp: "https://mcp.linear.app/mcp" } },
-    { method: "POST", url: "/v1/oauth/start", body: { client: "mcp-linear-app", secret: "LINEAR", workspace: "desk" } },
+    { method: "POST", url: "/v1/oauth/start", body: { client: "mcp-linear-app", secret: "LINEAR", project: "desk" } },
   ]);
   assert.equal(byHand.code, 0, byHand.out);
   // The scopes the consent asks for are the ones registered (Codex, FOL-677).
@@ -524,11 +524,11 @@ test("secrets set --kind stores each shape the Connections form stores", async (
   for (const r of rs) assert.equal(r.code, 0, r.out);
   assert.equal(bad.code, 1);
   assert.deepEqual(writes(s).map((w) => w.body), [
-    { name: "CERT", file: "PEM\n", workspace: "blog-desk" },
-    { name: "BOX", ssh: { host: "box.example.com", user: "deploy", port: 2222, private_key: "KEY\n" }, workspace: "blog-desk" },
-    { name: "CRM", api: { base_url: "https://crm.example.com", headers: { Authorization: "Bearer x", "X-Org": "7" } }, workspace: "blog-desk" },
-    { name: "SA", service_account: { token_url: "https://oauth2.googleapis.com/token", issuer: "bot@x.iam", private_key: "PK", scope: "drive" }, workspace: "blog-desk" },
-    { name: "APP", oauth2: { token_url: "https://id.example.com/token", client_id: "c1", client_secret: "s1", grant_type: "client_credentials", extra: { scope: "read" } }, workspace: "blog-desk" },
+    { name: "CERT", file: "PEM\n", project: "blog-desk" },
+    { name: "BOX", ssh: { host: "box.example.com", user: "deploy", port: 2222, private_key: "KEY\n" }, project: "blog-desk" },
+    { name: "CRM", api: { base_url: "https://crm.example.com", headers: { Authorization: "Bearer x", "X-Org": "7" } }, project: "blog-desk" },
+    { name: "SA", service_account: { token_url: "https://oauth2.googleapis.com/token", issuer: "bot@x.iam", private_key: "PK", scope: "drive" }, project: "blog-desk" },
+    { name: "APP", oauth2: { token_url: "https://id.example.com/token", client_id: "c1", client_secret: "s1", grant_type: "client_credentials", extra: { scope: "read" } }, project: "blog-desk" },
   ]);
 });
 
@@ -546,9 +546,9 @@ test("secrets set --kind: Basic from a username and password, and a service acco
   s.close();
   for (const r of rs) assert.equal(r.code, 0, r.out);
   assert.deepEqual(writes(s).map((w) => w.body), [
-    { name: "LEGACY", api: { base_url: "https://old.example.com", headers: {}, basic: { username: "svc", password: "pa:ss" } }, workspace: "desk" },
-    { name: "SA_ANA", service_account: { token_url: "https://oauth2.googleapis.com/token", issuer: "bot@x.iam", private_key: "PK", scope: "drive", subject: "ana@acme.test" }, workspace: "desk" },
-    { name: "BANK_CERT", client_cert: { cert: "CERT\n", key: "KEY\n", export: true }, workspace: "desk" },
+    { name: "LEGACY", api: { base_url: "https://old.example.com", headers: {}, basic: { username: "svc", password: "pa:ss" } }, project: "desk" },
+    { name: "SA_ANA", service_account: { token_url: "https://oauth2.googleapis.com/token", issuer: "bot@x.iam", private_key: "PK", scope: "drive", subject: "ana@acme.test" }, project: "desk" },
+    { name: "BANK_CERT", client_cert: { cert: "CERT\n", key: "KEY\n", export: true }, project: "desk" },
   ]);
 });
 
@@ -1063,7 +1063,7 @@ test("identity: the issuer and subject to trust; secrets set --kind identity sto
   assert.equal(set.code, 0, set.out);
   assert.equal(bad.code, 1);
   assert.match(bad.out, /needs --audience/);
-  assert.deepEqual(writes(s).filter((w) => w.url === "/v1/secrets").map((w) => w.body), [{ name: "AWS_ID", identity: { audience: "sts.amazonaws.com" }, workspace: "desk" }]);
+  assert.deepEqual(writes(s).filter((w) => w.url === "/v1/secrets").map((w) => w.body), [{ name: "AWS_ID", identity: { audience: "sts.amazonaws.com" }, project: "desk" }]);
 });
 
 test("secrets set --kind client-cert --site binds it as it is stored, as the Connections form does", async () => {
@@ -1075,7 +1075,7 @@ test("secrets set --kind client-cert --site binds it as it is stored, as the Con
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(writes(s).map((w) => w.body), [
-    { name: "BANK_CERT", client_cert: { cert: "CERT\n", key: "KEY\n" }, workspace: "desk", sites: ["api.bank.example", "*.bank.example"] },
+    { name: "BANK_CERT", client_cert: { cert: "CERT\n", key: "KEY\n" }, project: "desk", sites: ["api.bank.example", "*.bank.example"] },
   ]);
   assert.match(r.out, /sent only to api\.bank\.example, \*\.bank\.example/);
 });

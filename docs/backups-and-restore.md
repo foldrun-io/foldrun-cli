@@ -136,7 +136,7 @@ foldrun backups request --what runs --at "2026-09-28 14:00" --to sales --note "a
 
 ```http
 POST /v1/organization/backups/requests
-{ "what": "runs", "workspace": "sales", "target": "2026-09-28 14:00", "note": "…" }
+{ "what": "runs", "project": "sales", "target": "2026-09-28 14:00", "note": "…" }
 ```
 
 Nothing is restored automatically. The organization restores the archive somewhere

@@ -181,3 +181,66 @@ export function startedCount(body) {
   }
   return "?";
 }
+
+/** The version from which requests name projects only by `project`,
+ *  `projects`, `allProjects` and `ifProjects` (foldrun-web
+ *  server/project-request-names.ts): older ones read the earlier names. */
+export const PROJECT_REQUEST_API = "2026-12-29";
+
+/** [today's name, the name before PROJECT_REQUEST_API]. */
+const PROJECT_REQUEST_NAMES = [["project", "workspace"], ["projects", "workspaces"], ["allProjects", "allWorkspaces"], ["ifProjects", "ifWorkspaces"]];
+
+/** The objects nested in a body whose names follow the top level's. */
+const PROJECT_REQUEST_NESTED = [
+  { method: "PATCH", path: /^\/v1\/me\/onboarding$/, at: "checklist" },
+  { method: "PATCH", path: /^\/v1\/me\/notifications$/, at: "preferences[]" },
+  { method: "POST", path: /^\/v1\/mcp\/oauth\/authorize$/, at: "shown" },
+];
+
+/** Doors whose bodies are another protocol's (MCP, A2A, inbound, /v1/messages). */
+const FOREIGN = /^\/v1\/(?:inbound(?:\/|$)|repos\/webhooks(?:\/|$)|a2a(?:\/|$)|mcp\/?$|messages(?:\/|$)|hooks\/)/;
+
+/** @param {any} o */
+function oldNames(o) {
+  if (!plain(o)) return o;
+  /** @type {Obj} */
+  const out = {};
+  for (const [k, v] of Object.entries(o)) out[PROJECT_REQUEST_NAMES.find(([next]) => next === k)?.[1] ?? k] = v;
+  return out;
+}
+
+/**
+ * A request written with today's project names, as a platform answering in
+ * `version` reads it: before PROJECT_REQUEST_API the body's and query's
+ * `project`, `projects`, `allProjects`, `ifProjects` go as `workspace`,
+ * `workspaces`, `allWorkspaces`, `ifWorkspaces` (every platform before it
+ * reads those; a platform from before 22 Dec 2026 reads no other). Anything
+ * that is not a JSON object body, and other protocols' doors, go as they are.
+ * @template B
+ * @param {string} version @param {string} method @param {URL} url @param {B} body
+ * @returns {{ url: URL, body: B | string }}
+ */
+export function projectRequestFor(version, method, url, body) {
+  if (version >= PROJECT_REQUEST_API || !url.pathname.startsWith("/v1/") || FOREIGN.test(url.pathname)) return { url, body };
+  let to = url;
+  for (const [next, old] of PROJECT_REQUEST_NAMES) {
+    if (!to.searchParams.has(next) || to.searchParams.has(old)) continue;
+    if (to === url) to = new URL(url);
+    for (const v of url.searchParams.getAll(next)) to.searchParams.append(old, v);
+    to.searchParams.delete(next);
+  }
+  if (typeof body !== "string" || !/"(?:project|projects|allProjects|ifProjects)"\s*:/.test(body)) return { url: to, body };
+  let parsed;
+  try { parsed = JSON.parse(body); } catch { return { url: to, body }; }
+  if (!plain(parsed)) return { url: to, body };
+  /** @type {Obj} */
+  const out = oldNames(parsed);
+  for (const n of PROJECT_REQUEST_NESTED) {
+    if (n.method !== method.toUpperCase() || !n.path.test(url.pathname)) continue;
+    const each = n.at.endsWith("[]");
+    const key = each ? n.at.slice(0, -2) : n.at;
+    if (each && Array.isArray(out[key])) out[key] = out[key].map(oldNames);
+    else if (!each && plain(out[key])) out[key] = oldNames(out[key]);
+  }
+  return { url: to, body: JSON.stringify(out) };
+}

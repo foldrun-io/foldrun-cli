@@ -24,7 +24,7 @@ test("issues lists them with count, reason and what to do; --to and --all reach 
   assert.match(r.out, /iss_abc123/);
   assert.match(r.out, /3× · first/);
   assert.match(r.out, /→ Read why it failed/);
-  assert.equal(s.seen[0].query.get("workspace"), "blog-desk");
+  assert.equal(s.seen[0].query.get("project"), "blog-desk");
   assert.equal(s.seen[0].query.get("status"), "active");
   assert.match(all.out, /\[resolved\]/);
 });
@@ -65,5 +65,5 @@ test("insights prints each problem with its cost, fix and evidence (FOL-72 step 
   assert.match(r.out, /→ Have crm_export return less\./);
   assert.match(r.out, /run-1#2/);
   assert.equal(s.seen[0]!.query.get("days"), "14");
-  assert.equal(s.seen[0]!.query.get("workspace"), "blog-desk");
+  assert.equal(s.seen[0]!.query.get("project"), "blog-desk");
 });

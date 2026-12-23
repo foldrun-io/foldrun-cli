@@ -39,7 +39,7 @@ import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCo
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
-import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount } from "./api-shapes.mjs";
+import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount, projectRequestFor } from "./api-shapes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
 
 /** The status line's command: koder's, unless another program called koder comes first on PATH — then
@@ -3223,7 +3223,7 @@ const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder fr
  * Bump it — and fix what changed — when the CLI is updated to a newer one.
  */
 const ORGANIZATION_API = "2026-12-24";
-export const API_VERSION = "2026-12-28";
+export const API_VERSION = "2026-12-29";
 
 /** The oldest version whose shapes this CLI still reads (api-shapes.mjs): a
  *  platform that answers only older ones is refused, not half-read. */
@@ -3463,6 +3463,9 @@ async function remoteFetch(url, apiPath, init = {}, { token, seconds: given, rou
         const { organization, ...fields } = JSON.parse(body);
         body = JSON.stringify({ ...fields, team: organization });
       }
+      // Requests are written with today's project names; a platform asked in
+      // an earlier version gets the names that version reads.
+      ({ url: endpoint, body } = projectRequestFor(headers["foldrun-version"], method, endpoint, body));
       return await fetch(endpoint, { ...rest, body, headers, signal: stop ? AbortSignal.any([stop, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms) });
     } catch (err) {
       const name = /** @type {any} */ (err)?.name;
@@ -6393,7 +6396,7 @@ async function siteLogin(positional, flags, layout) {
     const named = takeWorkspace([], layout);
     const scope = flags.organization === true ? undefined : flags.to ?? named ?? path.basename(process.env.FOLDRUN_WORKSPACE ?? process.cwd());
     if (remote) {
-      await remoteCall(remote, platformFlags, "/v1/secrets", { method: "PUT", body: JSON.stringify({ name, value, workspace: scope }) });
+      await remoteCall(remote, platformFlags, "/v1/secrets", { method: "PUT", body: JSON.stringify({ name, value, project: scope }) });
     } else {
       (await core()).setSecret("default", name, value, scope);
     }
@@ -6582,14 +6585,14 @@ async function secretWorkspacesCmd(args, flags, url, layout) {
   const workspaces = flags.all === true ? null : flags.none === true ? [] : named;
   // --if-projects a,b (or all, or none): the list read before. Refused (409)
   // when another admin changed it since, as Settings → Secrets & connections → Connections does.
-  /** @type {{ ifWorkspaces?: string[] | null }} */
+  /** @type {{ ifProjects?: string[] | null }} */
   const guard = {};
   if (flags["if-projects"] !== undefined) {
     const v = typeof flags["if-projects"] === "string" ? flags["if-projects"].trim() : "";
     if (!v) throw new Error("--if-projects takes the list you read: names (a,b), all (every project) or none");
-    guard.ifWorkspaces = v === "all" ? null : v === "none" ? [] : v.split(",").map((x) => x.trim()).filter(Boolean);
+    guard.ifProjects = v === "all" ? null : v === "none" ? [] : v.split(",").map((x) => x.trim()).filter(Boolean);
   }
-  const response = url ? await remoteCall(url, flags, "/v1/secrets", { method: "PATCH", body: JSON.stringify({ name, workspaces, ...guard }) }) : null;
+  const response = url ? await remoteCall(url, flags, "/v1/secrets", { method: "PATCH", body: JSON.stringify({ name, projects: workspaces, ...guard }) }) : null;
   const stored = response ? response.projects ?? response.workspaces : await localSetWorkspaces(name, workspaces, layout, guard);
   console.log(`\n  ${c.green("✓")} ${describe(stored)}\n`);
   return 0;
@@ -6730,7 +6733,7 @@ async function secretsCmd(positional, flags, layout) {
     }
     const sites = flags.clear === true ? [] : given;
     const stored = url
-      ? (await remoteCall(url, flags, "/v1/secrets", { method: "PATCH", body: JSON.stringify({ name, sites, workspace: scope }) })).sites
+      ? (await remoteCall(url, flags, "/v1/secrets", { method: "PATCH", body: JSON.stringify({ name, sites, project: scope }) })).sites
       : await localSetSites(name, sites, scope);
     console.log(stored.length
       ? `\n  ${c.green("✓")} ${name} is sent only to ${stored.join(", ")} — on the platform the egress proxy fills it, and it never enters a sandbox\n`
@@ -6743,7 +6746,7 @@ async function secretsCmd(positional, flags, layout) {
     // workspaces, sent with the value so it is never open in between.
     const limitTo = workspacesFlag(flags);
     if (limitTo !== undefined && scope) throw new Error("--projects limits an organization secret — add --organization (a project's own secret is that project's already)");
-    const withLimit = limitTo !== undefined ? { workspaces: limitTo } : {};
+    const withLimit = limitTo !== undefined ? { projects: limitTo } : {};
     /** @returns {Promise<{ k: any, limit: object }>} — typed loosely, as limitingCore is. */
     const localLimit = async () => {
       if (limitTo === undefined) return { k: await core(), limit: {} };
@@ -6758,7 +6761,7 @@ async function secretsCmd(positional, flags, layout) {
       // Connections form does for a client certificate). It used to be
       // dropped here without a word.
       const sites = siteFlags(flags);
-      if (url) await remoteCall(url, flags, "/v1/secrets", { method: "PUT", body: JSON.stringify({ name, ...body, workspace: scope, ...(sites.length ? { sites } : {}), ...withLimit }) });
+      if (url) await remoteCall(url, flags, "/v1/secrets", { method: "PUT", body: JSON.stringify({ name, ...body, project: scope, ...(sites.length ? { sites } : {}), ...withLimit }) });
       else {
         const { k, limit } = await localLimit();
         local(k, name, body, scope, limit);
@@ -6790,7 +6793,7 @@ async function secretsCmd(positional, flags, layout) {
       if (url) {
         await remoteCall(url, flags, "/v1/secrets", {
           method: "PUT",
-          body: JSON.stringify({ name, oauth2: config, workspace: scope, ...withLimit }),
+          body: JSON.stringify({ name, oauth2: config, project: scope, ...withLimit }),
         });
       } else {
         const { k, limit } = await localLimit();
@@ -6807,7 +6810,7 @@ async function secretsCmd(positional, flags, layout) {
     if (url) {
       await remoteCall(url, flags, "/v1/secrets", {
         method: "PUT",
-        body: JSON.stringify({ name, value, workspace: scope, ...(sites.length ? { sites } : {}), ...withLimit }),
+        body: JSON.stringify({ name, value, project: scope, ...(sites.length ? { sites } : {}), ...withLimit }),
       });
     } else {
       const { k, limit } = await localLimit();
@@ -6826,7 +6829,7 @@ async function secretsCmd(positional, flags, layout) {
     if (url) {
       ({ revoked } = await remoteCall(url, flags, "/v1/secrets", {
         method: "DELETE",
-        body: JSON.stringify({ name, workspace: scope }),
+        body: JSON.stringify({ name, project: scope }),
       }));
     } else {
       // As the platform does it: deleted first, then its grant revoked at the
@@ -7459,7 +7462,7 @@ async function connect(positional, flags) {
     try {
       started = await remoteCall(url, flags, "/v1/oauth/reconnect", {
         method: "POST",
-        body: JSON.stringify({ secret: name, workspace: workspaceName, provider: providerName }),
+        body: JSON.stringify({ secret: name, project: workspaceName, provider: providerName }),
       });
     } catch (err) {
       if (err.status !== 404) throw err;
@@ -7677,8 +7680,8 @@ async function connect(positional, flags) {
   // Store: the refresh recipe when there is one, the bare token otherwise.
   /** @type {any} */
   const body = payload.refresh_token
-    ? { name, oauth2: { ...signer, ...(dpopKey ? { dpop_key: dpopKey } : {}), token_url: tokenUrl, refresh_token: payload.refresh_token, ...(revocationUrl ? { revocation_url: revocationUrl } : {}), ...(Object.keys(payload.fields).length ? { fields: payload.fields } : {}) }, workspace: workspaceName, scopes, ...(payload.refresh_token_expires_in ? { refresh_token_expires_in: payload.refresh_token_expires_in } : {}) }
-    : { name, value: payload.access_token, workspace: workspaceName };
+    ? { name, oauth2: { ...signer, ...(dpopKey ? { dpop_key: dpopKey } : {}), token_url: tokenUrl, refresh_token: payload.refresh_token, ...(revocationUrl ? { revocation_url: revocationUrl } : {}), ...(Object.keys(payload.fields).length ? { fields: payload.fields } : {}) }, project: workspaceName, scopes, ...(payload.refresh_token_expires_in ? { refresh_token_expires_in: payload.refresh_token_expires_in } : {}) }
+    : { name, value: payload.access_token, project: workspaceName };
   if (url) {
     // The same PUT `secrets set` makes. A store that fails here has spent the
     // consent — the code is single-use and nothing secret is kept locally —
@@ -8761,7 +8764,7 @@ async function keysCmd(positional, flags) {
     if (configureClaude) {
       if (flags.role !== undefined && !["viewer", "editor", "admin"].includes(flags.role)) throw new Error("--role must be viewer, editor or admin");
       body.role = flags.role ?? "viewer";
-      body.workspaces = [];
+      body.projects = [];
     }
     // --expires 30d|90d|365d|never (--forever is never); unsaid, 90 days —
     // the dashboard's default since it was built, and the CLI's since
@@ -8781,7 +8784,7 @@ async function keysCmd(positional, flags) {
     if (typeof scope === "string") {
       const names = scope.split(",").map((w) => w.trim()).filter(Boolean);
       if (scope !== "all" && !names.length) throw new Error("no project named — `--to <project>` or `--projects a,b`");
-      body.workspaces = scope === "all" ? null : names;
+      body.projects = scope === "all" ? null : names;
     }
     // --require-customer (FOL-168): every run the key starts must name one.
     if (flags["require-customer"] === true) body.requireCustomer = true;
@@ -8807,15 +8810,15 @@ async function keysCmd(positional, flags) {
       throw new Error(`the platform made ${made.id} without model access — it was revoked; this platform does not give API keys model access yet`);
     }
     if (configureClaude && (made.role !== body.role ||
-        (Array.isArray(body.workspaces) && (!Array.isArray(madeProjects) || madeProjects.some((name) => !body.workspaces.includes(name)))))) {
+        (Array.isArray(body.projects) && (!Array.isArray(madeProjects) || madeProjects.some((name) => !body.projects.includes(name)))))) {
       const revoked = await remoteCall(url, flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: made.id }) })
         .then(() => true, () => false);
       throw new Error(`the platform made ${made.id} with unexpected permissions; ${revoked ? "the key was revoked" : "revoke it with keys revoke " + made.id}. Claude Code's settings were not written.`);
     }
     // Asked to scope it, told it is not scoped: never hand that key out.
-    if (Array.isArray(body.workspaces) && madeProjects === null) {
+    if (Array.isArray(body.projects) && madeProjects === null) {
       await remoteCall(url, flags, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: made.id }) }).catch(() => {});
-      throw new Error(`the platform made ${made.id} for every project, not ${body.workspaces.join(",")} — it was revoked; this platform cannot scope a key`);
+      throw new Error(`the platform made ${made.id} for every project, not ${body.projects.join(",")} — it was revoked; this platform cannot scope a key`);
     }
     console.log(`\n  ${c.green("✓")} ${c.bold(arg)}  ${c.dim(made.id)}${made.expiresAt ? c.dim(`  expires ${made.expiresAt.slice(0, 10)}`) : ""}${made.modelAccess ? c.dim(`  models: ${modelAccessLine(made.modelAccess)}`) : ""}\n`);
     if (made.key == null) return lostSecret(made.id);
@@ -8989,8 +8992,8 @@ async function keysCreateA2a(url, label, flags) {
   if (typeof flags.to !== "string" || !flags.to) throw new Error("which project? `foldrun keys create <label> --a2a --to <project> --flows <flow,…>`");
   const flows = typeof flags.flows === "string" ? [...new Set(flags.flows.split(",").map((f) => f.trim()).filter(Boolean))] : [];
   if (!flows.length) throw new Error(`which flows may it call? --flows <flow,…> — \`foldrun a2a ls --to ${flags.to}\` lists what ${flags.to} publishes`);
-  /** @type {{ label: string, purpose?: string, workspace: string, flows: string[], [k: string]: unknown }} */
-  const body = { label, purpose: "a2a", workspace: flags.to, flows };
+  /** @type {{ label: string, purpose?: string, project: string, flows: string[], [k: string]: unknown }} */
+  const body = { label, purpose: "a2a", project: flags.to, flows };
   // A service account's key (In/Out S2): the project's, not yours — it outlives you, at most 90 days.
   if (flags.service !== undefined && (typeof flags.service !== "string" || !flags.service)) throw new Error(`--service takes a service account's name — \`${ownExe()} keys service ls --to ${flags.to}\``);
   // A service key's lifetime is the account's rule (90 days at most): a flag that cannot be honoured is refused, never dropped (Codex).
@@ -9941,7 +9944,7 @@ async function auditCmd(positional, flags) {
   if (!url) throw new Error(NOT_SIGNED_IN);
   const q = new URLSearchParams();
   q.set("since", typeof flags.since === "string" ? flags.since : "7d");
-  for (const [flag, param] of [["until", "until"], ["action", "action"], ["actor", "actor"], ["to", "workspace"], ["limit", "limit"]]) {
+  for (const [flag, param] of [["until", "until"], ["action", "action"], ["actor", "actor"], ["to", "project"], ["limit", "limit"]]) {
     if (typeof flags[flag] === "string") q.set(param, flags[flag]);
   }
   if (positional[0]) q.set("action", positional[0]);
@@ -14908,7 +14911,7 @@ async function runViewsEditCmd([verb, ...rest], flags) {
  *  with evidence, what they cost and what to do — GET /v1/insights. */
 async function insightsCmd(flags) {
   const url = platformFor(flags, "insights");
-  const qs = new URLSearchParams({ ...(flags.days !== undefined ? { days: String(flags.days) } : {}), ...(typeof flags.to === "string" ? { workspace: flags.to } : {}) });
+  const qs = new URLSearchParams({ ...(flags.days !== undefined ? { days: String(flags.days) } : {}), ...(typeof flags.to === "string" ? { project: flags.to } : {}) });
   const { insights = [], days = 7 } = await remoteCall(url, flags, `/v1/insights${qs.size ? `?${qs}` : ""}`);
   if (flags.json === true) return console.log(JSON.stringify(insights, null, 2)), 0;
   if (!insights.length) {
@@ -15110,7 +15113,7 @@ async function mcpMachineClientsCmd(sub, rest, flags) {
   const body = {
     name: rest[0],
     role: typeof flags.role === "string" ? flags.role : "viewer",
-    ...(workspaces ? { workspaces } : {}),
+    ...(workspaces ? { projects: workspaces } : {}),
     access: flags.write === true ? "write" : "read",
     token_auth: auth,
     ...(auth === "private_key_jwt" ? { jwks: JSON.parse(fs.readFileSync(flags["jwks-file"], "utf8")) } : {}),
@@ -15198,7 +15201,7 @@ async function inboxCmd(positional, flags) {
     if (action === "read" && !ids.length && flags.all === true) {
       const q = new URLSearchParams({ bucket: flags.organization === true ? "organization" : flags.started === true ? "started" : flags.mine === true ? "mine" : "all" });
       if (typeof flags.kind === "string") q.set("kind", flags.kind);
-      if (typeof flags.project === "string") q.set("workspace", flags.project);
+      if (typeof flags.project === "string") q.set("project", flags.project);
       const view = await remoteCall(url, flags, `/v1/me/inbox?${q}`);
       const unread = (view.items ?? []).filter((i) => !i.read).map((i) => i.id);
       for (let i = 0; i < unread.length; i += 200) {
@@ -15219,7 +15222,7 @@ async function inboxCmd(positional, flags) {
   else if (flags.mine === true) q.set("bucket", "mine");
   if (flags.dismissed === true) q.set("dismissed", "1");
   if (typeof flags.kind === "string") q.set("kind", flags.kind);
-  if (typeof flags.project === "string") q.set("workspace", flags.project);
+  if (typeof flags.project === "string") q.set("project", flags.project);
   const view = await remoteCall(url, flags, `/v1/me/inbox${q.size ? `?${q}` : ""}`);
   const items = (view.items ?? []).filter((i) => (flags.unread === true ? !i.read : true));
   if (flags.json) {
@@ -15275,7 +15278,7 @@ async function issuesCmd(positional, flags, layout) {
     return 0;
   }
   const status = typeof flags.status === "string" ? flags.status : flags.all === true ? "all" : "active";
-  const qs = new URLSearchParams({ status, ...(typeof flags.to === "string" ? { workspace: flags.to } : {}) });
+  const qs = new URLSearchParams({ status, ...(typeof flags.to === "string" ? { project: flags.to } : {}) });
   const { issues = [] } = await remoteCall(url, flags, `/v1/issues?${qs}`);
   if (flags.json === true) return console.log(JSON.stringify(issues, null, 2)), 0;
   if (!issues.length) {
@@ -38929,7 +38932,7 @@ async function webhookSubscriptionsCmd(positional, flags) {
       method: "POST",
       // A --projects given empty is sent as given, for the API to refuse:
       // dropped, it would mean every project (Codex review).
-      body: JSON.stringify({ url: target, events, ...(flags.projects !== undefined ? { workspaces: workspaces ?? [] } : {}), ...(typeof flags.description === "string" ? { description: flags.description } : {}) }),
+      body: JSON.stringify({ url: target, events, ...(flags.projects !== undefined ? { projects: workspaces ?? [] } : {}), ...(typeof flags.description === "string" ? { description: flags.description } : {}) }),
     });
     if (json) return out(r), 0;
     console.log(`\n  ${c.green("✓")} subscribed`);
@@ -38953,7 +38956,7 @@ async function webhookSubscriptionsCmd(positional, flags) {
     if (typeof flags.receiver === "string") patch.url = flags.receiver;
     if (flags.events !== undefined) patch.events = listFlag(flags.events) ?? [];
     // `*` for every project: not a name a project can have, unlike `all`.
-    if (flags.projects !== undefined) patch.workspaces = flags.projects === "*" ? null : listFlag(flags.projects) ?? [];
+    if (flags.projects !== undefined) patch.projects = flags.projects === "*" ? null : listFlag(flags.projects) ?? [];
     if (typeof flags.description === "string") patch.description = flags.description || null;
     if (flags.enabled !== undefined) {
       if (flags.enabled !== "true" && flags.enabled !== "false") throw new Error("--enabled true|false");
@@ -39002,7 +39005,7 @@ async function notificationsCmd(positional, flags) {
     if (!category || !["on", "off"].includes(value ?? "")) {
       throw new Error("`foldrun notifications set <category> on|off` (--to <project> for one project) — `foldrun notifications` lists the categories");
     }
-    const body = { category, enabled: value === "on", ...(typeof flags.to === "string" ? { workspace: flags.to } : {}) };
+    const body = { category, enabled: value === "on", ...(typeof flags.to === "string" ? { project: flags.to } : {}) };
     const r = await remoteCall(url, flags, "/v1/me/notifications", { method: "PATCH", body: JSON.stringify(body) });
     const cat = (r.categories ?? []).find((x) => x.category === category);
     console.log(`\n  ${c.green("✓")} ${c.bold(cat?.label ?? category)} ${value}${typeof flags.to === "string" ? ` for ${flags.to}` : ""}  ${c.dim(`for ${r.email}`)}\n`);
@@ -39280,7 +39283,7 @@ async function onboardingCmd(flags) {
   const url = platformFor(flags, "onboarding");
   const ws = typeof flags.to === "string" && flags.to ? flags.to : null;
   if (flags.to !== undefined && !ws) throw new Error("`foldrun onboarding --to <project>` — name the project whose checklist you want");
-  const o = await remoteCall(url, flags, `/v1/me/onboarding${ws ? `?workspace=${encodeURIComponent(ws)}` : ""}`);
+  const o = await remoteCall(url, flags, `/v1/me/onboarding${ws ? `?project=${encodeURIComponent(ws)}` : ""}`);
   if (flags.json === true) {
     console.log(JSON.stringify(o, null, 2));
     return 0;
@@ -39330,7 +39333,7 @@ async function backupsCmd(positional, flags) {
     const body = {
       what,
       target: flags.at,
-      workspace: typeof flags.to === "string" ? flags.to : null,
+      project: typeof flags.to === "string" ? flags.to : null,
       backupId: typeof flags.backup === "string" ? flags.backup : null,
       note: typeof flags.note === "string" ? flags.note : null,
     };
@@ -39935,7 +39938,7 @@ async function flowDraftCmd(positional, flags, layout) {
 async function assistantHistoryCmd(url, flags) {
   const q = new URLSearchParams();
   if (typeof flags.q === "string" && flags.q.trim()) q.set("q", flags.q.trim());
-  if (typeof flags.project === "string") q.set("workspace", flags.project);
+  if (typeof flags.project === "string") q.set("project", flags.project);
   if (typeof flags.limit === "string") q.set("limit", flags.limit);
   const d = await remoteCall(url, flags, `/v1/assistant/conversations${q.size ? `?${q}` : ""}`);
   const list = d.conversations ?? [];
@@ -40615,7 +40618,7 @@ async function connectFromClient(name, flags) {
   if (flags.device === true) {
     // The platform asks the provider for a device code and stores the grant
     // when a poll finds it approved (POST /v1/oauth/device, …/device/<id>).
-    const d = await remoteCall(url, flags, "/v1/oauth/device", { method: "POST", body: JSON.stringify({ client: flags.client, secret: name, ...(workspace ? { workspace } : {}), ...scopes }) });
+    const d = await remoteCall(url, flags, "/v1/oauth/device", { method: "POST", body: JSON.stringify({ client: flags.client, secret: name, ...(workspace ? { project: workspace } : {}), ...scopes }) });
     showDeviceCode(d);
     let interval = Number(env("FOLDRUN_DEVICE_POLL_S") ?? d.interval ?? 5);
     for (;;) {
@@ -40629,7 +40632,7 @@ async function connectFromClient(name, flags) {
     }
   }
   // Not served on the API host: the dashboard's address (appFor).
-  const started = await remoteCall(appFor(url, flags), flags, "/v1/oauth/start", { method: "POST", body: JSON.stringify({ client: flags.client, secret: name, ...(workspace ? { workspace } : {}), ...scopes }) });
+  const started = await remoteCall(appFor(url, flags), flags, "/v1/oauth/start", { method: "POST", body: JSON.stringify({ client: flags.client, secret: name, ...(workspace ? { project: workspace } : {}), ...scopes }) });
   const opened = flags["no-browser"] === true || !process.stdout.isTTY ? false : await openInBrowser(started.url);
   // The platform answers a hand-off page: a signed-in person accepts the
   // connection there, then the provider's consent runs in that browser.
@@ -41641,7 +41644,7 @@ async function teamInviteCmd(positional, flags) {
   if (!["viewer", "editor", "admin"].includes(role)) throw new Error("--role is viewer, editor or admin (owner is transferred, in the browser)");
   if (flags.none === true) throw new Error("an invite opens some projects: --projects <names>, or --all for every one");
   const workspaces = memberScopeFlag(flags);
-  const body = { role, ...(workspaces !== undefined ? { workspaces } : {}), ...(email ? { email } : {}), ...(flags["no-send"] === true ? { send: false } : {}) };
+  const body = { role, ...(workspaces !== undefined ? { projects: workspaces } : {}), ...(email ? { email } : {}), ...(flags["no-send"] === true ? { send: false } : {}) };
   const r = await remoteCall(url, flags, "/v1/organization", { method: "POST", body: JSON.stringify(body) });
   if (flags.json === true) {
     console.log(JSON.stringify({ ...r, link: r.path ? new URL(r.path, url).toString() : null }, null, 2));
@@ -41675,13 +41678,13 @@ async function teamRoleCmd(positional, flags) {
 }
 
 /** `foldrun organization access <email|id> --projects a,b | --all | --none` —
- *  PATCH /v1/organization/members/<id> { workspaces }. Never wider than yours. */
+ *  PATCH /v1/organization/members/<id> { projects }. Never wider than yours. */
 async function teamAccessCmd(positional, flags) {
   const url = platformFor(flags, "organization access");
   const workspaces = memberScopeFlag(flags);
   if (workspaces === undefined) throw new Error("which projects? `foldrun organization access <email|id> --projects a,b` (or --all, or --none)");
   const m = await memberNamed(url, flags, positional[0], "access");
-  const r = await remoteCall(url, flags, `/v1/organization/members/${enc(m.id)}`, { method: "PATCH", body: JSON.stringify({ workspaces }) });
+  const r = await remoteCall(url, flags, `/v1/organization/members/${enc(m.id)}`, { method: "PATCH", body: JSON.stringify({ projects: workspaces }) });
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
     return 0;

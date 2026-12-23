@@ -54,6 +54,7 @@ The versions so far:
 
 | Version | What changed |
 |---|---|
+| `2026-12-29` | Requests use project field names: `?project=` and the body fields `project`, `projects`, `allProjects` and `ifProjects` (were `workspace`, `workspaces`, `allWorkspaces` and `ifWorkspaces`). The old names are deprecated: every pin may still send them until the [sunset](#old-paths-for-30-days) of the old routes, with `Deprecation` and `Sunset` headers; after it an old name is a `400` that names the new one. The audit action `secret.workspaces` is `secret.projects`; earlier pins see `secret.workspaces`. See [project request fields](#project-request-fields). |
 | `2026-12-27` | HTTP JSON responses use project and organization field names. Earlier pins receive their previous response names. |
 | `2026-12-25` | New Claude Code keys use `modelAccess` on an API key. Requests to create or rotate the older gateway-only kind return 400 on every pin. |
 | `2026-12-24` | Organization and project replace older names in API fields, OAuth scopes and audit actions. Earlier pins receive the legacy response fields and audit action names on supported endpoints. The renamed routes take effect for every pin; the old paths answer as deprecated aliases for 30 days ([old paths](#old-paths-for-30-days)). See [request fields by version](#organization-request-fields). |
@@ -73,7 +74,7 @@ The versions so far:
 | `2026-10-26` | `GET /v1/organization/usage`: `ledger.providerCostUsd` and `ledger.marginUsd` are withdrawn. They were the platform's own accounting of your lines, not part of your organization. A caller pinned to `2026-10-01` still gets both keys, as `null`: the values are withheld, not reproduced. |
 | `2026-10-01` | The first dated version. CLIs released before 16 Dec 2026 send it. Subsequent CLIs pinned `2026-12-14`, `2026-12-16` and then `2026-12-17`. |
 
-The CLI now sends `2026-12-27`. If an older platform refuses that pin, the
+The CLI now sends `2026-12-29`. If an older platform refuses that pin, the
 CLI retries with the newest version both support, back to `2026-10-01`. For a platform before the organization rename, the CLI also uses the earlier route paths and filter values. An older pin on a current server selects the older request and response fields where supported. The server still expects the current route paths. Attachment requests use an explicit pin and are exempt from automatic fallback.
 When there is no common version, the command exits with status 1:
 a platform older than the CLI names the CLI released with it
@@ -92,6 +93,35 @@ On the current server, send `account` with a pin before `2026-12-24` and
 
 The deployed storefront can still send an unversioned signed request with
 `account`. Its successful response uses the `2026-12-23` contract.
+
+### Project request fields
+
+From `2026-12-29`, requests name projects the way answers have since
+`2026-12-27`:
+
+- the query parameter `?project=` (was `?workspace=`) on `GET /v1/secrets`,
+  `/v1/audit`, `/v1/insights`, `/v1/issues`, `/v1/me/inbox`,
+  `/v1/me/onboarding`, `/v1/assistant/conversations`, `/v1/identity` and
+  `/v1/organization/jobs`;
+- the body field `project` (was `workspace`) on `/v1/secrets` (PUT, PATCH,
+  DELETE), `POST /v1/keys`, `POST /v1/oauth/start`, `/v1/oauth/device`,
+  `/v1/oauth/reconnect`, `PATCH /v1/me/notifications` (also in each of
+  `preferences`), `POST /v1/organization/backups/requests` and
+  `POST /v1/organization/telemetry/test`, and `checklist.project` on
+  `PATCH /v1/me/onboarding`;
+- `projects` (was `workspaces`) on `POST /v1/keys`, `POST /v1/organization`,
+  `PATCH /v1/organization/members/<id>`, `/v1/secrets` (PUT, PATCH),
+  `POST /v1/webhooks`, `PATCH /v1/webhooks/<id>`, `POST /v1/mcp/clients` and
+  `POST /v1/mcp/oauth/authorize`, with `shown.projects` and
+  `shown.allProjects` (were `shown.workspaces`, `shown.allWorkspaces`) there;
+- `ifProjects` (was `ifWorkspaces`) on `PATCH /v1/secrets`.
+
+The old names are deprecated, on the same clock as the
+[old paths](#old-paths-for-30-days): until the sunset, every pin may still
+send them, and the answer carries `Deprecation` and `Sunset` headers (no
+`Sunset` while the date is not set). After the sunset an old name is a `400`
+that names the new one, on every pin. Sending both names of one field is
+always a `400`. Answers are unchanged.
 
 ### Deprecation policy
 

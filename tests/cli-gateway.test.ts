@@ -88,7 +88,7 @@ test("keys create --model-access --claude-code writes the URL and key into a new
   const fetch = t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
     assert.equal(url.pathname, "/v1/keys");
     assert.equal(init.method, "POST");
-    assert.deepEqual(JSON.parse(String(init.body)), { label: "laptop", role: "viewer", workspaces: [], expires: "90d", modelAccess: { capUsd: 20 } });
+    assert.deepEqual(JSON.parse(String(init.body)), { label: "laptop", role: "viewer", projects: [], expires: "90d", modelAccess: { capUsd: 20 } });
     return Response.json(gw()["POST /v1/keys"]());
   });
   const output = t.mock.method(console, "log", () => {});
@@ -152,7 +152,7 @@ test("--claude-code accepts explicit project and role grants, and revokes a key 
       return Response.json({ ok: true });
     }
     return Response.json(asked.label === "broad" ? { ...made, role: "editor", workspaces: null }
-      : { ...made, role: asked.role, workspaces: asked.workspaces });
+      : { ...made, role: asked.role, workspaces: asked.projects });
   });
   const output = t.mock.method(console, "log", () => {});
   const create = (label: string, scope: { role?: string; to?: string } = {}) => run("keys", ["create", label], {
@@ -165,7 +165,7 @@ test("--claude-code accepts explicit project and role grants, and revokes a key 
   await assert.rejects(create("invalid", { role: "typo" }), /--role must be viewer, editor or admin/);
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(await create("scoped", { role: "editor", to: "desk" }), 0);
-  assert.deepEqual(JSON.parse(String(fetch.mock.calls[2].arguments[1]?.body)), { label: "scoped", role: "editor", expires: "90d", workspaces: ["desk"], modelAccess: {} });
+  assert.deepEqual(JSON.parse(String(fetch.mock.calls[2].arguments[1]?.body)), { label: "scoped", role: "editor", expires: "90d", projects: ["desk"], modelAccess: {} });
   assert.ok(fs.existsSync(file));
 });
 

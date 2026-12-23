@@ -32,7 +32,7 @@ test("share: a person not in the account is invited as an editor of this project
   s.close();
   assert.equal(r.code, 0, r.out);
   const post = s.seen.find((x) => x.method === "POST" && x.url === "/v1/organization")!;
-  assert.deepEqual(JSON.parse(post.body), { email: "ben@x.io", role: "editor", workspaces: ["desk"] });
+  assert.deepEqual(JSON.parse(post.body), { email: "ben@x.io", role: "editor", projects: ["desk"] });
   assert.match(r.out, /foldrun sessions join acme\/desk/);
 });
 
@@ -46,7 +46,7 @@ test("share: a member without this project is given it, nobody is re-invited", a
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.ok(!s.seen.some((x) => x.method === "POST" && x.url === "/v1/organization"));
-  assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "PATCH")!.body), { workspaces: ["other", "desk"] });
+  assert.deepEqual(JSON.parse(s.seen.find((x) => x.method === "PATCH")!.body), { projects: ["other", "desk"] });
 });
 
 test("share: a viewer already in the project is told the command that lets them take turns", async () => {

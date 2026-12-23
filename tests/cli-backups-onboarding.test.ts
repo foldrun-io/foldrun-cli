@@ -60,7 +60,7 @@ test("onboarding --to <workspace> asks for that workspace's checklist and prints
   const r = await at(s.url, "onboarding", "--to", "desk");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.ok(s.seen.some((x) => x.method === "GET" && x.url === "/v1/me/onboarding" && x.query.get("workspace") === "desk"), JSON.stringify(s.seen));
+  assert.ok(s.seen.some((x) => x.method === "GET" && x.url === "/v1/me/onboarding" && x.query.get("project") === "desk"), JSON.stringify(s.seen));
   assert.match(r.out, /desk checklist\s+1 of 2/);
   assert.match(r.out, /✓ Run a flow to the end/);
   assert.match(r.out, /○ Add an eval/);
@@ -105,7 +105,7 @@ test("backups request sends what, when and where; refuses without --what or --at
   const r = await at(s.url, "backups", "request", "--what", "runs", "--at", "2026-09-28 14:00", "--to", "desk", "--note", "lost a run");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(posts(s), [{ url: "/v1/organization/backups/requests", body: { what: "runs", target: "2026-09-28 14:00", workspace: "desk", backupId: null, note: "lost a run" } }]);
+  assert.deepEqual(posts(s), [{ url: "/v1/organization/backups/requests", body: { what: "runs", target: "2026-09-28 14:00", project: "desk", backupId: null, note: "lost a run" } }]);
   assert.match(r.out, /asked/);
   assert.match(r.out, /emailed/);
 });

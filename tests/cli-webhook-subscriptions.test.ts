@@ -50,7 +50,7 @@ test("add posts url, events and projects, and prints the secret once", async () 
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.equal(s.seen[0].method, "POST");
-  assert.deepEqual(JSON.parse(s.seen[0].body), { url: "https://hooks.example.com/in", events: ["failed", "completed"], workspaces: ["desk", "seo"], description: "ops" });
+  assert.deepEqual(JSON.parse(s.seen[0].body), { url: "https://hooks.example.com/in", events: ["failed", "completed"], projects: ["desk", "seo"], description: "ops" });
   assert.ok(r.out.includes(SECRET));
   assert.match(r.out, /shown once/);
 });
@@ -69,7 +69,7 @@ test("set sends only what it names; --receiver is the new url, --url stays the p
   const r = await at(s.url, "webhooks", "subscriptions", "set", "whs_1", "--receiver", "https://new.example/in", "--projects", "*", "--enabled", "false", "--rotate-secret");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body), { url: "https://new.example/in", workspaces: null, enabled: false, rotateSecret: true });
+  assert.deepEqual(JSON.parse(s.seen[0].body), { url: "https://new.example/in", projects: null, enabled: false, rotateSecret: true });
   assert.ok(r.out.includes(SECRET));
   const none = await at(s.url, "webhooks", "subscriptions", "set", "whs_1");
   assert.notEqual(none.code, 0);
@@ -130,7 +130,7 @@ test("add with --workspaces given empty sends it empty, for the platform to refu
   const s = await serve({ "POST /v1/webhooks": () => ({ subscription: sub(), secret: SECRET }) });
   await at(s.url, "webhooks", "subscriptions", "add", "https://hooks.example.com/in", "--events", "failed", "--projects", "");
   s.close();
-  assert.deepEqual(JSON.parse(s.seen[0].body).workspaces, []);
+  assert.deepEqual(JSON.parse(s.seen[0].body).projects, []);
 });
 
 test("spellings that would quietly mean every project, the wrong log or an unchanged receiver are refused before any call", async () => {
@@ -183,7 +183,7 @@ test("set --workspaces all names a project called all; only '*' widens to every 
   const s = await serve({ "PATCH /v1/webhooks/whs_1": () => ({ subscription: sub() }) });
   await at(s.url, "webhooks", "subscriptions", "set", "whs_1", "--projects", "all");
   s.close();
-  assert.deepEqual(JSON.parse(s.seen[0].body), { workspaces: ["all"] });
+  assert.deepEqual(JSON.parse(s.seen[0].body), { projects: ["all"] });
 });
 
 test("a bare --profile is refused, and a receiver's answer prints without terminal controls", async () => {

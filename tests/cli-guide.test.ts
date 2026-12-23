@@ -132,14 +132,15 @@ test("the bundled docs are the customer's: no design records, no operator routes
 test("the bundled API guide distinguishes issue and secret inputs from current response fields", () => {
   const api = fs.readFileSync(path.join(import.meta.dirname, "..", "docs", "api.md"), "utf8");
   const row = (route: string) => api.split("\n").find((line) => line.startsWith(`| \`${route}\` |`)) ?? "";
-  const issues = row("/v1/issues?status=&workspace=");
-  assert.match(issues, /`workspace` filters issues by project/);
+  const issues = row("/v1/issues?status=&project=");
+  assert.match(issues, /`project` filters issues by project/);
   assert.match(issues, /`project`\/`projects`/);
-  const secrets = row("/v1/secrets?workspace=");
-  assert.match(secrets, /PATCH also takes `workspaces`/);
-  assert.match(secrets, /PUT takes the same `workspaces`/);
+  const secrets = row("/v1/secrets?project=");
+  assert.match(secrets, /PATCH also takes `projects`/);
+  assert.match(secrets, /PUT takes the same `projects`/);
   assert.match(secrets, /responses use `projects` from `2026-12-27`/);
-  assert.match(secrets, /audited as `secret\.workspaces` \(PATCH\)/);
+  assert.match(secrets, /audited as `secret\.projects` \(PATCH; `secret\.workspaces` to a caller pinned before `2026-12-29`\)/);
+  assert.match(secrets, /The previous names `workspace`, `workspaces` and `ifWorkspaces` \(and `\?workspace=`\) are deprecated/);
 });
 
 test("the CLI's own words name the platform's operator, never a super admin", () => {

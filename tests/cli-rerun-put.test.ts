@@ -116,11 +116,11 @@ test("keys create --workspaces narrows the key, and 'all' asks for every workspa
   const s = await serve({ "POST /v1/keys": () => ({ ok: true, key: "mda_x", id: "k1", prefix: "mda_x", role: "editor", workspaces: ["rank-desk"] }) });
   const narrow = await at(s.url, "keys", "create", "ci", "--projects", "rank-desk,blog-desk");
   assert.equal(narrow.code, 0, narrow.out);
-  assert.deepEqual(JSON.parse(s.seen[0].body).workspaces, ["rank-desk", "blog-desk"]);
+  assert.deepEqual(JSON.parse(s.seen[0].body).projects, ["rank-desk", "blog-desk"]);
   const all = await at(s.url, "keys", "create", "ci", "--projects", "all");
   s.close();
   assert.equal(all.code, 0, all.out);
-  assert.equal(JSON.parse(s.seen[1].body).workspaces, null);
+  assert.equal(JSON.parse(s.seen[1].body).projects, null);
 });
 
 test("invoke --once sends the idempotency key", async () => {
