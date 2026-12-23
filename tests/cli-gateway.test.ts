@@ -8,6 +8,7 @@ import { API_VERSION, run } from "../src/commands.mjs";
 import { serve, at, cli, raw, failing } from "./fake-platform.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,6 +20,9 @@ import path from "node:path";
   fs.symlinkSync(path.join(import.meta.dirname, "..", "bin", "koder.mjs"), path.join(bin, "koder"));
   process.env.PATH = [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter);
 }
+
+/** What `/usage` in Claude Code is set to (claude-route.mjs withUsage). */
+const USAGE_HOOKS = { UserPromptExpansion: [{ matcher: "usage", hooks: [{ type: "command", command: "koder gateway usage --hook", timeout: 15 }] }] };
 
 test("keys ls shows a gateway key's limits and what it has spent", async () => {
   const s = await serve({
@@ -102,7 +106,7 @@ test("keys create --model-access --claude-code writes the URL and key into a new
   assert.equal(record.settings, path.resolve(file));
   assert.equal(record.baseUrl, "https://gateway.example.test");
   assert.doesNotMatch(JSON.stringify(record), /fr_api_cc_secret/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { hooks: USAGE_HOOKS, env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
   assert.match(out, /bind only calls that name an end customer/);
   assert.match(out, /statusLine: koder gateway status-line/);
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
@@ -123,6 +127,7 @@ test("--claude-code keeps every other setting, drops a competing ANTHROPIC_API_K
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
     model: "opus",
     permissions: { allow: ["Bash(ls)"] },
+    hooks: USAGE_HOOKS,
     env: { FOO: "1", ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" },
     statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 },
   });
@@ -260,7 +265,7 @@ test("--claude-code writes from the file as it is after the key is made, so a ch
   const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "sonnet", theme: "dark", env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "sonnet", theme: "dark", hooks: USAGE_HOOKS, env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
 });
 
 test("--claude-code: a file broken after the key is made is left alone, and the lines to copy are printed", async () => {
@@ -734,4 +739,203 @@ test("keys create --a2a relays the API's publication instructions", async (t) =>
   const flags = { a2a: true, to: "smoke", flows: "check", url: "https://app.example.test", token: "k" };
   await assert.rejects(run("keys", ["create", "bot"], flags, undefined, undefined), (error: Error) => error.message.includes(message));
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+// `/usage` inside Claude Code (24 Dec 2026): the plan and both balances, with no model called.
+const NOW = Date.parse("2026-12-23T21:25:00Z");
+const PRO = {
+  metered: false, capUsd: null, dailyUsd: null, spentUsd: 0, todayUsd: 0, day: "2026-12-23", creditsPerUsd: 100, brand: "CloudAgent",
+  plan: "Pro", leftUsd: 10, room: true, extraUsage: false, caps: [{ name: "week", percent: 98, resetsAt: "2026-12-24T00:00:00.000Z", capped: true }],
+  limits: [{ name: "week", percent: 12, resetsAt: "2026-12-24T00:00:00.000Z" }],
+  subscriptionCredit: { leftUsd: 367.5, ofUsd: 500, resetsAt: "2027-01-14T10:00:00.000Z" }, topUpUrl: "https://dash.cloudagent.ir/dashboard/billing",
+};
+
+test("usage text: the plan, the week, and the two balances as two, in this computer's time", async () => {
+  const { usageText } = await import("../src/claude-usage.mjs");
+  assert.equal(usageText(PRO, { now: NOW, timeZone: "Asia/Tehran" }), [
+    "CloudAgent · Pro plan",
+    "",
+    "  Subscription credit  36,750 of 50,000 left · resets Thu 14 Jan, 13:30 (in 21d 12h)",
+    "                       pays for Claude's messages",
+    "  This week            98% used · resets Thu 24 Dec, 03:30 (in 2h 35m)",
+    "  Credits              1,000 left",
+    "                       pay for web search and other tools, cloud runs and other models",
+    "",
+    "  Top up or see your plan: https://dash.cloudagent.ir/dashboard/billing",
+    "  Claude Code's own figures for this session: /cost",
+  ].join("\n"));
+});
+
+test("usage text: a used-up plan says when it opens and what goes on; no plan, a key's own limits and an older gateway read right", async () => {
+  const { usageText } = await import("../src/claude-usage.mjs");
+  const o = { now: NOW, timeZone: "Asia/Tehran" };
+  const full = { ...PRO, room: false, leftUsd: 0, caps: [{ ...PRO.caps[0], percent: 100 }] };
+  assert.match(usageText(full, o), /Your plan's limit is reached\. It opens again Thu 24 Dec, 03:30 \(in 2h 35m\)\.\n {2}Credits also pay for Claude/);
+  // Credits that are there and cannot pay (the monthly limit, work under way): a top-up is not the way on.
+  const held = usageText({ ...full, leftUsd: 50 }, o);
+  assert.match(held, /5,000 left[\s\S]+cannot pay for Claude now: the monthly spending limit may be reached/);
+  assert.doesNotMatch(held, /top-up lets you/);
+  assert.match(usageText({ ...PRO, caps: [{ ...PRO.caps[0], percent: 99.6 }] }, o), /99% used/, "there is room: not said to be full");
+  assert.match(usageText({ ...PRO, walletOff: true }, o), /this key uses the plan alone and never spends them/);
+  assert.match(usageText({ ...full, leftUsd: 5, extraUsage: true }, o), /plan is used up for now, so Claude is paid from your credits/);
+  assert.doesNotMatch(usageText({ ...full, walletOff: true }, o), /Credits also pay/, "this key never spends them");
+  // The subscription credit spent: it opens when that resets, later than the week.
+  assert.match(usageText({ ...full, subscriptionCredit: { ...PRO.subscriptionCredit, leftUsd: 0 } }, o), /0 of 50,000 left[\s\S]+opens again Thu 14 Jan/);
+
+  const { plan: _p, subscriptionCredit: _s, caps: _c, room: _r, extraUsage: _e, ...wallet } = PRO;
+  const none = usageText({ ...wallet, brand: "foldrun", topUpUrl: "https://dash.foldrun.io/dashboard/billing" }, o);
+  assert.match(none, /^foldrun\n/);
+  assert.match(none, /pay for Claude and other models/);
+  assert.doesNotMatch(none, /subscription|plan|week/i, "foldrun sells none: nothing of a plan, nor of the login pool's limits");
+
+  const key = usageText({ metered: true, capUsd: 20, dailyUsd: 5, spentUsd: 3.12, todayUsd: 1.1, day: "2026-12-23", creditsPerUsd: 100 }, { ...o, brand: "foldrun", billing: "https://dash.foldrun.io/dashboard/billing" });
+  assert.match(key, /This key +312 of 2,000 credits used/);
+  assert.match(key, /This key today +110 of 500 credits used/);
+  assert.doesNotMatch(key, /Top up/, "a project's key is not shown the organization's money");
+
+  const { brand: _b, topUpUrl: _t, subscriptionCredit: _x, ...older } = PRO;
+  const old = usageText(older, { ...o, brand: "CloudAgent", billing: "https://dash.cloudagent.ir/dashboard/billing" });
+  assert.match(old, /^CloudAgent · Pro plan\n[\s\S]+98% used[\s\S]+1,000 left[\s\S]+dash\.cloudagent\.ir/);
+  // Nothing a gateway sends reaches the terminal as control codes, nor as a link that is not one.
+  const bad = usageText({ ...PRO, plan: "Pro\u001b[31m", topUpUrl: "javascript:alert(1)" }, o);
+  assert.doesNotMatch(bad, /\u001b|javascript/);
+});
+
+test("gateway usage: Claude Code's hook gets the answer in place of the prompt; a terminal gets the text; a refusal and no gateway are words", async () => {
+  let reply: [number, string] = [200, JSON.stringify(PRO)];
+  const g = await fakeGateway(() => reply);
+  const env = { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "fr_api_u", ANTHROPIC_BASE_URL: `${g.url}/` };
+  const hook = JSON.stringify({ session_id: "s", hook_event_name: "UserPromptExpansion", command_name: "usage", prompt: "/usage" });
+  const ask = (input: string, more = {}) => cli(["gateway", "usage", ...(input ? ["--hook"] : [])], { env: { ...env, ...more }, input });
+  const h = await ask(hook);
+  assert.equal(h.code, 0, h.out);
+  const said = JSON.parse(h.out);
+  assert.equal(said.decision, "block");
+  assert.deepEqual(said.hookSpecificOutput, { hookEventName: "UserPromptExpansion", suppressOriginalPrompt: true });
+  assert.match(said.reason, /^CloudAgent · Pro plan\n/);
+  assert.equal(g.seen[0].url, "/v1/usage");
+  assert.equal(g.seen[0].headers.authorization, "Bearer fr_api_u");
+  assert.match((await ask("")).out, /^CloudAgent · Pro plan\n/);
+
+  // A terminal has no gateway in its environment: the address and key Claude Code's settings hold, as a pair.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ env: { ANTHROPIC_BASE_URL: g.url, ANTHROPIC_AUTH_TOKEN: "fr_api_saved" } }));
+  const n = g.seen.length;
+  assert.match((await ask("", { ANTHROPIC_BASE_URL: "http://127.0.0.1:9", ANTHROPIC_AUTH_TOKEN: "", CLAUDE_CONFIG_DIR: dir })).out, /Pro plan/);
+  assert.equal(g.seen[n].headers.authorization, "Bearer fr_api_saved");
+
+  reply = [401, JSON.stringify({ type: "error", error: { type: "authentication_error", message: "this key was revoked" } })];
+  const refused = await ask(hook);
+  assert.equal(refused.code, 0);
+  assert.match(JSON.parse(refused.out).reason, /did not give your usage \(401\): this key was revoked/);
+  g.close();
+  const down = await ask(hook);
+  assert.equal(down.code, 0);
+  assert.match(JSON.parse(down.out).reason, /could not be reached/);
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
+  assert.match((await ask("", { ANTHROPIC_BASE_URL: "", ANTHROPIC_AUTH_TOKEN: "", CLAUDE_CONFIG_DIR: empty })).out, /not set up with foldrun on this computer/);
+});
+
+test("--claude-code puts /usage in Claude Code once, beside other hooks; a person's own usage skill or command stays", async () => {
+  const s = await serve(gw());
+  const setup = (dir: string) => inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
+  const settings = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"));
+  const fresh = () => fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
+  const theirs = { matcher: "deploy", hooks: [{ type: "command", command: "my-check" }] };
+
+  const dir = fresh();
+  const stop = [{ hooks: [{ type: "command", command: "ding" }] }];
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ hooks: { Stop: stop, UserPromptExpansion: [theirs, { matcher: "usage", hooks: [{ type: "command", command: "foldrun gateway usage --hook" }] }] } }));
+  for (let i = 0; i < 2; i++) {
+    const r = await setup(dir);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /\/usage in Claude Code shows your usage and credits/);
+    assert.deepEqual(settings(dir).hooks, { Stop: stop, UserPromptExpansion: [theirs, ...USAGE_HOOKS.UserPromptExpansion] }, "one of ours, however often it runs");
+  }
+  const skill = fs.readFileSync(path.join(dir, "skills", "usage", "SKILL.md"), "utf8");
+  assert.match(skill, /^---\nname: usage\n/);
+  assert.match(skill, /allowed-tools: Bash\(koder gateway usage\), PowerShell\(koder gateway usage\)/);
+  assert.ok(skill.includes("!`koder gateway usage`"), "hooks turned off: the skill runs the same command");
+
+  for (const own of [["skills", "usage", "SKILL.md"], ["commands", "usage.md"]]) {
+    const d = fresh();
+    fs.mkdirSync(path.join(d, ...own.slice(0, -1)), { recursive: true });
+    fs.writeFileSync(path.join(d, ...own), "mine");
+    const r = await setup(d);
+    assert.match(r.out, /your own \/usage was kept; `koder gateway usage` shows/);
+    assert.equal(fs.readFileSync(path.join(d, ...own), "utf8"), "mine");
+    assert.equal(settings(d).hooks, undefined);
+  }
+  // Their own written over ours since the last run: our hook goes too, or it would still answer in its place.
+  fs.writeFileSync(path.join(dir, "skills", "usage", "SKILL.md"), "mine");
+  assert.match((await setup(dir)).out, /your own \/usage was kept/);
+  assert.deepEqual(settings(dir).hooks, { Stop: stop, UserPromptExpansion: [theirs] });
+  // A write cut short is not a skill of theirs.
+  fs.writeFileSync(path.join(dir, "skills", "usage", "SKILL.md"), "");
+  assert.match((await setup(dir)).out, /\/usage in Claude Code shows/);
+  assert.match(fs.readFileSync(path.join(dir, "skills", "usage", "SKILL.md"), "utf8"), /name: usage/);
+
+  // Another, older koder first on PATH would not know the command: Claude Code's own /usage stays.
+  const old = fresh();
+  const pkg = path.join(old, "lib", "node_modules", "foldrun");
+  fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "foldrun", version: "60.0.0" }));
+  fs.writeFileSync(path.join(pkg, "bin", "koder.mjs"), "#!/usr/bin/env node\n", { mode: 0o755 });
+  fs.mkdirSync(path.join(old, "bin"));
+  fs.symlinkSync(path.join(pkg, "bin", "koder.mjs"), path.join(old, "bin", "koder"));
+  const was = process.env.PATH;
+  process.env.PATH = `${path.join(old, "bin")}${path.delimiter}${was}`;
+  const cfg = fresh();
+  try {
+    assert.match((await setup(cfg)).out, /\/usage could not be added/);
+  } finally {
+    process.env.PATH = was;
+  }
+  assert.equal(settings(cfg).hooks, undefined);
+  assert.equal(fs.existsSync(path.join(cfg, "skills")), false);
+  // Nor does a hook of ours stay over their own usage when nothing new can be added.
+  fs.writeFileSync(path.join(cfg, "settings.json"), JSON.stringify({ hooks: { Stop: stop, ...USAGE_HOOKS } }));
+  fs.mkdirSync(path.join(cfg, "commands"));
+  fs.writeFileSync(path.join(cfg, "commands", "usage.md"), "mine");
+  process.env.PATH = `${path.join(old, "bin")}${path.delimiter}${was}`;
+  try { await setup(cfg); } finally { process.env.PATH = was; }
+  assert.deepEqual(settings(cfg).hooks, { Stop: stop });
+  const odd = fresh();
+  fs.writeFileSync(path.join(odd, "settings.json"), JSON.stringify({ hooks: "?" }));
+  assert.match((await setup(odd)).out, /\/usage could not be added/);
+  assert.equal(settings(odd).hooks, "?");
+  s.close();
+});
+
+test("--claude-code puts /usage in after a self-update too: PATH names the installed copy, which hands over to the staged one", async () => {
+  const s = await serve(gw());
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gw-staged-")));
+  const root = path.join(import.meta.dirname, "..");
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  const copy = (to: string, version: string) => {
+    fs.mkdirSync(to, { recursive: true });
+    for (const dir of ["bin", "src"]) fs.cpSync(path.join(root, dir), path.join(to, dir), { recursive: true });
+    fs.writeFileSync(path.join(to, "package.json"), JSON.stringify({ ...pkg, version, foldrun: { ...pkg.foldrun, runsOnBun: true } }));
+    fs.symlinkSync(path.join(root, "node_modules"), path.join(to, "node_modules"), "junction");
+  };
+  try {
+    const installed = path.join(d, "lib", "node_modules", "foldrun");
+    copy(installed, "90.0.0");
+    const versions = path.join(d, "home", "updates", crypto.createHash("sha256").update(installed).digest("hex").slice(0, 16), "versions");
+    copy(path.join(versions, "91.0.0", "node_modules", "foldrun"), "91.0.0");
+    fs.writeFileSync(path.join(versions, "active.json"), JSON.stringify({ for: installed, version: "91.0.0" }));
+    fs.mkdirSync(path.join(d, "bin"));
+    fs.symlinkSync(path.join(installed, "bin", "koder.mjs"), path.join(d, "bin", "koder"));
+    const cfg = path.join(d, "claude");
+    const env: NodeJS.ProcessEnv = { ...process.env, FOLDRUN_HOME: path.join(d, "home"), CLAUDE_CONFIG_DIR: cfg, NO_COLOR: "1", PATH: `${path.join(d, "bin")}${path.delimiter}${process.env.PATH}` };
+    delete env.FOLDRUN_NO_AUTO_UPDATE;
+    const koder = (...args: string[]) => promisify(execFile)(process.execPath, [path.join(d, "bin", "koder"), ...args], { env });
+    assert.match((await koder("--version")).stdout, /91\.0\.0/, "the staged copy is what runs");
+    const r = await koder("keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code", "--url", s.url, "--token", "k");
+    assert.match(r.stdout, /\/usage in Claude Code shows your usage and credits/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cfg, "settings.json"), "utf8")).hooks, USAGE_HOOKS);
+  } finally {
+    s.close();
+    fs.rmSync(d, { recursive: true, force: true });
+  }
 });

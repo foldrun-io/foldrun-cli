@@ -55,6 +55,68 @@ export const STATUS_LINE_COMMAND = "koder gateway status-line";
 export const OLD_STATUS_LINE_COMMAND = "foldrun gateway status-line";
 /** Whether a status line command is the one koder writes, now or before. */
 export const ourStatusLine = (/** @type {unknown} */ command) => command === STATUS_LINE_COMMAND || command === OLD_STATUS_LINE_COMMAND;
+/** What `/usage` in Claude Code runs (claude-usage.mjs): beside the status line's command, under the same name. */
+export const usageCommandFor = (/** @type {string} */ statusLine) => statusLine.replace(/status-line$/, "usage");
+const OUR_USAGE = new Set([STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND].map((c) => `${usageCommandFor(c)} --hook`));
+/** In the skill koder writes, so a person's own `usage` is never taken for it. */
+const USAGE_MARK = "<!-- written by koder: its setup may replace this file -->";
+const plainObject = (/** @type {any} */ v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * `/usage` in Claude Code shows the organization's plan and credits: a skill of that name (Claude Code runs it
+ * in place of its own) and a hook that answers it without calling a model. With hooks turned off the skill
+ * runs the same command and Claude repeats it, which is a model call. A person's own `usage` skill or command, or hooks of a shape not known here, stay as
+ * they are. Returns the settings to write and what was done.
+ * @param {any} settings @param {string} dir Claude Code's folder @param {string} command @param {string} brand
+ * @param {boolean} [knows] whether the program that command names has it; if not, nothing is added
+ * @returns {{ settings: any, usage: "added" | "theirs" | "failed" }}
+ */
+export function withUsage(settings, dir, command, brand, knows = true) {
+  const file = path.join(dir, "skills", "usage", "SKILL.md");
+  const there = (/** @type {string} */ f) => { try { fs.lstatSync(f); return true; } catch { return false; } };
+  let had = "";
+  // An empty file is a write cut short, not anybody's skill; a link that leads nowhere is theirs.
+  try { had = fs.readFileSync(file, "utf8"); } catch { had = there(file) ? "?" : ""; }
+  const theirs = (had.trim() !== "" && !had.includes(USAGE_MARK)) || there(path.join(dir, "commands", "usage.md"));
+  const hooks = settings.hooks === undefined ? {} : settings.hooks;
+  const event = plainObject(hooks) ? hooks.UserPromptExpansion ?? [] : null;
+  if (!Array.isArray(event)) return { settings, usage: theirs ? "theirs" : "failed" };
+  // Ours from before goes, whatever else sits beside it stays.
+  const ours = (/** @type {any} */ h) => OUR_USAGE.has(h?.command);
+  const kept = event.flatMap((/** @type {any} */ g) => {
+    if (!Array.isArray(g?.hooks) || !g.hooks.some(ours)) return [g];
+    const rest = g.hooks.filter((/** @type {any} */ h) => !ours(h));
+    return rest.length ? [{ ...g, hooks: rest }] : [];
+  });
+  if (theirs) {
+    // A hook of ours from an earlier run would still answer in place of their own.
+    if (kept.length === event.length && kept.every((/** @type {any} */ g, /** @type {number} */ n) => g === event[n])) return { settings, usage: "theirs" };
+    const { UserPromptExpansion: _was, ...others } = hooks;
+    return { settings: { ...settings, hooks: kept.length ? { ...others, UserPromptExpansion: kept } : others }, usage: "theirs" };
+  }
+  if (!knows) return { settings, usage: "failed" };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `---
+name: usage
+description: Your ${brand} usage and credits
+disable-model-invocation: true
+allowed-tools: Bash(${command}), PowerShell(${command})
+---
+${USAGE_MARK}
+
+!\`${command}\`
+
+Show me the text above exactly as it is, in a code block. Add nothing.
+`);
+    fs.renameSync(tmp, file);
+  } catch {
+    return { settings, usage: "failed" };
+  }
+  const mine = { matcher: "usage", hooks: [{ type: "command", command: `${command} --hook`, timeout: 15 }] };
+  return { settings: { ...settings, hooks: { ...hooks, UserPromptExpansion: [...kept, mine] } }, usage: "added" };
+}
 /** Seconds between Claude Code's runs of the status line. */
 export const REFRESH_SECONDS = 60;
 const GATEWAY_KEY = /^fr_(gw|api)_[0-9a-f]{48}$/;
