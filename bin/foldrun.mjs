@@ -424,6 +424,7 @@ const HELP = `foldrun — agents are just folders
   foldrun inbox read|unread|dismiss|restore <id>…  mark items in your own view (dismiss sets aside; it still waits where it lives)
   foldrun inbox read --all              mark all read: every unread item (--organization, --started, --mine for one tab; --kind, --project)
   foldrun mcp                           this organization as MCP tools for an AI app, over stdio, with this machine's sign-in: \`claude mcp add foldrun -- foldrun mcp\` — every flow and agent is a tool of its own (--read-only: only the tools that read; --fixed-tools: not one tool per flow and agent; --web: the web tools instead (search, fetch, browse), here or in the cloud)
+  foldrun mcp --cloud-browser           the cloud browser alone (deprecated — use --web)
   foldrun mcp connections               the apps connected over OAuth: AI apps on /v1/mcp (claude.ai and the like) and REST API apps with their scopes — which app, whose, what access, last used; everyone's for an admin, else yours (--all adds the disconnected, --json)
   foldrun mcp connections <id>          inspect one: what it signed in to, its scopes and projects, who approved it, the role it acts as (--json)
   foldrun mcp disconnect <id>           end one: every token it holds stops working (asks; --yes)
