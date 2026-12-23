@@ -20,6 +20,19 @@ edited by a person.
 
 <!-- releases -->
 
+## [85.0.0] — 2026-12-23
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 94.0.0, a new major. (d9c1386)
+
+- build(deps): bump hono from 4.13.18 to 4.13.28 (#949) ([37fc8cc](https://github.com/foldrun-io/foldrun-cli/commit/37fc8cc))
+
+### deps
+
+- @foldrun/core 94.0.1 ([30fce21](https://github.com/foldrun-io/foldrun-cli/commit/30fce21))
+- @foldrun/core 94.0.0 ([d9c1386](https://github.com/foldrun-io/foldrun-cli/commit/d9c1386))
+
 ## [84.1.1] — 2026-12-22
 
 ### deps
