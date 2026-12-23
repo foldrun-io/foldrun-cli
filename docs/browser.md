@@ -104,21 +104,31 @@ Playwright once, at the version the program names (no browser download:
 your Chrome is used). For another app, give it the same command —
 `foldrun browser mcp` — as a local (stdio) MCP server.
 
-## The cloud browser in an AI app
+## Search, read and browse in an AI app
 
-An app can also open pages in a browser in foldrun's cloud, with nothing on
-your screen and no Chrome installed:
+One server gives an app all three, under the names `/v1/messages` has:
 
 ```sh
-claude mcp add --scope user cloud-browser -- foldrun mcp --cloud-browser
+claude mcp add --scope user web -- foldrun mcp --web
 ```
 
-It has one tool, `web_browse`: a page's address, up to five steps to take on
-it first, and what to give back (markdown, text or a screenshot). Each call is
-a new browser with no sign-ins, one page at a time, and is paid from your
-credits. It cannot reach your own computer (`localhost`), and a site that
-answers only addresses in one country may refuse it. For a site you are signed
-in to, use the browser on this computer.
+| Tool | What it does | Where it runs |
+|---|---|---|
+| `web_search` | finds pages: titles, addresses, snippets | the cloud |
+| `web_fetch` | reads one public page as text, without a browser | this computer, or the cloud |
+| `web_browse` | opens a page in a real browser, clicks and types, and reads it or takes a picture | this computer, or the cloud |
+
+On this computer they are free: `web_fetch` uses your own connection and
+`web_browse` the Chrome window this page is about, which stays open between
+calls (`browser_wait_for_person` hands it to you). A call with
+`where: "cloud"` runs on foldrun's servers and, like every search, is paid
+from your credits ([prices](budgets-and-billing#platform-tools)). A call that
+fails here never moves to the cloud by itself: the app is told the cloud may
+manage it, and to ask you first.
+
+In the cloud each browse is a new browser with no sign-ins and at most five
+steps. It cannot reach your own computer (`localhost`, which always opens
+here), and a site that answers only addresses in one country may refuse it.
 
 ## Its own profile, and signing in
 

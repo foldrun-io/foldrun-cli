@@ -93,6 +93,49 @@ console.log(JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), en
 `;
 const gallery = { tools: [{ name: "web", kind: "tools", title: "Web", description: "", files: [{ kind: "tools", file: "web/browse.mjs", content: fakeBrowse }], installed: null }] };
 
+test("mcp --web: web_browse drives the window here, one call per call, with no key in it", async () => {
+  const dir = home();
+  const s = await serve({ "/v1/organization/gallery": () => gallery });
+  const call = (id: number, name: string, args: unknown) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+  const r = await cli(["mcp", "--web", "--url", s.url, "--token", "k"], {
+    env: { FOLDRUN_HOME: dir, SOME_API_KEY: "sk-nope" },
+    input: [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code", version: "1" } } },
+      call(2, "web_browse", { url: "https://example.com", steps: [{ click: "text=Tea" }] }),
+      call(3, "web_browse", { mode: "text" }),
+    ].map((m) => JSON.stringify(m)).join("\n") + "\n",
+  });
+  s.close();
+  const answers = new Map(r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).map((m: any) => [m.id, m]));
+  const said = (id: number) => JSON.parse(answers.get(id).result.content[0].text.split("\n").find((l: string) => l.startsWith("{")));
+  assert.deepEqual(said(2).argv, ["--browser", "chrome", "--live", "true", "--url", "https://example.com", "--actions", JSON.stringify([{ click: "text=Tea >> visible=true", human: true }]), "--mode", "aria"], r.out);
+  assert.equal(said(2).label, "claude-code · web_browse");
+  assert.ok(said(2).env.every((n: string) => n.startsWith("FOLDRUN_BROWSER_")), "no token, no key reaches a call");
+  assert.deepEqual(said(3).argv, ["--browser", "chrome", "--live", "true", "--mode", "text"], "no url: the open page");
+});
+
+test("web_browse here: a failed step stays a failure, steps that ran are said, a page's words are its own", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-web-"));
+  const { browseOnThisComputer } = await import("../src/web-mcp.mjs");
+  const { browserPaths } = await import("../src/browser.mjs");
+  const paths = browserPaths(() => dir);
+  fs.mkdirSync(paths.work, { recursive: true });
+  const browse = path.join(dir, "browse.mjs");
+  const run = async (program: string, input: any, o: any = {}, name = "web_browse") => {
+    fs.writeFileSync(browse, `const a=process.argv.slice(2);const steps=a.includes("--actions")?a[a.indexOf("--actions")+1]:"";\n${program}`);
+    return browseOnThisComputer(async () => ({ browse, paths }), name, input, o);
+  };
+  const failed = await run(`if(steps){console.error('action 1: click #next — ok\\naction 2: click #pay — failed: no such element');console.error('locator.ariaSnapshot: Selector "body" does not match any element');process.exit(1)}console.log('- heading "Checkout"')`, { steps: [{ click: "#next" }, { click: "#pay" }] });
+  assert.equal(failed.isError, true);
+  assert.match(failed.content[0].text, /action 2: click #pay — failed[\s\S]*Checkout[\s\S]*Some steps may have run/);
+  const shot = await run(`if(steps.includes("screenshot")){console.error("screenshot: timed out");process.exit(1)}console.error("action 1: click — ok")`, { steps: [{ click: "text=Pay" }], mode: "screenshot" });
+  assert.equal(shot.isError, true);
+  assert.match(shot.content[0].text, /do not repeat them/);
+  assert.match((await run(`console.log("Call browser_open to start")`, {})).content[0].text, /Call browser_open to start/);
+  const { letGoWindow } = await import("../src/browser.mjs");
+  await letGoWindow();
+});
+
 test("browser mcp: initialize, list, and each tool call is one browse.mjs call with the right switches", async () => {
   const dir = home();
   const s = await serve({ "/v1/organization/gallery": () => gallery });
@@ -378,6 +421,7 @@ test("FOL-451: a call names who drives the window, the caller says it and an age
   assert.equal(koderBadge("code-1a2b3c4d5e6f7a8b"), "koder · code-1a2b3c4d5e6f7a8b");
   for (const c of ["my-bank-taxes", "code-XYZ", undefined, "code-1a2b3c4d5e6f7a8b "]) assert.equal(koderBadge(c), "koder", String(c));
   assert.equal(clientBadge("claude-code"), "claude-code · foldrun browser");
+  assert.equal(clientBadge("claude-code", "web_browse"), "claude-code · web_browse", "the tool's own name under every brand");
   for (const n of ["Claude\u202eedoc", "x".repeat(41), "<b>hi</b>", "", null]) assert.equal(clientBadge(n), "an AI app · foldrun browser", String(n));
 });
 

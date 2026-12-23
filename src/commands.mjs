@@ -13,8 +13,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
-import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
-import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
+import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput, windowFor, letGoWindow, clientBadge } from "./browser.mjs";
+import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, cloudWeb, cloudWebBody, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
@@ -14970,14 +14970,17 @@ function issueDoctor(issue) {
  * platform's own — this end holds no list to go stale. stdout carries
  * nothing but protocol; every note goes to stderr.
  *
- * With --cloud-browser it serves one tool instead, `web_browse`: a browser in
- * the cloud (POST /v1/browse, the same sign-in). A server of its own because
- * an app picks a tool by its server's name first.
- * @param {string[]} positional @param {Record<string, any>} flags
+ * With --web it serves the web tools instead: web_search, web_fetch and
+ * web_browse, on this computer or in the cloud (src/web-mcp.mjs; the cloud is
+ * POST /v1/search, /v1/fetch, /v1/browse, the same sign-in). A server of its
+ * own because an app picks a tool by its server's name first. --cloud-browser
+ * (86.1.0: web_browse in the cloud alone) stays for setups of 23 Dec 2026.
  */
 async function mcpCmd(positional, flags) {
   const [verb, arg, ...extra] = positional;
-  if (flags["cloud-browser"] === true && (flags["read-only"] === true || flags["fixed-tools"] === true)) throw new Error("--cloud-browser serves the cloud browser alone — leave out --read-only and --fixed-tools");
+  const cloudOnly = flags["cloud-browser"] === true && flags.web !== true;
+  const webTools = flags.web === true || cloudOnly;
+  if (webTools && (flags["read-only"] === true || flags["fixed-tools"] === true)) throw new Error("--web serves the web tools alone — leave out --read-only and --fixed-tools");
   if (verb === "connections" || verb === "ls") {
     if (extra.length) throw new Error("`foldrun mcp connections [<id>]` — one connection at most");
     return arg ? mcpConnectionCmd(arg, flags) : mcpConnectionsCmd(flags);
@@ -15002,7 +15005,8 @@ async function mcpCmd(positional, flags) {
   const started = typeof flags.token === "string" || env("FOLDRUN_TOKEN") ? null : chosenProfile(flags);
   if (started?.name) flags = { ...flags, profile: started.name };
   const url = platformFor(flags, "mcp");
-  await renewedToken(url, flags);
+  // Signed out, the web tools on this computer still work; a call to the cloud says so.
+  await renewedToken(url, flags).catch((err) => { if (!webTools || cloudOnly) throw err; });
   /** An app keeps this process for days, and another command may renew the
    *  sign-in meanwhile (the old key ends minutes later): the key is read
    *  again for every message, and the renewal checked again twice a day. */
@@ -15027,17 +15031,26 @@ async function mcpCmd(positional, flags) {
   };
   const fail = (id, code, message) => send({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
-  const cloudBrowser = flags["cloud-browser"] === true;
+  const web = webTools ? await import("./web-mcp.mjs") : null;
+  const offered = cloudOnly ? [CLOUD_BROWSE_TOOL] : web?.WEB_TOOLS ?? [];
+  const hungUp = new AbortController();
+  const here = web && !cloudOnly ? windowFor(flags, { credentialsDir, remoteUrl, remoteCall, galleryCacheDir, writeGalleryCache, explain }).served() : null;
+  /** The window's calls run one at a time: there is one window. */
+  let windowQueue = Promise.resolve();
+  let appName = "";
   /** Calls to the cloud browser that may be cancelled, by request id. @type {Map<unknown, AbortController>} */
   const browsing = new Map();
-  /** The cloud browser, for this app: never sent to /v1/mcp. @param {any} msg */
-  const browse = async (msg) => {
+  /** One of the cloud's web tools, for this app: never sent to /v1/mcp. @param {any} msg */
+  const runCloud = async (msg) => {
+    const tool = /** @type {"search" | "fetch" | "browse"} */ (msg.params.name.slice("web_".length));
     const say = (/** @type {string} */ text, isError = true, /** @type {string | undefined} */ image = undefined) =>
       send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }, ...(image ? [{ type: "image", data: image, mimeType: "image/png" }] : [])], isError } });
-    const input = msg.params?.arguments ?? {};
-    const call = "action" in Object(input) ? { problem: "web_browse does not take action" } : cloudBrowseBody({ action: "browse", ...input, ...(input.steps === undefined ? {} : { steps: visibleTextSteps(input.steps) }) }, {});
+    const input = cloudOnly ? msg.params?.arguments ?? {} : web?.forCloud(msg.params.name, msg.params?.arguments);
+    const call = tool !== "browse" ? cloudWebBody(tool, input) : "action" in Object(input) ? { problem: "web_browse does not take action" } : cloudBrowseBody({ action: "browse", ...input, ...(input.steps === undefined ? {} : { steps: visibleTextSteps(input.steps) }) }, {});
+    const cannot = cloudOnly ? null : web?.cloudProblem(msg.params.name, input);
+    if (cannot) return say(cannot);
     if ("problem" in call) return say(call.problem);
-    if (isThisComputer(input.url)) return say(`${input.url} is on this computer, and a browser in the cloud cannot reach it: use a browser on this computer`);
+    if (isThisComputer(input.url)) return say(`${input.url} is on this computer, and the cloud cannot reach it: use a browser on this computer`);
     const stop = new AbortController();
     browsing.set(msg.id, stop);
     try {
@@ -15045,18 +15058,51 @@ async function mcpCmd(positional, flags) {
       const res = await remoteFetch(url, "/v1/me", {}, { token, seconds: 30 });
       /** @type {any} */
       const me = res.ok ? await res.json().catch(() => null) : null;
-      if (!me) return say(`the cloud browser could not read your sign-in (HTTP ${res.status})${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : ""}; no page was opened`);
-      if (typeof me.modelsUrl !== "string" || !me.modelsUrl) return say(`${new URL(url).host} has no cloud browser`);
+      if (!me) return say(`the cloud could not read your sign-in (HTTP ${res.status})${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : ""}; no page was opened`);
+      if (typeof me.modelsUrl !== "string" || !me.modelsUrl) return say(`${new URL(url).host} has no web tools in the cloud`);
       const at = modelOrigin(url, me.modelsUrl.replace(/\/+$/, ""));
       const to = new URL(at);
       if (to.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(to.hostname)) return say("the platform named an address that is not https; no page was opened");
       if (stop.signal.aborted) return;
-      const r = await cloudBrowse({ gatewayUrl: at, key: token, userAgent: USER_AGENT, inline: true }, call.body, stop.signal);
+      const door = { gatewayUrl: at, key: token, userAgent: USER_AGENT };
+      if (tool !== "browse") {
+        const r = await cloudWeb(door, tool, call.body, stop.signal);
+        if (!stop.signal.aborted) say(r.text, r.isError);
+        return;
+      }
+      const r = await cloudBrowse({ ...door, inline: true }, call.body, stop.signal);
       // The door names the page it was asked for, not the one the steps led to.
       const moved = !r.isError && Array.isArray(input.steps) && input.steps.length ? "The page after your steps. The address is the one first opened, and may have changed.\n" : "";
       if (!stop.signal.aborted) say(moved + r.text, r.isError, r.image);
     } catch (err) {
-      if (!stop.signal.aborted) say(`the cloud browser could not be reached: ${explain(err)}; no page was opened`);
+      if (!stop.signal.aborted) say(`the cloud could not be reached: ${explain(err)}; no page was opened`);
+    } finally {
+      browsing.delete(msg.id);
+    }
+  };
+
+  /** One web tool on this computer. @param {any} msg */
+  const runHere = async (msg) => {
+    const name = msg.params.name;
+    const stop = new AbortController();
+    browsing.set(msg.id, stop);
+    const run = async () => {
+      if (stop.signal.aborted) return null;
+      return name === "web_fetch"
+        ? web?.fetchOnThisComputer(msg.params?.arguments, { signal: stop.signal, userAgent: USER_AGENT })
+        : web?.browseOnThisComputer(/** @type {any} */ (here), name, msg.params?.arguments, { label: clientBadge(appName, "web_browse"), signal: stop.signal, hungUp: hungUp.signal });
+    };
+    try {
+      let result;
+      if (name === "web_fetch") result = await run();
+      else {
+        const turn = windowQueue.then(run);
+        windowQueue = turn.then(() => undefined, () => undefined);
+        result = await turn;
+      }
+      if (result && !stop.signal.aborted) send({ jsonrpc: "2.0", id: msg.id, result });
+    } catch (err) {
+      if (!stop.signal.aborted) send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: explain(err) }], isError: true } });
     } finally {
       browsing.delete(msg.id);
     }
@@ -15072,22 +15118,23 @@ async function mcpCmd(positional, flags) {
     }
     const id = msg && typeof msg === "object" && !Array.isArray(msg) ? msg.id : undefined;
     const isRequest = id !== undefined && typeof msg?.method === "string";
-    if (cloudBrowser) {
+    if (webTools) {
       if (Array.isArray(msg)) return fail(null, -32600, "one JSON-RPC message per line, not a batch");
       if (msg?.method === "notifications/cancelled") return browsing.get(msg.params?.requestId)?.abort();
       if (!isRequest) return;
       const answer = (/** @type {any} */ result) => send({ jsonrpc: "2.0", id, result });
       if (msg.method === "initialize") {
         const asked = msg.params?.protocolVersion;
+        appName = msg.params?.clientInfo?.name ?? "";
         return answer({
           protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: {} },
-          serverInfo: { name: "cloud-browser", title: "Cloud browser", version: USER_AGENT.match(/\d+\.\d+\.\d+/)?.[0] ?? "0.0.0" },
-          instructions: "The cloud browser: web_browse opens a public page in a browser in the cloud, and nothing on this computer. For a site the person is signed in to, use a browser on this computer.",
+          serverInfo: { name: cloudOnly ? "cloud-browser" : "web", title: cloudOnly ? "Cloud browser" : "The web", version: USER_AGENT.match(/\d+\.\d+\.\d+/)?.[0] ?? "0.0.0" },
+          instructions: cloudOnly ? "The cloud browser: web_browse opens a public page in a browser in the cloud, and nothing on this computer. For a site the person is signed in to, use a browser on this computer." : web?.WEB_INSTRUCTIONS,
         });
       }
       if (msg.method === "ping") return answer({});
-      if (msg.method === "tools/list") return answer({ tools: [CLOUD_BROWSE_TOOL] });
-      if (msg.method === "tools/call" && msg.params?.name === CLOUD_BROWSE_TOOL.name) return browse(msg);
+      if (msg.method === "tools/list") return answer({ tools: offered });
+      if (msg.method === "tools/call" && offered.some((t) => t.name === msg.params?.name)) return cloudOnly || web?.placeOf(msg.params.name, msg.params.arguments) === "cloud" ? runCloud(msg) : runHere(msg);
       return msg.method === "tools/call" ? fail(id, -32602, `no tool ${msg.params?.name}`) : fail(id, -32601, `no method ${msg.method}`);
     }
     let res;
@@ -15147,7 +15194,10 @@ async function mcpCmd(positional, flags) {
     inFlight.add(p);
     p.finally(() => inFlight.delete(p));
   }
+  // The app hung up: a wait for the person ends, and the window is let go once the calls already sent are answered.
+  hungUp.abort();
   await Promise.all(inFlight);
+  if (here) await letGoWindow().catch(() => {});
   return 0;
 }
 

@@ -94,6 +94,8 @@ function publicLookup(/** @type {string} */ host, /** @type {any} */ opts, /** @
     if (err) return cb(err);
     const all = /** @type {dns.LookupAddress[]} */ (/** @type {unknown} */ (list));
     const bad = all.find((a) => privateAddress(a.address));
+    // Iran's filter answers a blocked site's name with 10.10.34.x: that is no local network.
+    if (bad && /^10\.10\.34\./.test(bad.address)) return cb(Object.assign(new Error(`${host} is filtered on this computer's internet connection`), { code: "EFILTERED" }));
     if (bad || !all.length) return cb(Object.assign(new Error(`${host} is on this computer or its local network (${bad?.address ?? "no address"}) — refused`), { code: "EPRIVATE" }));
     if (opts?.all) return cb(null, all);
     const first = /** @type {dns.LookupAddress} */ (all[0]);
@@ -259,7 +261,7 @@ function onSite(host, list) {
 
 /**
  * web_fetch here. @param {any} input @param {{ signal?: AbortSignal, userAgent?: string }} [o]
- * @returns {Promise<{ text: string, isError: boolean }>}
+ * @returns {Promise<{ text: string, isError: boolean, elsewhere?: boolean }>} elsewhere: it failed on this computer's side of the line, so another place may read it
  */
 export async function fetchHere(input, o = {}) {
   const url = typeof input?.url === "string" ? input.url.trim() : "";
@@ -275,9 +277,12 @@ export async function fetchHere(input, o = {}) {
     else return { text: `${r.url} is ${type || "not text"} (${r.body.length} bytes) — web_fetch reads text pages; this one is not read here`, isError: true };
     const more = text.length > max ? `\n\n[cut at ${max} of ${text.length} characters — ask again with a larger max_chars]` : r.cut ? "\n\n[the page was larger than 5 MB; only its start was read]" : "";
     const head = `${r.url} · ${r.status}${r.url !== url ? ` (from ${url})` : ""}\n\n`;
-    return { text: `${head}${text.slice(0, max)}${more}`, isError: r.status >= 400 };
+    return { text: `${head}${text.slice(0, max)}${more}`, isError: r.status >= 400, elsewhere: r.status >= 400 && ![400, 401, 404, 405, 410, 422].includes(r.status) };
   } catch (err) {
-    return { text: `web_fetch from this computer failed: ${/** @type {Error} */ (err).message}`, isError: true };
+    const e = /** @type {any} */ (err);
+    // The line's own failures carry a system code or are a clock that ran out; an address refused here does not.
+    const elsewhere = o.signal?.aborted !== true && (e?.name === "TimeoutError" || /^no answer in /.test(e?.message ?? "") || (typeof e?.code === "string" && e.code !== "EPRIVATE" && !/^ERR_(INVALID|UNESCAPED)/.test(e.code)));
+    return { text: `web_fetch from this computer failed: ${e.message || e.code || "no connection"}`, isError: true, elsewhere };
   }
 }
 
