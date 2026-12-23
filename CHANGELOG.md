@@ -20,6 +20,29 @@ edited by a person.
 
 <!-- releases -->
 
+## [86.3.0] — 2026-12-23
+
+- Billing hints name the person's own command ([2830418](https://github.com/foldrun-io/foldrun-cli/commit/2830418))
+- fix(mcp --web): no credits says so, apart from the Claude plan, and what still works (#967) ([16b7388](https://github.com/foldrun-io/foldrun-cli/commit/16b7388))
+
+### billing
+
+- plan ultra, and each plan's weekly cap (#966) ([0104409](https://github.com/foldrun-io/foldrun-cli/commit/0104409))
+
+### deps
+
+- @foldrun/core 94.1.0 ([71d2ce7](https://github.com/foldrun-io/foldrun-cli/commit/71d2ce7))
+- @foldrun/core 94.0.2 ([79b0540](https://github.com/foldrun-io/foldrun-cli/commit/79b0540))
+
+### docs
+
+- API errors, synced ([8510df5](https://github.com/foldrun-io/foldrun-cli/commit/8510df5))
+
+### koder
+
+- a plan's limit is said with its reset, without a link to buy credits ([b5cfc85](https://github.com/foldrun-io/foldrun-cli/commit/b5cfc85))
+- understand plan_window_full, and offer to carry on at the reset ([912fbde](https://github.com/foldrun-io/foldrun-cli/commit/912fbde))
+
 ## [86.2.2] — 2026-12-23
 
 - fix(browser): a window opens on Windows with today's platform too (#964) ([4696321](https://github.com/foldrun-io/foldrun-cli/commit/4696321))
