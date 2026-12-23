@@ -85,14 +85,35 @@ process.exit(ok ? 0 : 1);
   New-Item -ItemType Directory -Force -Path $prefix | Out-Null
   # Absolute, so the PATH entry works from any folder (Codex).
   $prefix = (Resolve-Path -LiteralPath $prefix).Path
-  & $npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$file"
-  if ($LASTEXITCODE -ne 0) { Fail "npm could not install the package (its message is above)" }
-
-  # The package just installed, by the name in its own package.json (not the first one in the folder).
+  # The package's name, from its own package.json (not the first one in the folder), before npm runs.
   tar -xzf $file -C $work package/package.json
-  if ($LASTEXITCODE -ne 0) { Fail "the package could not be read - nothing was recorded" }
+  if ($LASTEXITCODE -ne 0) { Fail "the package could not be read - nothing was installed" }
   $name = (Get-Content -Raw (Join-Path $work "package\package.json") | ConvertFrom-Json).name
-  if (-not ("$name" -match '^(@[a-z0-9._-]+/)?[a-z0-9._-]+$')) { Fail "the package has no name - nothing was recorded" }
+  if (-not ("$name" -match '^(@[a-z0-9._-]+/)?[a-z0-9._-]+$')) { Fail "the package has no name - nothing was installed" }
+  # An install stopped part way leaves npm's temporary folder (node_modules\.<name>-XXXXXXXX)
+  # behind, and the next install stops with ENOTEMPTY or EPERM (23 Dec 2026). Those are npm's own
+  # leftovers, so they go first; when npm still stops, the old copy goes too and npm runs once more.
+  $modules = Join-Path $prefix "node_modules"
+  $parts = "$name" -split "/", 2
+  $scopeDir = if ($parts.Count -eq 2) { Join-Path $modules $parts[0] } else { $modules }
+  $base = $parts[-1]
+  function Remove-Leftovers {
+    if (Test-Path -LiteralPath $scopeDir) {
+      Get-ChildItem -LiteralPath $scopeDir -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like ".$base-*" } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+  }
+  Remove-Leftovers
+  & $npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$file"
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "npm stopped; clearing what an earlier install left behind and trying once more"
+    Remove-Leftovers
+    Remove-Item -LiteralPath (Join-Path $modules $name) -Recurse -Force -ErrorAction SilentlyContinue
+    & $npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$file"
+    if ($LASTEXITCODE -ne 0) { Fail "npm could not install the package (its message is above)" }
+  }
+
   $pkg = Join-Path (Join-Path $prefix "node_modules") $name
   if (-not (Test-Path (Join-Path $pkg "bin\koder.mjs"))) { Fail "koder was installed, but its program is not where npm puts it ($pkg) - run this again" }
   $record = @'

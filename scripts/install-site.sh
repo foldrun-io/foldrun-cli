@@ -86,15 +86,30 @@ if [ -z "$prefix" ]; then
 fi
 mkdir -p "$prefix"
 prefix=$(cd "$prefix" && pwd) || die "$prefix cannot be used"
-npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$work/$file" || die "npm could not install the package (its message is above)"
-
-# The package just installed, by the name in its own package.json (not the first one in the folder).
+# The package's name, from its own package.json (not the first one in the folder), before npm runs.
 name=$(tar -xzOf "$work/$file" package/package.json | node -e '
   let t = ""; process.stdin.on("data", (d) => (t += d)).on("end", () => {
     const n = JSON.parse(t).name;
     if (typeof n !== "string" || !/^(@[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(n)) process.exit(1);
     console.log(n);
-  });') || die "the package has no name — nothing was recorded"
+  });') || die "the package has no name — nothing was installed"
+# An install stopped part way (a closed terminal, a lost connection) leaves npm's own temporary
+# folder (lib/node_modules/.<name>-XXXXXXXX) behind, and the next npm install then stops with
+# ENOTEMPTY when it moves the old package aside (a tester's Mac, 23 Dec 2026). Those are only
+# npm's leftovers, so they go first; when npm still stops, the old copy goes too and npm runs once
+# more, since this install replaces it anyway.
+modules=$prefix/lib/node_modules
+case $name in */*) scope=${name%%/*}/; base=${name#*/} ;; *) scope=; base=$name ;; esac
+leftovers() { for d in "$modules/$scope.$base"-*; do [ -d "$d" ] && rm -rf "$d"; done; return 0; }
+leftovers
+npmi() { npm install -g --prefix "$prefix" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$work/$file"; }
+if ! npmi; then
+  say "npm stopped; clearing what an earlier install left behind and trying once more"
+  leftovers
+  rm -rf "${modules:?}/$name"
+  npmi || die "npm could not install the package (its message is above)"
+fi
+
 pkg=$prefix/lib/node_modules/$name
 [ -f "$pkg/bin/koder.mjs" ] || die "koder was installed, but its program is not where npm puts it ($pkg) — run this again"
 # koder records the site and the source itself (its folders are its own business).

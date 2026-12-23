@@ -135,7 +135,7 @@ test("with no key pinned, a site release is read as before and no signature is a
 
 // The site's installer (scripts/install-site.sh), with curl and npm stood in for: it stops before the
 // package is downloaded when the signature does not check, and goes on to npm when it does.
-function installer(files: Record<string, Buffer | string>, env: Record<string, string>, keys: readonly string[] = []) {
+function installer(files: Record<string, Buffer | string>, env: Record<string, string>, keys: readonly string[] = [], npm = "exit 1", prepare?: (dir: string) => void, inspect?: (dir: string) => void) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "install-site-"));
   try {
     const bin = path.join(dir, "bin"), site = path.join(dir, "site"), home = path.join(dir, "home");
@@ -149,7 +149,8 @@ f="${site}/\${url##*/}"
 [ -f "$f" ] || exit 22
 cp "$f" "$out"
 `, { mode: 0o755 });
-    fs.writeFileSync(path.join(bin, "npm"), `#!/bin/sh\necho "npm $*" >>"${dir}/asked.log"\nexit 1\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, "npm"), `#!/bin/sh\necho "npm $*" >>"${dir}/asked.log"\n${npm}\n`, { mode: 0o755 });
+    prepare?.(dir);
     // Filled as the site fills it.
     const script = path.join(dir, "install.sh");
     fs.writeFileSync(script, fs.readFileSync(path.join(import.meta.dirname, "..", "scripts", "install-site.sh"), "utf8")
@@ -160,14 +161,29 @@ cp "$f" "$out"
       encoding: "utf8",
       env: { PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, TMPDIR: os.tmpdir(), ...env },
     });
+    inspect?.(dir);
     return { status: r.status, out: r.stdout + r.stderr, asked: fs.readFileSync(path.join(dir, "asked.log"), "utf8") };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
+// A package file as a release carries it: a real .tgz with package/package.json (the installer reads the name first).
+function packageTgz(name = "foldrun"): Buffer {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "install-site-pkg-"));
+  try {
+    fs.mkdirSync(path.join(dir, "package"));
+    fs.writeFileSync(path.join(dir, "package", "package.json"), JSON.stringify({ name, version: "27.3.0" }));
+    const r = spawnSync("tar", ["-czf", "p.tgz", "package"], { cwd: dir });
+    assert.equal(r.status, 0, String(r.stderr));
+    return fs.readFileSync(path.join(dir, "p.tgz"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 test("the site's installer checks koder.json's signature before downloading the package", unix, () => {
-  const tgz = Buffer.from("package");
+  const tgz = packageTgz();
   const json = Buffer.from(JSON.stringify({ version: "27.3.0", file: "koder-27.3.0.tgz", sha256: crypto.createHash("sha256").update(tgz).digest("hex") }) + "\n");
   const good = installer({ "koder.json": json, "koder.json.sig": signRelease(json, ours.pem), "koder-27.3.0.tgz": tgz }, {}, pinned);
   assert.match(good.asked, /koder\.json\.sig\n.*koder-27\.3\.0\.tgz\n.*npm install/s, good.out);
@@ -189,6 +205,34 @@ test("the site's installer checks koder.json's signature before downloading the 
   const before = installer({ "koder.json": json, "koder-27.3.0.tgz": tgz }, {});
   assert.doesNotMatch(before.asked, /\.sig/);
   assert.match(before.asked, /npm install/);
+});
+
+// An install stopped part way leaves npm's temporary folder (.foldrun-XXXXXXXX) beside the old copy,
+// and the next npm install stops with ENOTEMPTY (a tester's Mac, 23 Dec 2026): the installer clears
+// npm's leftovers before it runs npm, and when npm still stops, removes the old copy and runs it once more.
+test("the site's installer clears an interrupted install's leftovers and tries npm once more", unix, () => {
+  const tgz = packageTgz("foldrun");
+  const json = Buffer.from(JSON.stringify({ version: "27.3.0", file: "koder-27.3.0.tgz", sha256: crypto.createHash("sha256").update(tgz).digest("hex") }) + "\n");
+  let leftover = true, old = true;
+  // The first npm run fails, the second succeeds (then no program is in place: the run stops after npm).
+  const npm = `[ "$1" = install ] || exit 1; if [ -f "$HOME/npm-ran" ]; then exit 0; fi; : >"$HOME/npm-ran"; exit 1`;
+  const r = installer({ "koder.json": json, "koder-27.3.0.tgz": tgz }, {}, [], npm,
+    (dir) => {
+      const modules = path.join(dir, "home", ".koder", "lib", "node_modules");
+      fs.mkdirSync(path.join(modules, ".foldrun-N5OjgxYg", "lib"), { recursive: true });
+      fs.mkdirSync(path.join(modules, "foldrun", "bin"), { recursive: true });
+      fs.writeFileSync(path.join(modules, ".foldrun-N5OjgxYg", "lib", "x.js"), "");
+    },
+    (dir) => {
+      const modules = path.join(dir, "home", ".koder", "lib", "node_modules");
+      leftover = fs.existsSync(path.join(modules, ".foldrun-N5OjgxYg"));
+      old = fs.existsSync(path.join(modules, "foldrun"));
+    });
+  assert.equal((r.asked.match(/npm install/g) ?? []).length, 2, r.out);
+  assert.match(r.out, /trying once more/);
+  assert.doesNotMatch(r.out, /npm could not install the package/);
+  assert.equal(leftover, false, "npm's temporary folder is gone");
+  assert.equal(old, false, "the old copy went before the second try");
 });
 
 test("the site's installers pin the same keys as koder", () => {
