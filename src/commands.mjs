@@ -4549,21 +4549,21 @@ export function billingRefusalHint(body) {
   const code = body?.error?.code ?? body?.code ?? body?.error?.type ?? body?.errorType ?? body?.type;
   const hints = {
     credits_empty: "add credits with `foldrun billing top-up <usd>`",
-    subscription_credit_used: "add credits with `koder billing top-up <usd>` or wait for your next monthly allowance",
-    subscription_required: "start one: `koder billing plan pro` (or `plan starter`, `plan max`; `koder billing plans` shows the prices); your balance and billing pages still work",
+    subscription_credit_used: "add credits with `foldrun billing top-up <usd>` or wait for your next monthly subscription credit",
+    subscription_required: "start one: `foldrun billing plan pro` (or `plan starter`, `plan max`; `foldrun billing plans` shows the prices); your balance and billing pages still work",
     // A brand that sells no plan (owner, 15 Dec 2026): the wallet is the way in.
     top_up_required: "add money with `foldrun billing top-up <usd>` (or Billing in the dashboard); the organization then pays as it goes for every model, tool and run",
     // An older login key on a team that pays as it goes: a new key is paid from the wallet.
-    login_key_retired: "sign in again (`foldrun login`) for a new key; it pays as it goes from the wallet",
-    login_key_unfunded: "top up (`foldrun billing top-up <usd>`), then sign in again (`foldrun login`) for a new key that pays from the wallet",
-    plan_ended: "run it again: the organization now pays as it goes from its wallet (`foldrun billing` shows it)",
-    allowance_used: "wait for the reset (`koder billing plans` shows when), or `koder billing top-up <usd>` to add credits",
+    login_key_retired: "sign in again (`foldrun login`) for a new key; it is paid from your credits",
+    login_key_unfunded: "top up (`foldrun billing top-up <usd>`), then sign in again (`foldrun login`) for a new key",
+    plan_ended: "run it again: it is now paid from credits (`foldrun billing` shows it)",
+    allowance_used: "wait for the reset (`foldrun billing plans` shows when), or `foldrun billing top-up <usd>` to add credits",
     // Credits have no route to this model yet: a top-up would not help, so none is named.
-    plan_window_full: "`koder billing plans` shows what is used and when it resets",
-    extra_usage_cap: "raise it with `koder billing limit <usd>` (or `koder billing limit none`), or wait for the period to renew",
+    plan_window_full: "`foldrun billing plans` shows what is used and when it resets",
+    extra_usage_cap: "raise it with `foldrun billing limit <usd>` (or `foldrun billing limit none`), or wait for the period to renew",
     extra_usage_unfunded: "add credits with `foldrun billing top-up <usd>`",
-    model_not_in_plan: "choose a model the plan covers, or `koder billing top-up <usd>` to pay from credits",
-    wallet_only_unfunded: "it is paid from credits: `koder billing top-up <usd>`, or Billing in the dashboard",
+    model_not_in_plan: "choose a model the plan covers, or `foldrun billing top-up <usd>` to pay from credits",
+    wallet_only_unfunded: "it is paid from credits: `foldrun billing top-up <usd>`, or Billing in the dashboard",
     billing_unreadable: "billing could not be read just now and nothing was charged — try again in a moment",
   };
   const h = /** @type {Record<string, string>} */ (hints)[code];
