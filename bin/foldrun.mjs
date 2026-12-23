@@ -478,7 +478,7 @@ const HELP = `foldrun — agents are just folders
   foldrun billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   foldrun billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   foldrun billing portal    a link to Stripe's billing portal (owner only)
-  foldrun billing plans     wallet spending and monthly limit, plus subscription usage where available (CloudAgent). Manage with plan starter|pro|max, plan cancel, plan resume (asks first)
+  foldrun billing plans     wallet spending and monthly limit, plus subscription usage where available (CloudAgent). Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   foldrun billing limit <usd|none>  set or clear the monthly wallet spending limit (asks first)
   foldrun billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   foldrun billing card      Stripe's page for saving a card for auto top-up (owner only)
