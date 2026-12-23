@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
-import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer, plainTextSteps } from "./browse-cloud.mjs";
+import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
@@ -15035,7 +15035,7 @@ async function mcpCmd(positional, flags) {
     const say = (/** @type {string} */ text, isError = true, /** @type {string | undefined} */ image = undefined) =>
       send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }, ...(image ? [{ type: "image", data: image, mimeType: "image/png" }] : [])], isError } });
     const input = msg.params?.arguments ?? {};
-    const call = "action" in Object(input) ? { problem: "web_browse does not take action" } : cloudBrowseBody({ action: "browse", ...input, ...(input.steps === undefined ? {} : { steps: plainTextSteps(input.steps) }) }, {});
+    const call = "action" in Object(input) ? { problem: "web_browse does not take action" } : cloudBrowseBody({ action: "browse", ...input, ...(input.steps === undefined ? {} : { steps: visibleTextSteps(input.steps) }) }, {});
     if ("problem" in call) return say(call.problem);
     if (isThisComputer(input.url)) return say(`${input.url} is on this computer, and a browser in the cloud cannot reach it: use a browser on this computer`);
     const stop = new AbortController();
@@ -15073,6 +15073,7 @@ async function mcpCmd(positional, flags) {
     const id = msg && typeof msg === "object" && !Array.isArray(msg) ? msg.id : undefined;
     const isRequest = id !== undefined && typeof msg?.method === "string";
     if (cloudBrowser) {
+      if (Array.isArray(msg)) return fail(null, -32600, "one JSON-RPC message per line, not a batch");
       if (msg?.method === "notifications/cancelled") return browsing.get(msg.params?.requestId)?.abort();
       if (!isRequest) return;
       const answer = (/** @type {any} */ result) => send({ jsonrpc: "2.0", id, result });

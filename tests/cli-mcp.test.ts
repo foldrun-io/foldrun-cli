@@ -319,10 +319,12 @@ test("--cloud-browser serves the cloud browser alone, and `mcp` without it is as
       JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
       JSON.stringify({ jsonrpc: "2.0", id: 3, method: "resources/list" }),
       JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "run_list", arguments: {} } }),
+      JSON.stringify([{ jsonrpc: "2.0", id: 5, method: "ping" }]),
     ];
     const rs = out((await mcp(s.url, lines, ["--cloud-browser"])).stdout);
     const by = (id: number) => rs.find((r) => r.id === id);
-    assert.equal(rs.length, 4);
+    assert.equal(rs.length, 5);
+    assert.equal(rs.find((r) => r.id === null).error.code, -32600, "a batch is refused, never left unanswered");
     assert.equal(by(1).result.protocolVersion, "2025-06-18");
     assert.equal(by(1).result.serverInfo.name, "cloud-browser");
     assert.deepEqual(by(2).result.tools.map((x: any) => x.name), ["web_browse"]);
@@ -346,7 +348,7 @@ test("web_browse goes to /v1/browse with the sign-in, once, and never to /v1/mcp
     const sent = s.seen.filter((x) => x.url === "/v1/browse");
     assert.equal(sent.length, 1);
     assert.equal(sent[0].headers["x-api-key"], "k");
-    assert.deepEqual(JSON.parse(sent[0].body).steps, [{ click: "Tea" }, { fill: "#q", text: "text=a" }], "text= is Playwright's, not the door's");
+    assert.deepEqual(JSON.parse(sent[0].body).steps, [{ click: "text=Tea >> visible=true" }, { fill: "#q", text: "text=a" }], "the visible match, and typed text left alone");
     assert.match(r.result.content[0].text, /may have changed/);
     assert.equal(s.seen.some((x) => x.url === "/v1/mcp"), false);
   } finally {

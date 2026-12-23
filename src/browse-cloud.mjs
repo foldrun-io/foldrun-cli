@@ -14,7 +14,7 @@ const TIMEOUT_MS = 240_000;
 export const CLOUD_WEB_DEFINITION = {
   description: [
     "Open one web page in a browser in foldrun's cloud and read it (action=browse). Each call is a fresh browser: nothing stays open between calls, and no sign-in is kept.",
-    `Up to ${STEPS_MAX} steps run on the page first, in order — each one of: ${STEP_KINDS.join(", ")} — with a CSS selector or visible text as its value, and text/value/key where it needs one (fill: {"fill": "#email", "text": "a@b.c"}; press: {"press": "Enter"}; wait: {"wait": 1000} or {"wait": "#done"}).`,
+    `Up to ${STEPS_MAX} steps run on the page first, in order — each one of: ${STEP_KINDS.join(", ")} — with a CSS selector or visible text as its value, and text/value/key where it needs one (fill: {"fill": "#email", "text": "a@b.c"}; press: {"press": "#q", "key": "Enter"}; wait: {"wait": 1000} or {"wait": "#done"}).`,
     "mode: markdown (default), text, or screenshot (a PNG saved on this computer; its path is given).",
     "A page on this computer (localhost, 127.0.0.1, [::1] — a dev server you started) opens in the browser on this computer instead: the cloud cannot reach it.",
     "Each call is paid for. A call that failed with 'outcome unknown' may have run: do not repeat it unless the person agrees.",
@@ -42,7 +42,7 @@ export const CLOUD_BROWSE_TOOL = {
   description: [
     "Open one public web page in a browser in the cloud, act on it and read it. Nothing opens on this computer, and it works when this computer has no Chrome.",
     "Each call is a fresh browser with no sign-ins, and nothing stays open between calls: put everything one page needs in one call. For a site the person is signed in to, use a browser on this computer instead.",
-    `Up to ${STEPS_MAX} steps run first, in order. Each is one of: ${STEP_KINDS.join(", ")}, with a CSS selector or visible text as its value, and text/value/key where it needs one, for example {"fill": "#q", "text": "tea"} or {"click": "Sign up"}: the text as it is, with no text= before it.`,
+    `Up to ${STEPS_MAX} steps run first, in order. Each is one of: ${STEP_KINDS.join(", ")}, with a CSS selector or text=<visible text> as its value: {"click": "text=Sign up"}, {"fill": "#q", "text": "tea"}, {"press": "#q", "key": "Enter"}, {"wait": "text=Results"}, {"wait": 1500}.`,
     "One page at a time: wait for a call's answer before the next one.",
     "The browser is outside the person's country, so a site that only answers local addresses may refuse it.",
     "Each call uses the person's credits. Tell them before the first one. A call that failed with 'outcome unknown' may have run: do not repeat it unless they agree.",
@@ -61,15 +61,14 @@ export const CLOUD_BROWSE_TOOL = {
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
 };
 
-/** Steps as the door takes them: `text=Sign up`, Playwright's way to say visible text, is the text alone there. @param {any} steps */
-export function plainTextSteps(steps) {
+/** `text=Sign up` as its first VISIBLE match: Playwright takes the first in the page, often one in a closed menu, and the step waits on it until it fails. @param {any} steps */
+export function visibleTextSteps(steps) {
   if (!Array.isArray(steps)) return steps;
   return steps.map((st) => {
     if (!st || typeof st !== "object" || Array.isArray(st)) return st;
-    const kind = Object.keys(st).find((k) => STEP_KINDS.includes(k));
+    const kind = Object.keys(st).find((k) => STEP_KINDS.includes(k) && k !== "goto");
     const v = kind ? st[kind] : undefined;
-    const m = typeof v === "string" && kind && kind !== "goto" ? /^text=(["']?)(.+)\1$/.exec(v.trim()) : null;
-    return m && kind ? { ...st, [kind]: m[2] } : st;
+    return kind && typeof v === "string" && /^\s*text=/.test(v) && !v.includes(">>") ? { ...st, [kind]: `${v.trim()} >> visible=true` } : st;
   });
 }
 
