@@ -148,6 +148,11 @@ program in `error.foldrun`:
                "docs": "https://docs.foldrun.io/api#errors" } } }
 ```
 
+Every refusal under `/v1` also carries `request_id` beside `error`, the id on
+the `request-id` header: quote it when you ask about a call. A model that is
+not offered is a `404` `not_found_error`; `overloaded_error` is said only when
+Claude is really busy and trying again will help.
+
 `foldrun.code` is the reason (`key_unknown`, `key_revoked`, `key_expired`,
 `no_key`, `no_model_grant`,
 `login_key_retired`, `login_key_unfunded`, `plan_ended`, `allowance_used`,
