@@ -4561,9 +4561,9 @@ export function billingRefusalHint(body) {
     // Credits have no route to this model yet: a top-up would not help, so none is named.
     plan_window_full: "`koder billing plans` shows what is used and when it resets",
     extra_usage_cap: "raise it with `koder billing limit <usd>` (or `koder billing limit none`), or wait for the period to renew",
-    extra_usage_unfunded: "add credit with `koder billing top-up <usd>`; extra usage is paid from your balance",
+    extra_usage_unfunded: "add credits with `foldrun billing top-up <usd>`",
     model_not_in_plan: "choose a model the plan covers, or `koder billing top-up <usd>` to pay from credits",
-    wallet_only_unfunded: "it is paid from wallet top-ups, not your plan's credit: `koder billing top-up <usd>`, or Billing in the dashboard",
+    wallet_only_unfunded: "it is paid from credits: `koder billing top-up <usd>`, or Billing in the dashboard",
     billing_unreadable: "billing could not be read just now and nothing was charged — try again in a moment",
   };
   const h = /** @type {Record<string, string>} */ (hints)[code];
@@ -26618,6 +26618,8 @@ export function engineModelError(/** @type {unknown} */ err, s) {
     s.planReadAt = 0;
     return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
   }
+  // A plan's limit: the message says when it resets; more credits may not help, so no link to buy any.
+  if (status === 402 && (code === "plan_window_full" || code === "allowance_used" || code === "login_share")) return `this message was not sent to the model: ${said}`;
   if (status === 402) return `the gateway would not pay for this: ${said} — your credits: ${String(appFor(s.url)).replace(/\/+$/, "")}/dashboard/billing · this key's limit: foldrun keys ls`;
   if (status === 401 || (status === 403 && (code === "no_model_grant" || /has no model access/.test(said)))) {
     // The sign-in itself: asked about again next turn — its model access may

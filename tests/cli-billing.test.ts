@@ -419,7 +419,7 @@ test("both credit error types give a top-up command even in a clipped model erro
 
 test("wallet_only_unfunded (10 Dec 2026): a model paid from top-ups only points at a top-up, in either refusal shape", async () => {
   const { billingRefusalHint } = await import("../src/commands.mjs");
-  assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /top-ups, not your plan.*koder billing top-up/);
+  assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /paid from credits.*koder billing top-up/);
   assert.match(billingRefusalHint({ error: { code: "wallet_only_unfunded" } }), /koder billing top-up/);
 });
 

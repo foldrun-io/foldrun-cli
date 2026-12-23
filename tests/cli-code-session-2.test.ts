@@ -310,7 +310,7 @@ test("the allowance runs out while a turn works: after the reset the agent is to
     try {
       let at = await t.until(/\w ❯ /);
       t.send("do the long task\r");
-      at = await t.until(/the gateway would not pay for this: foldrun's models: this week's allowance is used/, at, 30_000);
+      at = await t.until(/this message was not sent to the model: foldrun's models: this week's allowance is used/, at, 30_000);
       at = await t.until(/wait here and carry on at [^\n]*\? \[y\/N\]/, at);
       t.send("y\r");
       at = await t.until(/the allowance has reset — carrying on/, at, 40_000);
