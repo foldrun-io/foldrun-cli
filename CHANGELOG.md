@@ -20,6 +20,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [86.1.0] — 2026-12-23
+
+### New in the public API
+
+- the `--cloud-browser` flag
+
+- feat(mcp): --cloud-browser, the cloud browser for an AI app (#956) ([17b7fea](https://github.com/foldrun-io/foldrun-cli/commit/17b7fea))
+
 ## [86.0.0] — 2026-12-23
 
 ### Breaking changes
