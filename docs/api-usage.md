@@ -54,7 +54,7 @@ The versions so far:
 
 | Version | What changed |
 |---|---|
-| `2026-12-29` | Requests use project field names: `?project=` and the body fields `project`, `projects`, `allProjects` and `ifProjects` (were `workspace`, `workspaces`, `allWorkspaces` and `ifWorkspaces`). An old name is a `400` that names the new one. Earlier pins may send either name. The audit action `secret.workspaces` is `secret.projects`; earlier pins see `secret.workspaces`. See [project request fields](#project-request-fields). |
+| `2026-12-29` | Requests use project field names: `?project=` and the body fields `project`, `projects`, `allProjects` and `ifProjects` (were `workspace`, `workspaces`, `allWorkspaces` and `ifWorkspaces`). The old names are deprecated: every pin may still send them until the [sunset](#old-paths-for-30-days) of the old routes, with `Deprecation` and `Sunset` headers; after it an old name is a `400` that names the new one. The audit action `secret.workspaces` is `secret.projects`; earlier pins see `secret.workspaces`. See [project request fields](#project-request-fields). |
 | `2026-12-27` | HTTP JSON responses use project and organization field names. Earlier pins receive their previous response names. |
 | `2026-12-25` | New Claude Code keys use `modelAccess` on an API key. Requests to create or rotate the older gateway-only kind return 400 on every pin. |
 | `2026-12-24` | Organization and project replace older names in API fields, OAuth scopes and audit actions. Earlier pins receive the legacy response fields and audit action names on supported endpoints. The renamed routes take effect for every pin; the old paths answer as deprecated aliases for 30 days ([old paths](#old-paths-for-30-days)). See [request fields by version](#organization-request-fields). |
@@ -116,9 +116,12 @@ From `2026-12-29`, requests name projects the way answers have since
   `shown.allProjects` (were `shown.workspaces`, `shown.allWorkspaces`) there;
 - `ifProjects` (was `ifWorkspaces`) on `PATCH /v1/secrets`.
 
-On `2026-12-29` or later an old name is a `400` that names the new one.
-A caller pinned earlier may send either name. Sending both names of one field
-is a `400` on every pin. Answers are unchanged.
+The old names are deprecated, on the same clock as the
+[old paths](#old-paths-for-30-days): until the sunset, every pin may still
+send them, and the answer carries `Deprecation` and `Sunset` headers (no
+`Sunset` while the date is not set). After the sunset an old name is a `400`
+that names the new one, on every pin. Sending both names of one field is
+always a `400`. Answers are unchanged.
 
 ### Deprecation policy
 

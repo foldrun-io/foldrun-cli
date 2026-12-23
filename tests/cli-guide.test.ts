@@ -140,7 +140,7 @@ test("the bundled API guide distinguishes issue and secret inputs from current r
   assert.match(secrets, /PUT takes the same `projects`/);
   assert.match(secrets, /responses use `projects` from `2026-12-27`/);
   assert.match(secrets, /audited as `secret\.projects` \(PATCH; `secret\.workspaces` to a caller pinned before `2026-12-29`\)/);
-  assert.match(secrets, /Pinned before `2026-12-29`, the previous names `workspace`, `workspaces` and `ifWorkspaces`/);
+  assert.match(secrets, /The previous names `workspace`, `workspaces` and `ifWorkspaces` \(and `\?workspace=`\) are deprecated/);
 });
 
 test("the CLI's own words name the platform's operator, never a super admin", () => {

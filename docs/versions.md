@@ -126,8 +126,8 @@ it. Breaking changes are announced in the release notes of the version that
 makes them.
 
 `2026-12-29` names projects in requests as answers do: `?project=`, `project`,
-`projects`, `allProjects` and `ifProjects`. An old name is a `400` on this
-version; older pins may send either ([project request fields](api-usage#project-request-fields)).
+`projects`, `allProjects` and `ifProjects`. The old names are deprecated: they
+are still read until the old routes' sunset, then refused ([project request fields](api-usage#project-request-fields)).
 
 `2026-12-28` adds sending, reading and deciding project move offers when the
 rollout setting is enabled. Offer operations require this version or newer.
