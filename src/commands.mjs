@@ -40102,6 +40102,20 @@ async function assistantHistoryCmd(url, flags) {
   return 0;
 }
 
+/** The values the assistant asks you for, each with the command that sets it.
+ *  The value is typed at that command's own prompt, never to the assistant.
+ *  @param {{ name: string, label: string, how: string }[] | undefined} setup @param {string} ws */
+function printSetup(setup, ws) {
+  if (!setup?.length) return;
+  console.log(`  ${c.bold("to set")}`);
+  for (const s of setup) {
+    console.log(`  ${s.label} ${c.dim(`(${s.name})`)}`);
+    console.log(String(s.how).split("\n").map((l) => `    ${l}`).join("\n"));
+    console.log(`    foldrun secrets set ${s.name} --to ${ws}`);
+  }
+  console.log();
+}
+
 /** `foldrun assistant show <id>` — one kept conversation, whole. */
 async function assistantShowCmd(url, flags, id) {
   const d = await remoteCall(url, flags, `/v1/assistant/conversations/${enc(id)}`);
@@ -40115,6 +40129,7 @@ async function assistantShowCmd(url, flags, id) {
     console.log(`${String(m.content).split("\n").map((l) => `    ${l}`).join("\n")}\n`);
   }
   if ((d.files ?? []).length) console.log(`  ${c.dim(`${d.files.length} proposed file${d.files.length === 1 ? "" : "s"} not saved: ${d.files.map((f) => f.path).join(", ")}`)}\n`);
+  printSetup(d.setup, d.project ?? d.workspace);
   return 0;
 }
 
@@ -40160,6 +40175,11 @@ async function assistantCmd(positional, flags, layout) {
   let files = [];
   /** @type {{ where: string, message: string, level: string }[]} */
   let issues = [];
+  /** The values it asked for and the flow they are for, sent back with each message.
+   *  @type {{ name: string, label: string, how: string }[]} */
+  let setup = [];
+  /** @type {string | null} */
+  let flow = null;
   /** The kept conversation this one continues; null until the first reply. */
   let conversation = typeof flags.conversation === "string" ? flags.conversation : null;
   if (conversation) {
@@ -40167,6 +40187,8 @@ async function assistantCmd(positional, flags, layout) {
     const kept = await remoteCall(url, flags, `/v1/assistant/conversations/${enc(conversation)}`);
     messages = (kept.messages ?? []).map((m) => ({ role: m.role, content: m.content }));
     files = kept.files ?? [];
+    setup = kept.setup ?? [];
+    flow = kept.flow ?? null;
     if (!ws) ws = (kept.project ?? kept.workspace);
     if (!flags.json) console.log(`\n  ${c.dim(`carrying on "${kept.title}" in ${(kept.project ?? kept.workspace)} — ${messages.length} message${messages.length === 1 ? "" : "s"}`)}`);
   }
@@ -40191,7 +40213,7 @@ async function assistantCmd(positional, flags, layout) {
         flags,
         `/v1/projects/${enc(ws)}/assistant`,
         // --page: what the dashboard sends as the page you are on ("flows — daily.md").
-        { method: "POST", body: JSON.stringify({ messages, files: files.map(({ path: p, content }) => ({ path: p, content })), ...(conversation ? { conversation } : {}), ...(typeof flags.page === "string" && flags.page.trim() ? { page: flags.page.trim() } : {}) }) },
+        { method: "POST", body: JSON.stringify({ messages, files: files.map(({ path: p, content }) => ({ path: p, content })), ...(setup.length ? { setup, flow } : {}), ...(conversation ? { conversation } : {}), ...(typeof flags.page === "string" && flags.page.trim() ? { page: flags.page.trim() } : {}) }) },
         { seconds: Math.max(timeoutSeconds(flags), 300) },
       );
     } catch (err) {
@@ -40201,6 +40223,8 @@ async function assistantCmd(positional, flags, layout) {
     messages.push({ role: "assistant", content: d.reply ?? "" });
     files = d.files ?? [];
     issues = d.issues ?? [];
+    setup = d.setup ?? [];
+    flow = d.flow ?? null;
     proposedWs = (d.project ?? d.workspace) ?? null;
     if (typeof d.conversation === "string" && d.conversation) conversation = d.conversation;
     if (flags.json) {
@@ -40218,6 +40242,7 @@ async function assistantCmd(positional, flags, layout) {
       console.log(`  ${c.dim(`${k(u.inputTokens)} tokens in${share} · ${k(u.outputTokens)} out${paid ? ` · ${paid}` : ""}`)}\n`);
     }
     if (proposedWs) console.log(`  ${c.bold("new project")} ${proposedWs.name} ${c.dim(`— ${proposedWs.purpose}`)}\n`);
+    printSetup(setup, ws);
     await showFiles();
   };
 
@@ -40326,6 +40351,8 @@ async function assistantCmd(positional, flags, layout) {
       messages = [];
       files = [];
       issues = [];
+      setup = [];
+      flow = null;
       conversation = null;
       console.log(`  ${c.dim("a new conversation")}\n`);
       continue;

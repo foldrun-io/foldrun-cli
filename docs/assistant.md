@@ -102,6 +102,30 @@ result and fixes errors before it finishes:
 
 Anything still wrong after that is shown beside the file, not hidden.
 
+## Finish setup
+
+When what it wrote needs a value from you, such as a bot token or an API
+key, the panel shows a **Finish setup** card: each value's name, the steps to
+get it, and a masked field. What you type goes straight to the project's
+[secrets](secrets) as a plain value. It is never part of the chat, and no
+model sees it: the assistant learns only whether a name is set. Do not paste
+a key into the chat. Open the conversation again from History and the card
+comes back, showing what is set and what is not. Setting a value needs
+`secrets:write`.
+
+**Test run** starts the flow once, for real, as soon as the files are saved
+and every value is set. The card says when it is running, done or failed, and
+links to the run. After a failure, **Find out why** asks the assistant about
+that run; nothing is asked, or charged, until you press it.
+
+## News to Telegram
+
+A ready-made agent for people who do not want to write one: it reads the
+sites you choose and sends the news to your Telegram. Start it from the empty
+assistant panel, or from **New project** and **New flow**. A short form takes
+the place of the conversation, and it ends on the same Finish setup card. See
+[News to Telegram](news-to-telegram).
+
 ## Saving
 
 Nothing is written until you press **Save** on a file, or **Save all**. Each
@@ -168,7 +192,9 @@ ends. Its answer is in **History**.
 once, prints the reply, what it read and every proposed file as a diff, and
 saves on yes. With no message, in a terminal, it is a conversation.
 `foldrun assistant history` lists your kept conversations and
-`--conversation <id>` carries one on. See [CLI](cli).
+`--conversation <id>` carries one on. A value it needs from you is printed
+with its steps and the `foldrun secrets set` command that stores it. See
+[CLI](cli).
 
 The route is `POST /v1/projects/<ws>/assistant`. It writes nothing and
 returns the proposals for you to save with the source PUT. See
