@@ -168,8 +168,22 @@ cp "$f" "$out"
   }
 }
 
+// A package file as a release carries it: a real .tgz with package/package.json (the installer reads the name first).
+function packageTgz(name = "foldrun"): Buffer {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "install-site-pkg-"));
+  try {
+    fs.mkdirSync(path.join(dir, "package"));
+    fs.writeFileSync(path.join(dir, "package", "package.json"), JSON.stringify({ name, version: "27.3.0" }));
+    const r = spawnSync("tar", ["-czf", "p.tgz", "package"], { cwd: dir });
+    assert.equal(r.status, 0, String(r.stderr));
+    return fs.readFileSync(path.join(dir, "p.tgz"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 test("the site's installer checks koder.json's signature before downloading the package", unix, () => {
-  const tgz = Buffer.from("package");
+  const tgz = packageTgz();
   const json = Buffer.from(JSON.stringify({ version: "27.3.0", file: "koder-27.3.0.tgz", sha256: crypto.createHash("sha256").update(tgz).digest("hex") }) + "\n");
   const good = installer({ "koder.json": json, "koder.json.sig": signRelease(json, ours.pem), "koder-27.3.0.tgz": tgz }, {}, pinned);
   assert.match(good.asked, /koder\.json\.sig\n.*koder-27\.3\.0\.tgz\n.*npm install/s, good.out);
@@ -197,10 +211,10 @@ test("the site's installer checks koder.json's signature before downloading the 
 // and the next npm install stops with ENOTEMPTY (a tester's Mac, 23 Dec 2026): the installer clears
 // npm's leftovers before it runs npm, and when npm still stops, removes the old copy and runs it once more.
 test("the site's installer clears an interrupted install's leftovers and tries npm once more", unix, () => {
-  const tgz = Buffer.from("package");
+  const tgz = packageTgz("foldrun");
   const json = Buffer.from(JSON.stringify({ version: "27.3.0", file: "koder-27.3.0.tgz", sha256: crypto.createHash("sha256").update(tgz).digest("hex") }) + "\n");
   let leftover = true, old = true;
-  // The first npm run fails, the second succeeds (then the fake package has no name: the run stops after npm).
+  // The first npm run fails, the second succeeds (then no program is in place: the run stops after npm).
   const npm = `[ "$1" = install ] || exit 1; if [ -f "$HOME/npm-ran" ]; then exit 0; fi; : >"$HOME/npm-ran"; exit 1`;
   const r = installer({ "koder.json": json, "koder-27.3.0.tgz": tgz }, {}, [], npm,
     (dir) => {

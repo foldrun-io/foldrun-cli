@@ -95,8 +95,21 @@ if [ "$install" -eq 1 ]; then
   # The npm package keeps the name foldrun; it provides the koder command.
   # Capture the status ourselves: under set -e a failure would exit anyway,
   # but this keeps npm's own code explicit.
+  # An install stopped part way leaves npm's temporary folder (<npm root>/.foldrun-XXXXXXXX) behind and
+  # the next install stops with ENOTEMPTY (a tester's Mac, 23 Dec 2026): npm's leftovers go first, and
+  # when npm still stops, the old copy goes too and npm runs once more (this install replaces it anyway).
+  root=$(npm root -g 2>/dev/null || true)
+  leftovers() { [ -n "$root" ] || return 0; for d in "$root"/.foldrun-*; do [ -d "$d" ] && rm -rf "$d"; done; return 0; }
+  leftovers
   rc=0
   npm install -g foldrun@latest || rc=$?
+  if [ "$rc" -ne 0 ] && [ -n "$root" ]; then
+    echo "install.sh: npm stopped; clearing what an earlier install left behind and trying once more" >&2
+    leftovers
+    rm -rf "${root:?}/foldrun"
+    rc=0
+    npm install -g foldrun@latest || rc=$?
+  fi
   [ "$rc" -eq 0 ] || exit "$rc"
   # A koder from cloudagent.ir in this same npm prefix recorded its source (install.json): this copy replaced
   # it and is npm's. One in another prefix keeps its record (Codex).
