@@ -42,7 +42,7 @@ export const CLOUD_BROWSE_TOOL = {
   description: [
     "Open one public web page in a browser in the cloud, act on it and read it. Nothing opens on this computer, and it works when this computer has no Chrome.",
     "Each call is a fresh browser with no sign-ins, and nothing stays open between calls: put everything one page needs in one call. For a site the person is signed in to, use a browser on this computer instead.",
-    `Up to ${STEPS_MAX} steps run first, in order. Each is one of: ${STEP_KINDS.join(", ")}, with a CSS selector or text=<visible text> as its value: {"click": "text=Sign up"}, {"fill": "#q", "text": "tea"}, {"press": "#q", "key": "Enter"}, {"wait": "text=Results"}, {"wait": 1500}.`,
+    `Up to ${STEPS_MAX} steps run first, in order. Each is one of: ${STEP_KINDS.join(", ")}, with a CSS selector or text=<visible text> as its value: {"click": "text=Sign up"}, {"fill": "#q", "text": "tea"}, {"press": "#q", "key": "Enter"}, {"wait": "text=Results"}, {"wait": 1500}, {"scroll": "bottom"}, {"back": true}.`,
     "One page at a time: wait for a call's answer before the next one.",
     "The browser is outside the person's country, so a site that only answers local addresses may refuse it.",
     "Each call uses the person's credits. Tell them before the first one. A call that failed with 'outcome unknown' may have run: do not repeat it unless they agree.",
