@@ -20,6 +20,19 @@ edited by a person.
 
 <!-- releases -->
 
+## [86.4.0] — 2026-12-23
+
+### New in the public API
+
+- `foldrun gateway usage`
+
+- /usage in Claude Code shows the plan, limits and credits of the key it uses ([38f5bc7](https://github.com/foldrun-io/foldrun-cli/commit/38f5bc7))
+
+### deps
+
+- @foldrun/core 94.1.2 ([033926d](https://github.com/foldrun-io/foldrun-cli/commit/033926d))
+- @foldrun/core 94.1.1 ([c254c95](https://github.com/foldrun-io/foldrun-cli/commit/c254c95))
+
 ## [86.3.0] — 2026-12-23
 
 - Billing hints name the person's own command ([2830418](https://github.com/foldrun-io/foldrun-cli/commit/2830418))
