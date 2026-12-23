@@ -20,6 +20,10 @@ edited by a person.
 
 <!-- releases -->
 
+## [86.2.2] — 2026-12-23
+
+- fix(browser): a window opens on Windows with today's platform too (#964) ([4696321](https://github.com/foldrun-io/foldrun-cli/commit/4696321))
+
 ## [86.2.1] — 2026-12-23
 
 - fix(mcp --web): a CloudAgent person is told koder's commands, not foldrun's (#962) ([2d6c4b9](https://github.com/foldrun-io/foldrun-cli/commit/2d6c4b9))
