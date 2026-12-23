@@ -153,7 +153,7 @@ at an approval gate or waiting for an event does not count, nor does a run
 that is running.
 
 - **The limit.** On the hosted platform each plan sets its own number:
-  **10 with no subscription or on Starter, 100 on Pro, 400 on Max** ([sizes](#credits-and-the-limits-of-each-size)). Without a plan figure it is 20 for each run
+  **10 with no subscription or on Starter, 100 on Pro, 400 on Max and Ultra** ([sizes](#credits-and-the-limits-of-each-size)). Without a plan figure it is 20 for each run
   the organization may drive at once (its own `concurrency:`, or the install's),
   and never fewer than 50. The refusal below names the number and where it
   comes from. An install sets one number for every organization with

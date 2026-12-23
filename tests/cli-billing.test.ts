@@ -518,3 +518,23 @@ test("a koder session refused plan_ended, login_key_retired or login_key_unfunde
     assert.doesNotMatch(said, /this key's limit/);
   }
 });
+
+test("billing plans: Ultra is listed once it has a price, with the monthly allowance and the weekly cap of each plan (owner, 23 Dec 2026)", async () => {
+  const doc = (ultra: number | null) => ({
+    prices: { starter: 10, pro: 25, max: 50, ultra }, credits: { starter: 100, pro: 375, max: 850, ultra: ultra === null ? null : 1800 },
+    weeklyCaps: { starter: 40, pro: 90, max: 200, ultra: ultra === null ? null : 420 },
+    available: { starter: true, pro: true, max: true, ultra: ultra !== null }, balanceUsd: 5, plan: null, allowance: null,
+    extraUsage: { on: false, capUsd: null }, entitlement: { kind: "none" },
+  });
+  let price: number | null = null;
+  const s = await serve({ "GET /v1/billing/coding-plan": () => doc(price) });
+  const before = await at(s.url, "billing", "plans");
+  assert.match(before.out, /\$375 of subscription credit each period, up to \$90 a week/);
+  assert.doesNotMatch(before.out, /Ultra/);
+  const refused = await at(s.url, "billing", "plan", "ultra", "--yes");
+  assert.match(refused.out, /Ultra is not for sale here right now/);
+  price = 100;
+  const after = await at(s.url, "billing", "plans");
+  s.close();
+  assert.match(after.out, /Ultra\s+\$100\/30 days\s+\$1,800 of subscription credit each period, up to \$420 a week/);
+});

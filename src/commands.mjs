@@ -27002,7 +27002,7 @@ async function walletReady(/** @type {any} */ s, /** @type {string | null} */ ti
  * letter, never another plan's name. One table for every line that names a
  * plan (FOL-584: the turn line said "foldrun starter plan").
  */
-const PLAN_TITLES = new Map([["starter", "Starter"], ["pro", "Pro"], ["max", "Max"]]);
+const PLAN_TITLES = new Map([["starter", "Starter"], ["pro", "Pro"], ["max", "Max"], ["ultra", "Ultra"]]);
 export function planTitle(/** @type {unknown} */ code) {
   const word = oneLine(String(code ?? "")).trim();
   return PLAN_TITLES.get(word.toLowerCase()) ?? (word ? word[0].toUpperCase() + word.slice(1) : "");
@@ -39211,7 +39211,7 @@ const LIMIT_TITLES = {
   history_days: "run history and backups kept",
   audit_days: "audit log kept",
 };
-const TIER_TITLES = { wallet: "wallet only", starter: "Starter", pro: "Pro", max: "Max" };
+const TIER_TITLES = { wallet: "wallet only", starter: "Starter", pro: "Pro", max: "Max", ultra: "Ultra" };
 
 /** A limit's figure as a person reads it. */
 function limitFigure(kind, v, unit) {
@@ -39249,7 +39249,7 @@ async function accountLimitsCmd(url, rest, flags) {
   }
   const offersPlans = !Array.isArray(r.forSale) || r.forSale.length > 0;
   const showCoverage = offersPlans;
-  const tiers = offersPlans ? ["wallet", "starter", "pro", "max"] : [];
+  const tiers = offersPlans ? ["wallet", "starter", "pro", "max", ...(r.plans.ultra ? ["ultra"] : [])] : [];
   console.log(`\n  ${showCoverage ? "plan" : "account"}  ${showCoverage && r.plan ? c.bold(TIER_TITLES[r.plan] ?? r.plan) : ""}${r.on ? "" : c.dim(r.exempt ? " · this organization is not held to plan limits" : " · plan limits are not switched on yet")}`);
   if (r.problem) console.log(`  ${c.amber("!")} ${r.problem}`);
   const rows = (r.limits ?? []).filter((l) => showCoverage || l.name !== "fable_models").map((l) => {
@@ -40877,7 +40877,7 @@ async function secretOfKind(kind, flags) {
 }
 
 /**
- * `koder billing plans | plan starter|pro|max|cancel|resume | limit <usd|none> | top-up <usd> | card` —
+ * `koder billing plans | plan starter|pro|max|ultra|cancel|resume | limit <usd|none> | top-up <usd> | card` —
  * the Plans and Payment pages. Anything that takes a card answers with
  * Stripe's own page to open; nothing here touches card data.
  */
@@ -40909,7 +40909,7 @@ async function billingPlansCmd(verb, arg, flags) {
   // The foldrun subscription (owner, 23 Nov 2026; sizes 27 Nov): Starter,
   // Pro or Max, one for every hosted account, paid from the wallet — the
   // Billing page's card. Prices are the console's, read from the platform.
-  const SIZES = ["starter", "pro", "max"];
+  const SIZES = ["starter", "pro", "max", "ultra"];
   const name = planTitle;
   const rank = (/** @type {unknown} */ x) => SIZES.indexOf(String(x));
   const readSub = () =>
@@ -40958,10 +40958,13 @@ async function billingPlansCmd(verb, arg, flags) {
       // A platform from before Starter reports no price for it: not listed.
       if (!(id in (sub.prices ?? {}))) continue;
       const price = sub.prices?.[id];
+      // Ultra is not named until it is for sale (owner, 23 Dec 2026).
+      if (id === "ultra" && price == null && mine?.plan !== id) continue;
       const mark = mine?.plan === id ? c.green("●") : c.dim("○");
       // The credit it puts in the wallet a period (FOL-585), where the platform says.
       const credit = sub.credits?.[id];
-      const note = price == null ? c.dim("not for sale here") : c.dim(typeof credit === "number" ? `${usd(credit).replace(/\.00$/, "")} of subscription credit each period` : "subscription credit not configured");
+      const week = sub.weeklyCaps?.[id];
+      const note = price == null ? c.dim("not for sale here") : c.dim(typeof credit === "number" ? `${usd(credit).replace(/\.00$/, "")} of subscription credit each period${typeof week === "number" ? `, up to ${usd(week).replace(/\.00$/, "")} a week` : ""}` : "subscription credit not configured");
       const included = price != null && sub.includedCredits?.[id] > 0 ? ` · ${sub.includedCredits[id]} credits each period` : "";
       console.log(`  ${mark} ${c.bold(pad(name(id), 8))} ${pad(price == null ? "—" : `${usd(price).replace(/\.00$/, "")}/30 days`, 15)} ${note}${included}`);
     }
@@ -41008,11 +41011,11 @@ async function billingPlansCmd(verb, arg, flags) {
       const until = String(g.graceUntil).slice(0, 16).replace("T", " ");
       console.log(`\n  ${g.state === "pending" ? c.amber(`your ${name(g.plan)} plan is renewing — the payment from your card is on its way`) : g.state === "failed" ? c.amber(`your ${name(g.plan)} plan could not renew: your wallet is short of ${usd(g.priceUsd)}. Top up by ${until} UTC (\`koder billing top-up <usd>\`) and it renews within the hour; after that it ends`) : c.dim(`your ${name(g.plan)} plan is due to renew and will within the hour`)}`);
     }
-    console.log(`\n  ${c.dim(sold ? "koder billing plan starter|pro|max · plan cancel · plan resume · limit <usd|none> · top-up <usd>" : "foldrun billing top-up <usd> · limit <usd|none> · card")}\n`);
+    console.log(`\n  ${c.dim(sold ? "koder billing plan starter|pro|max|ultra · plan cancel · plan resume · limit <usd|none> · top-up <usd>" : "foldrun billing top-up <usd> · limit <usd|none> · card")}\n`);
     return 0;
   }
   if (verb === "plan") {
-    if (!arg) throw new Error("`koder billing plan starter|pro|max`, `plan cancel` or `plan resume` — `billing plans` shows them");
+    if (!arg) throw new Error("`koder billing plan starter|pro|max|ultra`, `plan cancel` or `plan resume` — `billing plans` shows them");
     const sub = await readSub();
     if (!sub) throw new Error("this platform sells no subscription (no billing here)");
     const mine = sub.plan && sub.plan.status === "active" ? sub.plan : null;
@@ -41046,7 +41049,7 @@ async function billingPlansCmd(verb, arg, flags) {
     const want = arg === "resume" ? mine?.plan : arg;
     if (arg === "resume" && !want) throw new Error("this organization has no subscription to resume — `koder billing plan pro` starts one");
     if (!SIZES.includes(String(want))) {
-      throw new Error(`"${arg}" is not sold any more — foldrun is one subscription in three sizes: \`koder billing plan starter\`, \`plan pro\` or \`plan max\``);
+      throw new Error(`"${arg}" is not sold any more — the subscriptions are \`koder billing plan starter\`, \`plan pro\`, \`plan max\` and \`plan ultra\``);
     }
     const price = sub.prices?.[want];
     if (price == null) throw new Error(`${name(want)} is not for sale here right now`);
