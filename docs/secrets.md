@@ -145,8 +145,9 @@ secret its agents or their tools declare is not set in the project or the
 organization: the run could only fail. The flow's page and `foldrun flow show
 <flow> --to <project>` list what is left to add, the trigger log says it on
 each fire, and one notice goes out when the list changes. A run you start by
-hand is never held. Once a flow has completed a run it is never held for this
-again. Keys foldrun supplies (web search and browser providers, the model)
+hand is never held, and neither is a `trigger: once` flow, whose one moment
+would pass. Once a flow has completed a run it is never held for this again,
+and a flow whose older runs are no longer kept counts as one that has. Keys foldrun supplies (web search and browser providers, the model)
 do not count, and if the vault cannot be read the flow starts.
 
 ## How an agent gets it

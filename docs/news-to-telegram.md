@@ -54,8 +54,12 @@ fails, the card says why, and **Find out why** asks the assistant to look.
 | The Google Sheet is private | Share it as "Anyone with the link" |
 | There is no Google Sheet at that link | Copy the address again from the open sheet |
 | The Telegram bot token holds a file path | It was saved as another type of secret. Enter it again in the card |
+| The Telegram bot token is limited to certain sites | Enter it again in the card, which removes the limit |
 | Telegram does not know this bot token | Copy the token again from BotFather |
 | Nobody has pressed Start in the bot | Open the bot, press **Start**, and run it again |
+| bot was blocked by the user | Unblock the bot in Telegram, press **Start**, and run it again. The digest is never sent to anyone else instead |
+| chat not found | Open the bot, press **Start**, and run it again |
+| The saved Telegram chat cannot be read | Delete `state/telegram-chat.json`, press **Start** in the bot, and run it again |
 
 ## What it does each time
 

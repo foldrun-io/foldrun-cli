@@ -118,6 +118,11 @@ and every value is set. The card says when it is running, done or failed, and
 links to the run. After a failure, **Find out why** asks the assistant about
 that run; nothing is asked, or charged, until you press it.
 
+The card shows each secret's own name. If a secret of that name already exists
+as another type, or is limited to certain sites, the card names it and asks
+before it replaces it, because other flows may use it. A link in the steps
+shows the site it goes to.
+
 ## News to Telegram
 
 A ready-made agent for people who do not want to write one: it reads the

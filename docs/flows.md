@@ -924,7 +924,8 @@ automatic runs in a row that fail at the same step with the same error
 (ids, temporary paths and numbers aside) switch it off, the same way and
 with the same notice: fix it and run it once by hand. A failure on foldrun's
 side, or an empty balance, does not count. Once a run completes, only
-`disable_after:` applies.
+`disable_after:` applies. A flow whose older runs are no longer kept counts
+as one that has completed a run.
 
 `sla: 20m` is an expectation, not a limit. A run still going well past it is
 reported once and **left running**: the platform sets no clock of its own,
