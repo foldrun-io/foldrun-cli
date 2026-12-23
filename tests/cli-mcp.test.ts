@@ -15,9 +15,9 @@ import { serve, failing, raw, at } from "./fake-platform.ts";
 const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
 
 /** The binary as an AI app runs it: lines in on stdin, then stdin closed. */
-function mcp(url: string, lines: string[], extra: string[] = []): Promise<{ stdout: string; stderr: string; code: number }> {
+function mcp(url: string, lines: string[], extra: string[] = [], token: string | null = "k"): Promise<{ stdout: string; stderr: string; code: number }> {
   return new Promise((resolve) => {
-    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "mcp", "--url", url, "--token", "k", ...extra], {
+    const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "mcp", "--url", url, ...(token ? ["--token", token] : []), ...extra], {
       env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" },
     });
     let stdout = "";
@@ -310,7 +310,7 @@ async function withBrowser(answer: (body: any) => any = (b) => ({ url: b.url, te
 }
 const browseCall = (args: unknown, id = 7) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "web_browse", arguments: args } });
 
-test("--cloud-browser serves the cloud browser alone, and `mcp` without it is as it was", async () => {
+test("--web serves the web tools alone, and `mcp` without it is as it was", async () => {
   const s = await withBrowser();
   try {
     const lines = [
@@ -321,18 +321,20 @@ test("--cloud-browser serves the cloud browser alone, and `mcp` without it is as
       JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "run_list", arguments: {} } }),
       JSON.stringify([{ jsonrpc: "2.0", id: 5, method: "ping" }]),
     ];
-    const rs = out((await mcp(s.url, lines, ["--cloud-browser"])).stdout);
+    const rs = out((await mcp(s.url, lines, ["--web"])).stdout);
     const by = (id: number) => rs.find((r) => r.id === id);
     assert.equal(rs.length, 5);
     assert.equal(rs.find((r) => r.id === null).error.code, -32600, "a batch is refused, never left unanswered");
     assert.equal(by(1).result.protocolVersion, "2025-06-18");
-    assert.equal(by(1).result.serverInfo.name, "cloud-browser");
-    assert.deepEqual(by(2).result.tools.map((x: any) => x.name), ["web_browse"]);
+    assert.equal(by(1).result.serverInfo.name, "web");
+    assert.deepEqual(by(2).result.tools.map((x: any) => x.name), ["web_search", "web_fetch", "web_browse", "browser_wait_for_person"]);
+    assert.equal(out((await mcp(s.url, [lines[2]], ["--cloud-browser"])).stdout)[0].result.tools.map((x: any) => x.name).join(), "web_browse", "what 86.1.0 setups start: the cloud browser alone");
+    assert.match(out((await mcp(s.url, [browseCall({ url: "https://example.com" })], ["--cloud-browser"])).stdout)[0].result.content[0].text, /# Tea/);
     assert.equal(by(3).error.code, -32601);
     assert.equal(by(4).error.code, -32602);
     assert.equal(s.seen.some((x) => x.url === "/v1/mcp"), false);
     assert.deepEqual(out((await mcp(s.url, [lines[2]])).stdout)[0].result.tools.map((x: any) => x.name), ["run_list"]);
-    assert.equal((await mcp(s.url, [lines[2]], ["--cloud-browser", "--read-only"])).code, 1);
+    assert.equal((await mcp(s.url, [lines[2]], ["--web", "--read-only"])).code, 1);
   } finally {
     s.close();
   }
@@ -341,7 +343,7 @@ test("--cloud-browser serves the cloud browser alone, and `mcp` without it is as
 test("web_browse goes to /v1/browse with the sign-in, once, and never to /v1/mcp", async () => {
   const s = await withBrowser();
   try {
-    const r = out((await mcp(s.url, [browseCall({ url: "https://example.com", steps: [{ click: "text=Tea" }, { fill: "#q", text: "text=a" }] })], ["--cloud-browser"])).stdout)[0];
+    const r = out((await mcp(s.url, [browseCall({ where: "cloud", url: "https://example.com", steps: [{ click: "text=Tea" }, { fill: "#q", text: "text=a" }] })], ["--web"])).stdout)[0];
     assert.equal(r.id, 7);
     assert.equal(r.result.isError, false);
     assert.match(r.result.content[0].text, /https:\/\/example\.com[\s\S]*# Tea/);
@@ -356,10 +358,74 @@ test("web_browse goes to /v1/browse with the sign-in, once, and never to /v1/mcp
   }
 });
 
+test("web_search and web_fetch go to their own doors, a slow one is read at its address, a failure says why", async () => {
+  let at = "";
+  const s = await serve({
+    "GET /v1/me": () => ({ organization: "desk", modelsUrl: at }),
+    "POST /v1/search": () => ({ id: "search_1", status: "succeeded", result: { query: "tea", results: [{ url: "https://t.example", title: "Tea", snippet: "Leaves", page_age: null }] } }),
+    "POST /v1/fetch": (body) => JSON.parse(body).input.url.endsWith("/no")
+      ? { id: "fetch_2", status: "failed", error: { type: "url_not_accessible", message: "no page there" } }
+      : {},
+  });
+  at = s.url;
+  const call = (id: number, name: string, args: unknown) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+  try {
+    const rs = out((await mcp(s.url, [
+      call(1, "web_search", { query: "tea", blocked_domains: ["x.example"] }),
+      call(3, "web_fetch", { where: "cloud", url: "https://t.example/no" }),
+      call(4, "web_fetch", { where: "cloud", url: "http://localhost:3000" }),
+      call(5, "web_search", { q: "tea" }),
+    ], ["--web"])).stdout);
+    const by = (id: number) => rs.find((r) => r.id === id).result;
+    assert.match(by(1).content[0].text, /1\. Tea\n {3}https:\/\/t\.example\n {3}Leaves/);
+    assert.equal(by(1).isError, false);
+    assert.match(by(3).content[0].text, /url_not_accessible.*no page there/);
+    assert.equal(by(3).isError, true);
+    assert.equal(by(4).isError, true);
+    assert.doesNotMatch(by(4).content[0].text, /where: "cloud"/, "a page of this computer is never offered to the cloud");
+    assert.match(by(5).content[0].text, /does not take q/);
+    const sent = s.seen.filter((x) => x.url.startsWith("/v1/search"));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].headers["x-api-key"], "k");
+    assert.deepEqual(JSON.parse(sent[0].body), { input: { query: "tea" }, options: { blocked_domains: ["x.example"] } });
+    assert.equal(s.seen.some((x) => x.url === "/v1/mcp"), false);
+  } finally {
+    s.close();
+  }
+  const { cloudWeb } = await import("../src/browse-cloud.mjs");
+  const seen: string[] = [];
+  const r = await cloudWeb({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async (u: string) => { seen.push(u); return seen.length < 3 ? Response.json({ id: "fetch_1", status: "running" }, { status: 202 }) : Response.json({ id: "fetch_1", status: "succeeded", result: { url: "u", title: "T", text: "body", truncated: true } }); }) as any }, "fetch", { input: { url: "https://t.example" } });
+  assert.deepEqual(seen, ["https://g.example/v1/fetch?wait=50", "https://g.example/v1/fetch/fetch_1?wait=50", "https://g.example/v1/fetch/fetch_1?wait=50"]);
+  assert.match(r.text, /T\n\nbody\n\n\(cut here/);
+  const { cloudBrowse } = await import("../src/browse-cloud.mjs");
+  const gone = { gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => new Response("<html>timeout</html>", { status: 504 })) as any };
+  assert.match((await cloudWeb(gone, "fetch", {})).text, /may have run, and was not repeated/, "a proxy's page says nothing of the outcome");
+  assert.match((await cloudBrowse(gone, { steps: [{ click: "text=Pay" }] })).text, /outcome is unknown/);
+  assert.equal(r.isError, false);
+});
+
+test("--web starts signed out: this computer's tools work, the cloud's say to sign in", async () => {
+  const s = await serve({});
+  try {
+    const rs = out((await mcp(s.url, [
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "web_fetch", arguments: { url: "http://localhost:1/" } } }),
+      JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "web_search", arguments: { query: "tea" } } }),
+    ], ["--web"], null)).stdout);
+    const by = (id: number) => rs.find((r) => r.id === id).result;
+    assert.equal(by(1).tools.length, 4);
+    assert.match(by(2).content[0].text, /from this computer/);
+    assert.match(by(3).content[0].text, /login|signed in/);
+    assert.equal(by(3).isError, true);
+  } finally {
+    s.close();
+  }
+});
+
 test("web_browse gives a screenshot as an image", async () => {
   const s = await withBrowser((b) => ({ url: b.url, screenshot: { data: PNG } }));
   try {
-    const r = out((await mcp(s.url, [browseCall({ url: "https://example.com", mode: "screenshot" })], ["--cloud-browser"])).stdout)[0];
+    const r = out((await mcp(s.url, [browseCall({ where: "cloud", url: "https://example.com", mode: "screenshot" })], ["--web"])).stdout)[0];
     assert.deepEqual(r.result.content[1], { type: "image", data: PNG, mimeType: "image/png" });
   } finally {
     s.close();
@@ -369,14 +435,44 @@ test("web_browse gives a screenshot as an image", async () => {
 test("web_browse says why when it cannot run: no credits, this computer, a wrong step", async () => {
   const s = await withBrowser(() => failing(402, { type: "error", error: { type: "credits_empty", code: "credits_empty", message: "You're out of credits." } }));
   try {
-    const rs = out((await mcp(s.url, [browseCall({ url: "https://example.com" }, 1), browseCall({ url: "http://localhost:3000" }, 2), browseCall({ url: "https://example.com", steps: [{ dance: "x" }] }, 3)], ["--cloud-browser"])).stdout);
+    const rs = out((await mcp(s.url, [browseCall({ where: "cloud", url: "https://example.com" }, 1), browseCall({ where: "cloud", url: "https://example.com", steps: [{ dance: "x" }] }, 3)], ["--web"])).stdout);
     const text = (id: number) => rs.find((r) => r.id === id).result.content[0].text;
     for (const r of rs) assert.equal(r.result.isError, true);
     assert.match(text(1), /out of credits/);
-    assert.match(text(2), /on this computer/);
     assert.match(text(3), /each step is one of/);
     assert.equal(s.seen.filter((x) => x.url === "/v1/browse").length, 1);
   } finally {
     s.close();
   }
+});
+
+test("web_fetch and web_browse run here unless told otherwise, and the cloud is offered only where it could help", async () => {
+  const w = await import("../src/web-mcp.mjs");
+  assert.equal(w.placeOf("web_search", {}), "cloud");
+  assert.equal(w.placeOf("web_browse", { url: "https://a.example" }), "here");
+  assert.equal(w.placeOf("web_browse", { url: "https://a.example", where: "cloud" }), "cloud");
+  assert.equal(w.placeOf("web_browse", { url: "http://localhost:3000", where: "cloud" }), "here", "the cloud cannot reach it");
+  assert.deepEqual(w.forCloud("web_browse", { url: "u", mode: "page", where: "cloud" }), { url: "u" });
+  assert.equal(w.placeOf("web_fetch", { url: "http://192.168.1.1/", where: "cloud" }), "here");
+  assert.equal(w.placeOf("browser_wait_for_person", { where: "cloud" }), "here", "it has no cloud");
+  assert.match(w.cloudProblem("web_browse", { steps: [{ goto: "http://localhost:3000" }] })!, /cannot reach/);
+  assert.match(w.cloudProblem("web_browse", { steps: [{ click: "@e13" }] })!, /ref/);
+  assert.match(w.cloudProblem("web_browse", { steps: [{ fill: "@f1e5", text: "Sara" }] })!, /ref/);
+  assert.match(w.cloudProblem("web_browse", { steps: [{ get: "title" }] })!, /no get or extract/);
+  assert.equal(w.cloudProblem("web_browse", { steps: [{ click: "text=Tea" }, { goto: "https://a.example" }] }), null);
+  const fetched = async (r: any, url = "https://a.example") => (await w.fetchOnThisComputer({ url, where: "here" }, { fetchHere: async (i: any) => { assert.deepEqual(i, { url }); return { text: "404 private", isError: true, ...r }; } })).content[0].text;
+  assert.match(await fetched({ elsewhere: true }), /ask them first/, "decided by the outcome, never the page's words");
+  assert.doesNotMatch(await fetched({}), /cloud/);
+  assert.match(await fetched({}, "http://192.168.1.1/"), /opens with web_browse/);
+  const { fetchHere } = await import("../src/web-here.mjs");
+  for (const url of ["https://u:p@example.com/", "ftp://example.com/", "nope", "http://10.0.0.1/"]) assert.equal((await fetchHere({ url })).elsewhere, false, url);
+  assert.equal((await fetchHere({ url: "https://no-such-host.invalid/" })).elsewhere, true);
+  const down = async () => ({ error: "no driver" });
+  const text = async (input: any) => (await w.browseOnThisComputer(down, "web_browse", input, {})).content[0].text;
+  assert.match(await text({ url: "https://a.example" }), /not ready: no driver[\s\S]*ask them first/);
+  assert.doesNotMatch(await text({ url: "http://localhost:3000" }), /cloud/);
+  assert.doesNotMatch(await text({ steps: [{ click: "a" }] }), /cloud/, "the open page has no address to send");
+  assert.doesNotMatch((await w.browseOnThisComputer(down, "browser_wait_for_person", { reason: "x" }, {})).content[0].text, /cloud/);
+  assert.match(await text({ url: "file:///etc/passwd" }), /http\(s\)/);
+  assert.match(await text({ url: "https://a.example", full: true }), /does not take full/);
 });
