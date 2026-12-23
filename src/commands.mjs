@@ -4558,6 +4558,8 @@ export function billingRefusalHint(body) {
     login_key_unfunded: "top up (`foldrun billing top-up <usd>`), then sign in again (`foldrun login`) for a new key that pays from the wallet",
     plan_ended: "run it again: the organization now pays as it goes from its wallet (`foldrun billing` shows it)",
     allowance_used: "wait for the reset (`koder billing plans` shows when), or `koder billing top-up <usd>` to add credits",
+    // Credits have no route to this model yet: a top-up would not help, so none is named.
+    plan_window_full: "`koder billing plans` shows what is used and when it resets",
     extra_usage_cap: "raise it with `koder billing limit <usd>` (or `koder billing limit none`), or wait for the period to renew",
     extra_usage_unfunded: "add credit with `koder billing top-up <usd>`; extra usage is paid from your balance",
     model_not_in_plan: "choose a model the plan covers, or `koder billing top-up <usd>` to pay from credits",
@@ -26606,7 +26608,7 @@ export function engineModelError(/** @type {unknown} */ err, s) {
     s.creditsOk = false;
     s.planReadAt = 0;
     // The allowance ran out while the turn worked: what it did is in the conversation, so after the reset it carries on, not starts again (FOL-252).
-    if (code === "allowance_used") s.allowanceStop = { sent: true };
+    if (code === "allowance_used" || (code === "plan_window_full" && /resets at/.test(said))) s.allowanceStop = { sent: true };
   }
   // A model paid from wallet top-ups only: the one command that fixes it (Codex review).
   if (status === 402 && (code === "wallet_only_unfunded" || code === "credits_empty" || code === "subscription_credit_used")) return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
@@ -33286,7 +33288,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       s.turnOk = false;
       console.log(`  ${c.red("✗")} ${plainText(explain(err))}\n`);
       // Refused at the door for the allowance: no run was started, so the same message can go at the reset (FOL-252).
-      if (err instanceof HttpError && err.status === 402 && (err.body?.code === "allowance_used" || err.body?.error?.code === "allowance_used")) s.allowanceStop = { sent: false };
+      const stopCode = err instanceof HttpError && err.status === 402 ? err.body?.error?.code ?? err.body?.code : "";
+      if (stopCode === "allowance_used" || (stopCode === "plan_window_full" && /resets at/.test(String(/** @type {any} */ (err).message)))) s.allowanceStop = { sent: false };
     } finally {
       s.mode = home;
     }

@@ -162,6 +162,7 @@ test("each billing refusal code says what to do next (FOL-235)", async () => {
   const cases: Record<string, RegExp> = {
     subscription_required: /koder billing plan pro/,
     allowance_used: /koder billing top-up/,
+    plan_window_full: /koder billing plans/,
     extra_usage_cap: /koder billing limit none/,
     extra_usage_unfunded: /koder billing top-up/,
     model_not_in_plan: /koder billing top-up/,

@@ -151,6 +151,8 @@ program in `error.foldrun`:
 `foldrun.code` is the reason (`key_unknown`, `key_revoked`, `key_expired`,
 `no_key`, `no_model_grant`,
 `login_key_retired`, `login_key_unfunded`, `plan_ended`, `allowance_used`,
+`plan_window_full` (a 402: the plan's weekly or monthly limit has no room for
+the call; the message names the limit and when it resets),
 `model_not_in_plan`,
 `rate_limited`, `too_many_open`, `too_large`, `model_unavailable`,
 `no_supply_key`, `unavailable`…); `fix` is one line; `command`, when there is

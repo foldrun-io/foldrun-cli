@@ -294,7 +294,7 @@ test("the allowance runs out while a turn works: after the reset the agent is to
       runs++;
       if (runs === 1) {
         freeAt = new Date(Date.now() + 5000).toISOString();
-        return { __status: 402, body: { error: "this week's allowance is used", code: "allowance_used" } };
+        return { __status: 402, body: { error: "You've hit your foldrun Pro weekly limit · it resets at 2026-12-24 00:00 UTC.", code: "plan_window_full" } };
       }
       return { ok: true, runId: RUN, snapshot: ID, context: "code-w" };
     },
