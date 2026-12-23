@@ -40,7 +40,7 @@ import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, fo
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount, projectRequestFor } from "./api-shapes.mjs";
-import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS } from "./claude-route.mjs";
+import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS, usageCommandFor, withUsage } from "./claude-route.mjs";
 
 /** The status line's command: koder's, unless another program called koder comes first on PATH — then
  *  foldrun's, which still works and is still ours (Codex). */
@@ -54,10 +54,8 @@ function statusLineCommand() {
   return dirs.some((d) => names.some((n) => fs.existsSync(path.join(d, n)))) ? OLD_STATUS_LINE_COMMAND : STATUS_LINE_COMMAND;
 }
 /** The status line's command as printed: foldrun's, when chosen, passes CloudAgent's words as written (Codex). */
-const shownStatusLine = () => {
-  const cmd = statusLineCommand();
-  return cmd === OLD_STATUS_LINE_COMMAND ? keepLiteral(cmd, wordsBrand()) : cmd;
-};
+const shownCommand = (/** @type {string} */ cmd) => (cmd.startsWith("foldrun ") ? keepLiteral(cmd, wordsBrand()) : cmd);
+const shownStatusLine = () => shownCommand(statusLineCommand());
 import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -9110,7 +9108,7 @@ function installClaudeKey(url, made) {
   // Written from the file as it is NOW, not as it was before the request,
   // so a change made meanwhile is kept. A write that fails after the key
   // exists says so and falls back to the lines to copy.
-  /** @type {{ file: string, dropped: string[], backup: string | null, statusLine: "added" | "kept" | "theirs" } | null} */
+  /** @type {{ file: string, dropped: string[], backup: string | null, statusLine: "added" | "kept" | "theirs", usage: "added" | "theirs" | "failed" } | null} */
   let done = null;
   if (made.gatewayUrl) {
     try { done = writeClaudeSettings(readClaudeSettings(), made.gatewayUrl, made.key); }
@@ -9123,6 +9121,9 @@ function installClaudeKey(url, made) {
     if (done.backup) console.log(`    ${c.dim(`the file as it was: ${done.backup}`)}`);
     if (done.statusLine === "theirs") console.log(`    ${c.dim(`your own statusLine was kept; for the key's spend there, run \`${shownStatusLine()}\` from it`)}`);
     else console.log(`    ${c.dim(`statusLine: ${shownStatusLine()} — the key's spend under Claude Code's input box`)}`);
+    const usageRuns = `\`${shownCommand(usageCommandFor(statusLineCommand()))}\``;
+    if (done.usage === "added") console.log(`    ${c.dim("/usage in Claude Code shows your usage and credits; /cost opens its own")}`);
+    else console.log(`    ${c.dim(done.usage === "theirs" ? `your own /usage was kept; ${usageRuns} shows your usage and credits` : `/usage could not be added to Claude Code; ${usageRuns} shows your usage and credits`)}`);
     console.log(`    ${c.dim("Start a new claude session; /status shows the gateway. Claude Desktop is set in its own Developer → Configure Third-Party Inference.")}\n`);
   } else {
     if (!made.gatewayUrl) console.log(`  ${c.yellow("This platform has no gateway URL yet, so Claude Code's settings were not written.")}\n`);
@@ -9312,7 +9313,12 @@ function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
   for (const k of dropped) delete env[k];
   env.ANTHROPIC_BASE_URL = baseUrl;
   env.ANTHROPIC_AUTH_TOKEN = key;
-  const next = { ...settings, env };
+  // Only when the program the hook would run is this one: another copy on PATH may be too old for the command, and
+  // Claude Code's own /usage would already be replaced.
+  const runs = statusLineCommand();
+  // (ownerRoot: after a self-update PATH names the installed copy, which hands over to the one running this.)
+  const knows = runs === OLD_STATUS_LINE_COMMAND ? foldrunIsThisCopy(ownerRoot()) : koderIsThisCopy(ownerRoot());
+  const { settings: next, usage } = withUsage({ ...settings, env }, path.dirname(file), usageCommandFor(runs), wordsBrand().name, knows);
   // The key's spend under Claude Code's input box — unless a status line of
   // the person's own is set, which is theirs and stays.
   /** @type {"added" | "kept" | "theirs"} */
@@ -9335,7 +9341,7 @@ function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
   try { fs.chmodSync(file, 0o600); } catch { /* Windows: no modes */ }
   // What we wrote, so a later move of the address knows it is ours (FOL-402).
   try { writeOwnership(credentialsDir(), { file, baseUrl, key }); } catch { /* no record: a move is then only made on clear evidence */ }
-  return { file, dropped, backup, statusLine };
+  return { file, dropped, backup, statusLine, usage };
 }
 
 
@@ -9505,7 +9511,8 @@ async function gatewayBatches([action, arg, ...extra], flags) {
 async function gatewayCmd(positional, flags) {
   const sub = positional[0];
   if (sub === "batches") return gatewayBatches(positional.slice(1), flags);
-  if (sub !== "status-line") throw new Error("foldrun gateway status-line | batches — see foldrun gateway --help");
+  if (sub === "usage") return gatewayUsage(flags.hook === true);
+  if (sub !== "status-line") throw new Error("foldrun gateway status-line | usage | batches — see foldrun gateway --help");
   // Claude Code sends the session as JSON on stdin: with it, the whole panel (src/claude-panel.mjs); without it
   // (the setup scripts' check, a terminal), the gateway's one line as before.
   const session = await statusLineSession();
@@ -9532,6 +9539,25 @@ async function gatewayCmd(positional, flags) {
     out = one;
   }
   process.stdout.write(out + "\n");
+  return 0;
+}
+
+/** `foldrun gateway usage`: the plan, its limits and the credits of the key Claude Code runs on. `--hook`: the answer
+ *  in the shape Claude Code's hook reads (claude-usage.mjs), which is how /usage typed there runs it. */
+async function gatewayUsage(/** @type {boolean} */ hook) {
+  const { readUsage, usageHookAnswer } = await import("./claude-usage.mjs");
+  const at = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
+  // In a terminal the key is in Claude Code's settings. An address and a key are taken together from one place,
+  // so a key is never sent to an address it was not written beside.
+  let on = at(process.env);
+  if (!on.base || !on.key) {
+    try { on = at(JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")).env); } catch { on = { base: "", key: "" }; }
+  }
+  // Not on a gateway: Anthropic's own API is never asked.
+  if (on.base && /(^|\.)anthropic\.com$/.test(URL.canParse(on.base) ? new URL(on.base).hostname : "")) on = { base: "", key: "" };
+  const brand = wordsBrand();
+  const text = await readUsage({ ...on, brand: brand.name, billing: `${brand.dashboard}/dashboard/billing`, userAgent: USER_AGENT });
+  console.log(hook ? usageHookAnswer(text) : text);
   return 0;
 }
 

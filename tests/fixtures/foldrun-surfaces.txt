@@ -277,6 +277,7 @@ Signing in
   koder gateway batches cancel <id> [--yes]   request cancellation and print the updated batch as JSON
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
+  koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
@@ -783,6 +784,7 @@ Signing in
   foldrun gateway batches cancel <id> [--yes]   request cancellation and print the updated batch as JSON
   foldrun gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   foldrun gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
+  foldrun gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
   foldrun gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   foldrun generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   foldrun text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
@@ -1348,6 +1350,7 @@ Signing in
   koder gateway batches cancel <id> [--yes]   request cancellation and print the updated batch as JSON
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
+  koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
@@ -1926,6 +1929,7 @@ Options:
   koder gateway batches cancel <id> [--yes]   request cancellation and print the updated batch as JSON
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
+  koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
 
 `koder --help` for everything.
@@ -2210,6 +2214,7 @@ Signing in
   koder gateway batches cancel <id> [--yes]   request cancellation and print the updated batch as JSON
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
+  koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
@@ -2752,6 +2757,7 @@ Signing in
   koder gateway batches cancel <id> [--yes]   request cancellation and print the updated batch as JSON
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
+  koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
@@ -3607,6 +3613,7 @@ Signing in
   koder gateway batches cancel <id> [--yes]   request cancellation and print the updated batch as JSON
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
+  koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
@@ -4138,6 +4145,7 @@ Signing in
   koder gateway batches cancel <id> [--yes]   request cancellation and print the updated batch as JSON
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
+  koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
@@ -4890,6 +4898,7 @@ Signing in
   koder gateway batches cancel <id> [--yes]   request cancellation and print the updated batch as JSON
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
+  koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
@@ -5276,7 +5285,7 @@ Options:
 
 === koder gateway (wrong word) (exit 1)
 
-  foldrun gateway status-line | batches — see foldrun gateway --help
+  foldrun gateway status-line | usage | batches — see foldrun gateway --help
 
 
 === koder keys (not signed in) (exit 1)
