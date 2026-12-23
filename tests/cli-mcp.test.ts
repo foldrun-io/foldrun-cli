@@ -466,6 +466,40 @@ test("web_browse says why when it cannot run: no credits, this computer, a wrong
   }
 });
 
+test("no credits: the platform's words whole, the top-up page once, what is still free, and no offer of the cloud", async () => {
+  const message = "Web search was not run: it is paid from CloudAgent credits, and you have none left. This is separate from your Claude plan, which still works.";
+  const top = "https://dash.example/billing";
+  let at = "";
+  const body = (m: string) => failing(402, { type: "error", error: { type: "credits_empty", message: m, top_up_url: top } });
+  const s = await serve({
+    "GET /v1/me": () => ({ organization: "desk", modelsUrl: at }),
+    "POST /v1/search": () => body(message),
+    "POST /v1/fetch": () => body(`${message} Top up: ${top}`),
+    "POST /v1/browse": () => body(message),
+  });
+  at = s.url;
+  const call = (id: number, name: string, args: any) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+  try {
+    const rs = out((await mcp(s.url, [
+      call(1, "web_search", { query: "tea" }),
+      call(2, "web_fetch", { url: "https://example.com", where: "cloud" }),
+      call(3, "web_browse", { url: "https://example.com", where: "cloud" }),
+    ], ["--web"])).stdout);
+    assert.equal(rs.length, 3);
+    for (const r of rs) {
+      const text = r.result.content[0].text;
+      assert.equal(r.result.isError, true);
+      assert.ok(text.includes(message), text);
+      assert.equal(text.split(top).length, 2, "the top-up page, once");
+      assert.match(text, /do not say the plan is used up/);
+      assert.match(text, /Still free, on this computer: web_fetch and web_browse/);
+      assert.doesNotMatch(text, /The cloud may manage it/);
+    }
+  } finally {
+    s.close();
+  }
+});
+
 test("web_fetch and web_browse run here unless told otherwise, and the cloud is offered only where it could help", async () => {
   const w = await import("../src/web-mcp.mjs");
   assert.equal(w.placeOf("web_search", {}), "cloud");

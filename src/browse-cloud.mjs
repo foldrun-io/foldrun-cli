@@ -99,6 +99,17 @@ export const CLOUD_TOOLS = [
   CLOUD_BROWSE_TOOL,
 ];
 
+/**
+ * A refusal for want of credits: the top-up page when the message does not name it, and the mark `noCredits`.
+ * @param {number} status @param {any} j the answer @param {string} text @returns {{ text: string, isError: true, noCredits?: true }}
+ */
+export function refused(status, j, text) {
+  const e = j?.error;
+  if (status !== 402 && e?.type !== "credits_empty" && e?.code !== "credits_empty") return { text, isError: true };
+  const page = typeof e?.top_up_url === "string" && /^https:\/\//.test(e.top_up_url) && !text.includes(e.top_up_url) ? `\nTop up: ${e.top_up_url}` : "";
+  return { text: text + page, isError: true, noCredits: true };
+}
+
 /** The body of one web_search or web_fetch call, or why it may not go. @param {"search" | "fetch"} tool @param {any} input @returns {{ body: Record<string, unknown> } | { problem: string }} */
 export function cloudWebBody(tool, input) {
   const [first, ...rest] = tool === "search" ? ["query", "allowed_domains", "blocked_domains"] : ["url", "max_chars"];
@@ -114,7 +125,7 @@ export function cloudWebBody(tool, input) {
  * One web_search or web_fetch call: POST /v1/<tool>, then its address until it ends. Never throws, never sends the call twice.
  * @param {{ gatewayUrl: string, key: string, userAgent?: string, fetchImpl?: typeof fetch, timeoutMs?: number }} o
  * @param {"search" | "fetch"} tool @param {Record<string, unknown>} body @param {AbortSignal} [signal]
- * @returns {Promise<{ text: string, isError: boolean }>}
+ * @returns {Promise<{ text: string, isError: boolean, noCredits?: boolean }>}
  */
 export async function cloudWeb(o, tool, body, signal) {
   const doFetch = o.fetchImpl ?? fetch;
@@ -132,7 +143,7 @@ export async function cloudWeb(o, tool, body, signal) {
       res = await doFetch(`${base}/v1/${tool}/${id}?wait=50`, { headers, redirect: "error", signal: both });
       j = await res.json().catch(() => null);
     }
-    if (!res.ok || j?.error) return bad(`web_${tool} failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}${res.status >= 500 && !j?.error ? "; it may have run, and was not repeated" : ""}`);
+    if (!res.ok || j?.error) return refused(res.status, j, `web_${tool} failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}${res.status >= 500 && !j?.error ? "; it may have run, and was not repeated" : ""}`);
     const r = j?.result;
     if (tool === "search" && Array.isArray(r?.results)) {
       return { text: r.results.map((/** @type {any} */ x, /** @type {number} */ i) => `${i + 1}. ${x.title ?? ""}\n   ${x.url}${x.page_age ? `\n   ${x.page_age}` : ""}${x.snippet ? `\n   ${x.snippet}` : ""}`).join("\n") || "No results.", isError: false };
@@ -230,7 +241,7 @@ export function cloudBrowseBody(input, block) {
  * One call. Never throws, never retries. A screenshot is saved under `shotsDir`.
  * @param {{ gatewayUrl: string, key: string, userAgent?: string, shotsDir?: string, inline?: boolean, fetchImpl?: typeof fetch, timeoutMs?: number }} o
  * @param {Record<string, unknown>} body @param {AbortSignal} [signal]
- * @returns {Promise<{ text: string, isError: boolean, image?: string }>} image: the PNG in base64, for `inline` (nothing is saved then)
+ * @returns {Promise<{ text: string, isError: boolean, noCredits?: boolean, image?: string }>} image: the PNG in base64, for `inline` (nothing is saved then)
  */
 export async function cloudBrowse(o, body, signal) {
   const doFetch = o.fetchImpl ?? fetch;
@@ -292,7 +303,7 @@ export async function cloudBrowse(o, body, signal) {
     const msg = typeof j?.error?.message === "string" ? j.error.message : raw.slice(0, 300) || `HTTP ${res.status}`;
     const unknown = code === "outcome_unknown" || res.status >= 500 && !code;
     const why = keptError ? code || "error" : `${res.status}${code ? ` ${code}` : ""}`;
-    return { text: `the cloud browser refused (${why}): ${msg}${unknown ? " — the outcome is unknown: the page may have been opened and paid for; not repeated" : ""}`, isError: true };
+    return refused(res.status, j, `the cloud browser refused (${why}): ${msg}${unknown ? " — the outcome is unknown: the page may have been opened and paid for; not repeated" : ""}`);
   }
   if (!j || typeof j !== "object") return { text: "the cloud browser answered with something that is not a page — it may have run and cost; it was not repeated", isError: true };
   const at = (typeof j.url === "string" ? j.url : String(body.url)) + (j.browser?.engine ? "\nBrowser: " + browserDetails(j.browser) : "");

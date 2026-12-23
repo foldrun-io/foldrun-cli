@@ -15047,6 +15047,8 @@ async function mcpCmd(positional, flags) {
     const tool = /** @type {"search" | "fetch" | "browse"} */ (msg.params.name.slice("web_".length));
     const say = (/** @type {string} */ text, isError = true, /** @type {string | undefined} */ image = undefined) =>
       send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }, ...(image ? [{ type: "image", data: image, mimeType: "image/png" }] : [])], isError } });
+    /** The answer, and after "no credits" what still works. @param {{ text: string, noCredits?: boolean }} r */
+    const told = (r) => (r.noCredits && web && !cloudOnly ? `${r.text}\n${web.NO_CREDITS}` : r.text);
     const input = cloudOnly ? msg.params?.arguments ?? {} : web?.forCloud(msg.params.name, msg.params?.arguments);
     const call = tool !== "browse" ? cloudWebBody(tool, input) : "action" in Object(input) ? { problem: "web_browse does not take action" } : cloudBrowseBody({ action: "browse", ...input, ...(input.steps === undefined ? {} : { steps: visibleTextSteps(input.steps) }) }, {});
     const cannot = cloudOnly ? null : web?.cloudProblem(msg.params.name, input);
@@ -15069,13 +15071,13 @@ async function mcpCmd(positional, flags) {
       const door = { gatewayUrl: at, key: token, userAgent: USER_AGENT };
       if (tool !== "browse") {
         const r = await cloudWeb(door, tool, call.body, stop.signal);
-        if (!stop.signal.aborted) say(r.text, r.isError);
+        if (!stop.signal.aborted) say(told(r), r.isError);
         return;
       }
       const r = await cloudBrowse({ ...door, inline: true }, call.body, stop.signal);
       // The door names the page it was asked for, not the one the steps led to.
       const moved = !r.isError && Array.isArray(input.steps) && input.steps.length ? "The page after your steps. The address is the one first opened, and may have changed.\n" : "";
-      if (!stop.signal.aborted) say(moved + r.text, r.isError, r.image);
+      if (!stop.signal.aborted) say(moved + told(r), r.isError, r.image);
     } catch (err) {
       if (!stop.signal.aborted) say(own(`the cloud could not be reached: ${explain(err)}; no page was opened`));
     } finally {
