@@ -160,11 +160,12 @@ test("billing limit sends only the cap", async () => {
 
 test("each billing refusal code says what to do next (FOL-235)", async () => {
   const cases: Record<string, RegExp> = {
-    subscription_required: /koder billing plan pro/,
-    allowance_used: /koder billing top-up/,
-    extra_usage_cap: /koder billing limit none/,
-    extra_usage_unfunded: /koder billing top-up/,
-    model_not_in_plan: /koder billing top-up/,
+    subscription_required: /foldrun billing plan pro/,
+    allowance_used: /foldrun billing top-up/,
+    plan_window_full: /foldrun billing plans/,
+    extra_usage_cap: /foldrun billing limit none/,
+    extra_usage_unfunded: /foldrun billing top-up/,
+    model_not_in_plan: /foldrun billing top-up/,
     billing_unreadable: /nothing was charged/,
     top_up_required: /billing top-up <usd>/,
     login_key_retired: /foldrun login/,
@@ -418,8 +419,8 @@ test("both credit error types give a top-up command even in a clipped model erro
 
 test("wallet_only_unfunded (10 Dec 2026): a model paid from top-ups only points at a top-up, in either refusal shape", async () => {
   const { billingRefusalHint } = await import("../src/commands.mjs");
-  assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /top-ups, not your plan.*koder billing top-up/);
-  assert.match(billingRefusalHint({ error: { code: "wallet_only_unfunded" } }), /koder billing top-up/);
+  assert.match(billingRefusalHint({ code: "wallet_only_unfunded" }), /paid from credits.*foldrun billing top-up/);
+  assert.match(billingRefusalHint({ error: { code: "wallet_only_unfunded" } }), /foldrun billing top-up/);
 });
 
 test("a koder session refused for a wallet-only model says the top-up command (Codex review)", async () => {
@@ -428,7 +429,7 @@ test("a koder session refused for a wallet-only model says the top-up command (C
   const s: Record<string, unknown> = { url: "https://api.example.com" };
   const said = engineModelError(new Error(`the model endpoint answered 402: ${body}`), s);
   assert.match(String(said), /top-ups only/);
-  assert.match(String(said), /koder billing top-up/);
+  assert.match(String(said), /foldrun billing top-up/);
   assert.doesNotMatch(String(said), /this key's limit/);
 });
 

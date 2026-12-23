@@ -4549,19 +4549,21 @@ export function billingRefusalHint(body) {
   const code = body?.error?.code ?? body?.code ?? body?.error?.type ?? body?.errorType ?? body?.type;
   const hints = {
     credits_empty: "add credits with `foldrun billing top-up <usd>`",
-    subscription_credit_used: "add credits with `koder billing top-up <usd>` or wait for your next monthly allowance",
-    subscription_required: "start one: `koder billing plan pro` (or `plan starter`, `plan max`; `koder billing plans` shows the prices); your balance and billing pages still work",
+    subscription_credit_used: "add credits with `foldrun billing top-up <usd>` or wait for your next monthly subscription credit",
+    subscription_required: "start one: `foldrun billing plan pro` (or `plan starter`, `plan max`; `foldrun billing plans` shows the prices); your balance and billing pages still work",
     // A brand that sells no plan (owner, 15 Dec 2026): the wallet is the way in.
     top_up_required: "add money with `foldrun billing top-up <usd>` (or Billing in the dashboard); the organization then pays as it goes for every model, tool and run",
     // An older login key on a team that pays as it goes: a new key is paid from the wallet.
-    login_key_retired: "sign in again (`foldrun login`) for a new key; it pays as it goes from the wallet",
-    login_key_unfunded: "top up (`foldrun billing top-up <usd>`), then sign in again (`foldrun login`) for a new key that pays from the wallet",
-    plan_ended: "run it again: the organization now pays as it goes from its wallet (`foldrun billing` shows it)",
-    allowance_used: "wait for the reset (`koder billing plans` shows when), or `koder billing top-up <usd>` to add credits",
-    extra_usage_cap: "raise it with `koder billing limit <usd>` (or `koder billing limit none`), or wait for the period to renew",
-    extra_usage_unfunded: "add credit with `koder billing top-up <usd>`; extra usage is paid from your balance",
-    model_not_in_plan: "choose a model the plan covers, or `koder billing top-up <usd>` to pay from credits",
-    wallet_only_unfunded: "it is paid from wallet top-ups, not your plan's credit: `koder billing top-up <usd>`, or Billing in the dashboard",
+    login_key_retired: "sign in again (`foldrun login`) for a new key; it is paid from your credits",
+    login_key_unfunded: "top up (`foldrun billing top-up <usd>`), then sign in again (`foldrun login`) for a new key",
+    plan_ended: "run it again: it is now paid from credits (`foldrun billing` shows it)",
+    allowance_used: "wait for the reset (`foldrun billing plans` shows when), or `foldrun billing top-up <usd>` to add credits",
+    // Credits have no route to this model yet: a top-up would not help, so none is named.
+    plan_window_full: "`foldrun billing plans` shows what is used and when it resets",
+    extra_usage_cap: "raise it with `foldrun billing limit <usd>` (or `foldrun billing limit none`), or wait for the period to renew",
+    extra_usage_unfunded: "add credits with `foldrun billing top-up <usd>`",
+    model_not_in_plan: "choose a model the plan covers, or `foldrun billing top-up <usd>` to pay from credits",
+    wallet_only_unfunded: "it is paid from credits: `foldrun billing top-up <usd>`, or Billing in the dashboard",
     billing_unreadable: "billing could not be read just now and nothing was charged — try again in a moment",
   };
   const h = /** @type {Record<string, string>} */ (hints)[code];
@@ -26606,7 +26608,7 @@ export function engineModelError(/** @type {unknown} */ err, s) {
     s.creditsOk = false;
     s.planReadAt = 0;
     // The allowance ran out while the turn worked: what it did is in the conversation, so after the reset it carries on, not starts again (FOL-252).
-    if (code === "allowance_used") s.allowanceStop = { sent: true };
+    if (code === "allowance_used" || (code === "plan_window_full" && /resets at/.test(said))) s.allowanceStop = { sent: true };
   }
   // A model paid from wallet top-ups only: the one command that fixes it (Codex review).
   if (status === 402 && (code === "wallet_only_unfunded" || code === "credits_empty" || code === "subscription_credit_used")) return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
@@ -26616,6 +26618,8 @@ export function engineModelError(/** @type {unknown} */ err, s) {
     s.planReadAt = 0;
     return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
   }
+  // A plan's limit: the message says when it resets; more credits may not help, so no link to buy any.
+  if (status === 402 && (code === "plan_window_full" || code === "allowance_used" || code === "login_share")) return `this message was not sent to the model: ${said}`;
   if (status === 402) return `the gateway would not pay for this: ${said} — your credits: ${String(appFor(s.url)).replace(/\/+$/, "")}/dashboard/billing · this key's limit: foldrun keys ls`;
   if (status === 401 || (status === 403 && (code === "no_model_grant" || /has no model access/.test(said)))) {
     // The sign-in itself: asked about again next turn — its model access may
@@ -33286,7 +33290,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       s.turnOk = false;
       console.log(`  ${c.red("✗")} ${plainText(explain(err))}\n`);
       // Refused at the door for the allowance: no run was started, so the same message can go at the reset (FOL-252).
-      if (err instanceof HttpError && err.status === 402 && (err.body?.code === "allowance_used" || err.body?.error?.code === "allowance_used")) s.allowanceStop = { sent: false };
+      const stopCode = err instanceof HttpError && err.status === 402 ? err.body?.error?.code ?? err.body?.code : "";
+      if (stopCode === "allowance_used" || (stopCode === "plan_window_full" && /resets at/.test(String(/** @type {any} */ (err).message)))) s.allowanceStop = { sent: false };
     } finally {
       s.mode = home;
     }
