@@ -292,3 +292,91 @@ test("mcp clients add: registers a machine client with the role, workspaces and 
   assert.match(r.out, /client_secret\s+fmcp_cs_y/);
   assert.match(r.out, /mcp disconnect g1/);
 });
+
+const PNG = Buffer.from("png").toString("base64");
+/** A platform with the cloud browser, at the address /v1/me names. */
+async function withBrowser(answer: (body: any) => any = (b) => ({ url: b.url, text: "# Tea" })) {
+  let at = "";
+  const s = await serve({
+    "GET /v1/me": () => ({ organization: "desk", modelsUrl: at }),
+    "POST /v1/browse": (body) => answer(JSON.parse(body)),
+    "POST /v1/mcp": (body) => {
+      const m = JSON.parse(body);
+      return m.method === "tools/list" ? { jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "run_list" }] } } : { jsonrpc: "2.0", id: m.id, result: { echoed: m.method } };
+    },
+  });
+  at = s.url;
+  return s;
+}
+const browseCall = (args: unknown, id = 7) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "web_browse", arguments: args } });
+
+test("--cloud-browser serves the cloud browser alone, and `mcp` without it is as it was", async () => {
+  const s = await withBrowser();
+  try {
+    const lines = [
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }),
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+      JSON.stringify({ jsonrpc: "2.0", id: 3, method: "resources/list" }),
+      JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "run_list", arguments: {} } }),
+      JSON.stringify([{ jsonrpc: "2.0", id: 5, method: "ping" }]),
+    ];
+    const rs = out((await mcp(s.url, lines, ["--cloud-browser"])).stdout);
+    const by = (id: number) => rs.find((r) => r.id === id);
+    assert.equal(rs.length, 5);
+    assert.equal(rs.find((r) => r.id === null).error.code, -32600, "a batch is refused, never left unanswered");
+    assert.equal(by(1).result.protocolVersion, "2025-06-18");
+    assert.equal(by(1).result.serverInfo.name, "cloud-browser");
+    assert.deepEqual(by(2).result.tools.map((x: any) => x.name), ["web_browse"]);
+    assert.equal(by(3).error.code, -32601);
+    assert.equal(by(4).error.code, -32602);
+    assert.equal(s.seen.some((x) => x.url === "/v1/mcp"), false);
+    assert.deepEqual(out((await mcp(s.url, [lines[2]])).stdout)[0].result.tools.map((x: any) => x.name), ["run_list"]);
+    assert.equal((await mcp(s.url, [lines[2]], ["--cloud-browser", "--read-only"])).code, 1);
+  } finally {
+    s.close();
+  }
+});
+
+test("web_browse goes to /v1/browse with the sign-in, once, and never to /v1/mcp", async () => {
+  const s = await withBrowser();
+  try {
+    const r = out((await mcp(s.url, [browseCall({ url: "https://example.com", steps: [{ click: "text=Tea" }, { fill: "#q", text: "text=a" }] })], ["--cloud-browser"])).stdout)[0];
+    assert.equal(r.id, 7);
+    assert.equal(r.result.isError, false);
+    assert.match(r.result.content[0].text, /https:\/\/example\.com[\s\S]*# Tea/);
+    const sent = s.seen.filter((x) => x.url === "/v1/browse");
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].headers["x-api-key"], "k");
+    assert.deepEqual(JSON.parse(sent[0].body).steps, [{ click: "text=Tea >> visible=true" }, { fill: "#q", text: "text=a" }], "the visible match, and typed text left alone");
+    assert.match(r.result.content[0].text, /may have changed/);
+    assert.equal(s.seen.some((x) => x.url === "/v1/mcp"), false);
+  } finally {
+    s.close();
+  }
+});
+
+test("web_browse gives a screenshot as an image", async () => {
+  const s = await withBrowser((b) => ({ url: b.url, screenshot: { data: PNG } }));
+  try {
+    const r = out((await mcp(s.url, [browseCall({ url: "https://example.com", mode: "screenshot" })], ["--cloud-browser"])).stdout)[0];
+    assert.deepEqual(r.result.content[1], { type: "image", data: PNG, mimeType: "image/png" });
+  } finally {
+    s.close();
+  }
+});
+
+test("web_browse says why when it cannot run: no credits, this computer, a wrong step", async () => {
+  const s = await withBrowser(() => failing(402, { type: "error", error: { type: "credits_empty", code: "credits_empty", message: "You're out of credits." } }));
+  try {
+    const rs = out((await mcp(s.url, [browseCall({ url: "https://example.com" }, 1), browseCall({ url: "http://localhost:3000" }, 2), browseCall({ url: "https://example.com", steps: [{ dance: "x" }] }, 3)], ["--cloud-browser"])).stdout);
+    const text = (id: number) => rs.find((r) => r.id === id).result.content[0].text;
+    for (const r of rs) assert.equal(r.result.isError, true);
+    assert.match(text(1), /out of credits/);
+    assert.match(text(2), /on this computer/);
+    assert.match(text(3), /each step is one of/);
+    assert.equal(s.seen.filter((x) => x.url === "/v1/browse").length, 1);
+  } finally {
+    s.close();
+  }
+});

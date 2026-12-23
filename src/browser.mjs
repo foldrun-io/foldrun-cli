@@ -33,7 +33,7 @@ import { otherListeners } from "./code-trace.mjs";
 export const PLAYWRIGHT_FALLBACK = "1.63.0";
 
 /** The MCP revisions this server answers; a client asking another gets the newest. */
-const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+export const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 /** What a call may read from this process's environment: enough to run Node
  *  and Chrome, nothing else. browse.mjs reads secrets by NAME from the

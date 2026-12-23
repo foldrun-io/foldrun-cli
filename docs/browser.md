@@ -104,6 +104,22 @@ Playwright once, at the version the program names (no browser download:
 your Chrome is used). For another app, give it the same command —
 `foldrun browser mcp` — as a local (stdio) MCP server.
 
+## The cloud browser in an AI app
+
+An app can also open pages in a browser in foldrun's cloud, with nothing on
+your screen and no Chrome installed:
+
+```sh
+claude mcp add --scope user cloud-browser -- foldrun mcp --cloud-browser
+```
+
+It has one tool, `web_browse`: a page's address, up to five steps to take on
+it first, and what to give back (markdown, text or a screenshot). Each call is
+a new browser with no sign-ins, one page at a time, and is paid from your
+credits. It cannot reach your own computer (`localhost`), and a site that
+answers only addresses in one country may refuse it. For a site you are signed
+in to, use the browser on this computer.
+
 ## Its own profile, and signing in
 
 The window is your Chrome in a profile of its own,
