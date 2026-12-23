@@ -422,6 +422,26 @@ test("--web starts signed out: this computer's tools work, the cloud's say to si
   }
 });
 
+test("a CloudAgent person is told koder's commands, never foldrun's", async () => {
+  const s = await serve({});
+  const site = process.env.KODER_SITE;
+  process.env.KODER_SITE = "cloudagent.ir";
+  try {
+    const rs = out((await mcp(s.url, [
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "web_browse", arguments: { url: "https://example.com" } } }),
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "web_search", arguments: { query: "tea" } } }),
+    ], ["--web"])).stdout);
+    for (const r of rs) {
+      assert.equal(r.result.isError, true);
+      assert.doesNotMatch(r.result.content[0].text, /foldrun/i);
+    }
+    assert.match(rs.find((r) => r.id === 1).result.content[0].text, /koder browser setup/);
+  } finally {
+    if (site === undefined) delete process.env.KODER_SITE; else process.env.KODER_SITE = site;
+    s.close();
+  }
+});
+
 test("web_browse gives a screenshot as an image", async () => {
   const s = await withBrowser((b) => ({ url: b.url, screenshot: { data: PNG } }));
   try {
