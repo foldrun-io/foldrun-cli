@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
-import { browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
+import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput } from "./browser.mjs";
 import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, isThisComputer, plainTextSteps } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
@@ -14967,14 +14967,17 @@ function issueDoctor(issue) {
  * foldrun mcp`. Each line on stdin is one JSON-RPC message, forwarded to the
  * platform's POST /v1/mcp with this machine's sign-in; each answer is one
  * line on stdout. The tools live on the platform, so they are always the
- * platform's own — this end holds no list to go stale, but for one tool it
- * adds: `web_browse`, the cloud browser (POST /v1/browse with the same
- * sign-in), not offered under --read-only. stdout carries nothing but
- * protocol; every note goes to stderr.
+ * platform's own — this end holds no list to go stale. stdout carries
+ * nothing but protocol; every note goes to stderr.
+ *
+ * With --cloud-browser it serves one tool instead, `web_browse`: a browser in
+ * the cloud (POST /v1/browse, the same sign-in). A server of its own because
+ * an app picks a tool by its server's name first.
  * @param {string[]} positional @param {Record<string, any>} flags
  */
 async function mcpCmd(positional, flags) {
   const [verb, arg, ...extra] = positional;
+  if (flags["cloud-browser"] === true && (flags["read-only"] === true || flags["fixed-tools"] === true)) throw new Error("--cloud-browser serves the cloud browser alone — leave out --read-only and --fixed-tools");
   if (verb === "connections" || verb === "ls") {
     if (extra.length) throw new Error("`foldrun mcp connections [<id>]` — one connection at most");
     return arg ? mcpConnectionCmd(arg, flags) : mcpConnectionsCmd(flags);
@@ -15024,7 +15027,7 @@ async function mcpCmd(positional, flags) {
   };
   const fail = (id, code, message) => send({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
-  const cloudBrowser = flags["read-only"] !== true;
+  const cloudBrowser = flags["cloud-browser"] === true;
   /** Calls to the cloud browser that may be cancelled, by request id. @type {Map<unknown, AbortController>} */
   const browsing = new Map();
   /** The cloud browser, for this app: never sent to /v1/mcp. @param {any} msg */
@@ -15069,8 +15072,23 @@ async function mcpCmd(positional, flags) {
     }
     const id = msg && typeof msg === "object" && !Array.isArray(msg) ? msg.id : undefined;
     const isRequest = id !== undefined && typeof msg?.method === "string";
-    if (cloudBrowser && isRequest && msg.method === "tools/call" && msg.params?.name === CLOUD_BROWSE_TOOL.name) return browse(msg);
-    if (msg?.method === "notifications/cancelled" && browsing.has(msg.params?.requestId)) return browsing.get(msg.params.requestId)?.abort();
+    if (cloudBrowser) {
+      if (msg?.method === "notifications/cancelled") return browsing.get(msg.params?.requestId)?.abort();
+      if (!isRequest) return;
+      const answer = (/** @type {any} */ result) => send({ jsonrpc: "2.0", id, result });
+      if (msg.method === "initialize") {
+        const asked = msg.params?.protocolVersion;
+        return answer({
+          protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: {} },
+          serverInfo: { name: "cloud-browser", title: "Cloud browser", version: USER_AGENT.match(/\d+\.\d+\.\d+/)?.[0] ?? "0.0.0" },
+          instructions: "The cloud browser: web_browse opens a public page in a browser in the cloud, and nothing on this computer. For a site the person is signed in to, use a browser on this computer.",
+        });
+      }
+      if (msg.method === "ping") return answer({});
+      if (msg.method === "tools/list") return answer({ tools: [CLOUD_BROWSE_TOOL] });
+      if (msg.method === "tools/call" && msg.params?.name === CLOUD_BROWSE_TOOL.name) return browse(msg);
+      return msg.method === "tools/call" ? fail(id, -32602, `no tool ${msg.params?.name}`) : fail(id, -32601, `no method ${msg.method}`);
+    }
     let res;
     try {
       const token = await currentToken();
@@ -15109,8 +15127,6 @@ async function mcpCmd(positional, flags) {
     if (body?.error && (res.status === 401 || res.status === 403)) body.error.message += refusedHint(url, flags);
     if (msg?.method === "initialize" && typeof body?.result?.protocolVersion === "string") protocol = body.result.protocolVersion;
     if (!isRequest && !body?.error) return;
-    // On the last page of the list, and only when the platform has no tool of that name itself.
-    if (cloudBrowser && msg?.method === "tools/list" && Array.isArray(body?.result?.tools) && !body.result.nextCursor && !body.result.tools.some((/** @type {any} */ t) => t?.name === CLOUD_BROWSE_TOOL.name)) body.result.tools.push(CLOUD_BROWSE_TOOL);
     send(body);
   };
 
