@@ -20,6 +20,14 @@ edited by a person.
 
 <!-- releases -->
 
+## [86.0.0] — 2026-12-23
+
+### Breaking changes
+
+- versioned API change. Needs foldrun-web's 2026-12-29 (a7f45bd)
+
+- feat(api)!: the CLI sends project request names (Foldrun-Version 2026-12-29) (#954) ([a7f45bd](https://github.com/foldrun-io/foldrun-cli/commit/a7f45bd))
+
 ## [85.0.0] — 2026-12-23
 
 ### Breaking changes
