@@ -20,6 +20,22 @@ edited by a person.
 
 <!-- releases -->
 
+## [86.2.0] — 2026-12-23
+
+### New in the public API
+
+- the `--web` flag
+
+- fix(install): clear an interrupted install's leftovers and try npm once more (#958) ([122d99a](https://github.com/foldrun-io/foldrun-cli/commit/122d99a))
+
+### mcp
+
+- --cloud-browser is still there, deprecated for --web (#961) ([63ad95d](https://github.com/foldrun-io/foldrun-cli/commit/63ad95d))
+
+### mcp --web
+
+- web_search, web_fetch and web_browse for an AI app, here first (#960) ([8a90094](https://github.com/foldrun-io/foldrun-cli/commit/8a90094))
+
 ## [86.1.0] — 2026-12-23
 
 ### New in the public API
