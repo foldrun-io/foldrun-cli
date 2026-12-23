@@ -93,6 +93,23 @@ console.log(JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), en
 `;
 const gallery = { tools: [{ name: "web", kind: "tools", title: "Web", description: "", files: [{ kind: "tools", file: "web/browse.mjs", content: fakeBrowse }], installed: null }] };
 
+test("Windows: a browse.mjs that knows no Windows Chrome is given its places, once, and one that knows is left alone", async () => {
+  const { chromeOnWindows } = await import("../src/browser.mjs");
+  const old = `import fs from "node:fs";\nimport path from "node:path";\nconst CHROME_PATHS = { chrome: ["/opt/google/chrome/chrome"] };\nfunction launchedBinary() {\n  return CHROME_PATHS.chrome.find((x) => fs.existsSync(x)) ?? null;\n}\nfunction installedChromeVersion() {\n  const exe = launchedBinary();\n  if (!exe) return null;\n  try {\n    return "asked";\n  } catch {\n    return null;\n  }\n}\n`;
+  const fixed = chromeOnWindows(old);
+  assert.equal(chromeOnWindows(fixed), fixed);
+  assert.equal(chromeOnWindows("another program"), "another program");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "win-chrome-"));
+  const app = path.join(root, "Google", "Chrome", "Application");
+  fs.mkdirSync(path.join(app, "99.0.1.2"), { recursive: true });
+  fs.mkdirSync(path.join(app, "159.0.8154.112"));
+  fs.writeFileSync(path.join(app, "chrome.exe"), "");
+  const file = path.join(root, "browse.mjs");
+  fs.writeFileSync(file, `Object.defineProperty(process, "platform", { value: "win32" });\n${fixed.replace(/^import .*\n/gm, "")}console.log(launchedBinary(), installedChromeVersion());\n`.replace(/^/, 'import fs from "node:fs";\nimport path from "node:path";\n'));
+  const { execFileSync } = await import("node:child_process");
+  assert.equal(execFileSync(process.execPath, [file], { encoding: "utf8", env: { ...process.env, ProgramFiles: root } }).trim(), `${path.join(app, "chrome.exe")} 159.0.8154.112`);
+});
+
 test("mcp --web: web_browse drives the window here, one call per call, with no key in it", async () => {
   const dir = home();
   const s = await serve({ "/v1/organization/gallery": () => gallery });
