@@ -500,6 +500,18 @@ test("no credits: the platform's words whole, the top-up page once, what is stil
   }
 });
 
+test("a spending limit is not an empty balance: its own words, and no word of topping up", async () => {
+  const s = await withBrowser(() => failing(402, { type: "error", error: { type: "tool_refused", code: "extra_usage_cap", message: "Your organization reached its monthly limit." } }));
+  try {
+    const r = out((await mcp(s.url, [browseCall({ where: "cloud", url: "https://example.com" })], ["--web"])).stdout)[0].result;
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /monthly limit/);
+    assert.doesNotMatch(r.content[0].text, /top.?up|Still free/i);
+  } finally {
+    s.close();
+  }
+});
+
 test("web_fetch and web_browse run here unless told otherwise, and the cloud is offered only where it could help", async () => {
   const w = await import("../src/web-mcp.mjs");
   assert.equal(w.placeOf("web_search", {}), "cloud");

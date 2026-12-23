@@ -99,13 +99,16 @@ export const CLOUD_TOOLS = [
   CLOUD_BROWSE_TOOL,
 ];
 
+/** The refusals a top-up ends. An organization at its own spending limit is a 402 too, and is not one. */
+const NO_MONEY = ["credits_empty", "subscription_credit_used", "wallet_only_unfunded", "top_up_required"];
+
 /**
  * A refusal for want of credits: the top-up page when the message does not name it, and the mark `noCredits`.
- * @param {number} status @param {any} j the answer @param {string} text @returns {{ text: string, isError: true, noCredits?: true }}
+ * @param {any} j the answer @param {string} text @returns {{ text: string, isError: true, noCredits?: true }}
  */
-export function refused(status, j, text) {
+export function refused(j, text) {
   const e = j?.error;
-  if (status !== 402 && e?.type !== "credits_empty" && e?.code !== "credits_empty") return { text, isError: true };
+  if (!NO_MONEY.includes(e?.type) && !NO_MONEY.includes(e?.code)) return { text, isError: true };
   const page = typeof e?.top_up_url === "string" && /^https:\/\//.test(e.top_up_url) && !text.includes(e.top_up_url) ? `\nTop up: ${e.top_up_url}` : "";
   return { text: text + page, isError: true, noCredits: true };
 }
@@ -143,7 +146,7 @@ export async function cloudWeb(o, tool, body, signal) {
       res = await doFetch(`${base}/v1/${tool}/${id}?wait=50`, { headers, redirect: "error", signal: both });
       j = await res.json().catch(() => null);
     }
-    if (!res.ok || j?.error) return refused(res.status, j, `web_${tool} failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}${res.status >= 500 && !j?.error ? "; it may have run, and was not repeated" : ""}`);
+    if (!res.ok || j?.error) return refused(j, `web_${tool} failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}${res.status >= 500 && !j?.error ? "; it may have run, and was not repeated" : ""}`);
     const r = j?.result;
     if (tool === "search" && Array.isArray(r?.results)) {
       return { text: r.results.map((/** @type {any} */ x, /** @type {number} */ i) => `${i + 1}. ${x.title ?? ""}\n   ${x.url}${x.page_age ? `\n   ${x.page_age}` : ""}${x.snippet ? `\n   ${x.snippet}` : ""}`).join("\n") || "No results.", isError: false };
@@ -303,7 +306,7 @@ export async function cloudBrowse(o, body, signal) {
     const msg = typeof j?.error?.message === "string" ? j.error.message : raw.slice(0, 300) || `HTTP ${res.status}`;
     const unknown = code === "outcome_unknown" || res.status >= 500 && !code;
     const why = keptError ? code || "error" : `${res.status}${code ? ` ${code}` : ""}`;
-    return refused(res.status, j, `the cloud browser refused (${why}): ${msg}${unknown ? " — the outcome is unknown: the page may have been opened and paid for; not repeated" : ""}`);
+    return refused(j, `the cloud browser refused (${why}): ${msg}${unknown ? " — the outcome is unknown: the page may have been opened and paid for; not repeated" : ""}`);
   }
   if (!j || typeof j !== "object") return { text: "the cloud browser answered with something that is not a page — it may have run and cost; it was not repeated", isError: true };
   const at = (typeof j.url === "string" ? j.url : String(body.url)) + (j.browser?.engine ? "\nBrowser: " + browserDetails(j.browser) : "");

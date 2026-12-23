@@ -99,7 +99,7 @@ export function forCloud(name, input) {
 }
 
 /** After a refusal for want of credits: what Claude tells the person, and what still works. */
-export const NO_CREDITS = "Tell the person this in full, with the top-up page. Credits are one balance and their Claude plan is another: do not say the plan is used up. Until they say they topped up, do not call web_search or use where: \"cloud\" again in this conversation. Still free, on this computer: web_fetch and web_browse, for a page whose address you know or a search page opened in web_browse.";
+export const NO_CREDITS = "Tell the person this in full, with the top-up page. Credits are one balance and their Claude plan is another: do not say the plan is used up unless the message above does. Until they say they topped up, do not call web_search or use where: \"cloud\" again in this conversation. Still free, on this computer: web_fetch and web_browse, for a page whose address you know or a search page opened in web_browse.";
 
 const OFFER = "The cloud may manage it (the same call with where: \"cloud\"). It uses the person's credits: ask them first, unless they already agreed in this conversation.";
 
