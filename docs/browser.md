@@ -126,6 +126,10 @@ from your credits ([prices](budgets-and-billing#platform-tools)). A call that
 fails here never moves to the cloud by itself: the app is told the cloud may
 manage it, and to ask you first.
 
+Credits are separate from your Claude plan. With none left, searches and cloud
+calls are refused with the top-up page, and Claude goes on with `web_fetch` and
+`web_browse` on this computer.
+
 In the cloud each browse is a new browser with no sign-ins and at most five
 steps. It cannot reach your own computer (`localhost`, which always opens
 here), and a site that answers only addresses in one country may refuse it.
