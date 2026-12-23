@@ -12163,6 +12163,7 @@ const TRIGGER_REASON = {
   throttled: ["inside the window", "throttle:"],
   debounced: ["held for the burst", "debounce:"],
   quarantined: ["flow switched off", "disable_after:"],
+  "missing-secrets": ["secrets not set", "secrets:"],
   paused: ["work is done, paused", "pause_when:"],
   halted: ["paused by a person", "organization or project pause"],
   "overlap-skipped": ["previous run still live", "overlap: skip"],
@@ -12182,7 +12183,7 @@ function printTriggerEvents(events, limit) {
   console.log(`\n  ${c.bold("every decision, newest first")}${events.length > shown.length ? c.dim(` (${shown.length} of ${events.length} — --limit <n> for more)`) : ""}`);
   for (const e of shown) {
     const [label, key] = TRIGGER_REASON[e.outcome] ?? [String(e.outcome), ""];
-    const tone = e.outcome === "started" ? c.green : e.outcome === "quarantined" || e.outcome === "failed" || e.outcome === "halted" ? c.red : c.dim;
+    const tone = e.outcome === "started" ? c.green : e.outcome === "quarantined" || e.outcome === "missing-secrets" || e.outcome === "failed" || e.outcome === "halted" ? c.red : c.dim;
     console.log(`    ${c.dim(triggerStamp(e.t))}  ${pad(String(e.flow ?? ""), w)}  ${tone(label)}${key ? c.dim(` (${key})`) : ""}  ${c.dim(firstLine(e.detail ?? "", 90))}`);
   }
 }
@@ -18721,8 +18722,10 @@ async function flowShowCmd(positional, flags, layout) {
   if (!flow) throw new Error("which flow? `foldrun flow show <flow>` (--to <project> for the deployed one)");
   const desk = await openDesk(flags, layout, `flow show ${flow}`, flow);
   const rel = await flowFileOf(desk, flow);
-  const { f, agents, asking, problems } = await inTree(desk, desk.files, async (dir) => {
-    const { listAgents, parseFlow, askingStepHooks } = await core();
+  const { f, agents, asking, needs, problems } = await inTree(desk, desk.files, async (dir) => {
+    const { listAgents, parseFlow, askingStepHooks, ...rest } = await core();
+    /** @type {any} A core from before this function has none, and nothing is printed. */
+    const { flowSecretsReader } = rest;
     const agents = listAgents("default", "workspace");
     const f0 = parseFlow(path.basename(rel), desk.files.get(rel));
     return {
@@ -18730,9 +18733,15 @@ async function flowShowCmd(positional, flags, layout) {
       agents,
       // FOL-792: which step hooks of each agent may hold a call for a person (`can: [ask]`).
       asking: new Map([...new Set(f0.steps.filter((s) => !s.subflow).map((s) => s.agent))].map((a) => [a, askingStepHooks("default", "workspace", a)])),
+      needs: flowSecretsReader?.("default", "workspace")(f0)?.needed ?? [],
       problems: (await checkProblems(dir, flags)).problems,
     };
   });
+
+  // Which of them are set is the platform's to say: it holds the vault.
+  const secrets = desk.platform
+    ? await remoteCall(desk.url, flags, `/v1/projects/${enc(desk.ws)}/flows`).then((b) => (b.flows ?? []).find((x) => x.name === f.name)?.secrets ?? null, () => null)
+    : null;
 
   // Colour only for a person: piped, it is plain text a script can read.
   const tty = process.stdout.isTTY === true && !process.env.NO_COLOR;
@@ -18771,6 +18780,11 @@ async function flowShowCmd(positional, flags, layout) {
   console.log(`\n  ${p.bold(f.name)}  ${p.dim(`${rel} · ${desk.label}`)}`);
   console.log(`  ${p.dim("trigger")}  ${trigger}${extras.length ? p.dim(`  · ${extras.join(" · ")}`) : ""}`);
   if (f.metadata) console.log(`  ${p.dim("metadata")}  ${keepData(plainText(JSON.stringify(f.metadata)))}`);
+  if (secrets?.missing?.length) {
+    const n = secrets.missing.length;
+    console.log(`  ${p.dim("secrets")}  ${p.amber(`${n} thing${n === 1 ? "" : "s"} left: ${secrets.missing.join(", ")}`)}${p.dim(` · foldrun secrets set ${secrets.missing[0]} --to ${desk.ws}`)}`);
+  } else if (secrets?.needed?.length) console.log(`  ${p.dim("secrets")}  ${secrets.needed.join(", ")}${p.dim(" · all set")}`);
+  else if (!desk.platform && needs.length) console.log(`  ${p.dim("secrets")}  needs ${needs.join(", ")}`);
   for (const x of atFlow) console.log(`  ${mark(x)}`);
   // FOL-792: a deployed copy brings its project's files only, not the account's AGENTS.md or library.
   if (desk.platform) console.log(`  ${p.dim("hook may ask: from this project's hooks only; the organization's AGENTS.md and library hooks are not read here")}`);

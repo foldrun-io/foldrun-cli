@@ -18,6 +18,12 @@ foldrun secrets ls
 
 In the dashboard, use **Project Settings → Secrets** for a project secret or
 **Organization Settings → Secrets & connections** for an organization secret.
+The form's first type, **Text or link**, is any plain value: the link of a
+Google Sheet, a chat id, a setting. **API key / token** is the same kind of
+value with the sites it may be sent to. A script that opens a link needs
+**Text or link**: under **API** it would get the path of a curl command, not
+the address.
+
 To set the project secret over the API:
 
 ```sh
@@ -43,7 +49,9 @@ lets it act for (RFC 7523's grant subject; for Google, domain-wide
 delegation, which a Project admin grants in their own console). Each
 subject gets its own token.
 
-An **`api`** connection is a base URL and the headers that go with it. For
+An **`api`** connection is a base URL and the headers that go with it. A
+script that declares it gets, in `$NAME`, the path of a ready-made curl
+command that sends those headers (`"$NAME" /v1/charges`), not the address. For
 an old system that wants **HTTP Basic**, give a username and password
 instead of an `Authorization` header: the platform builds the header (RFC
 7617, UTF-8), refuses a colon in the username, needs an https base URL, and
@@ -129,6 +137,17 @@ On a platform you run yourself, set limits only once every pod — web,
 worker and egress proxy — runs a version that has them: an older one cannot
 read a limited secret, and one that stores a new value over it drops the
 limit.
+
+## Before a flow's first run
+
+A flow that has never completed a run is not started by its trigger while a
+secret its agents or their tools declare is not set in the project or the
+organization: the run could only fail. The flow's page and `foldrun flow show
+<flow> --to <project>` list what is left to add, the trigger log says it on
+each fire, and one notice goes out when the list changes. A run you start by
+hand is never held. Once a flow has completed a run it is never held for this
+again. Keys foldrun supplies (web search and browser providers, the model)
+do not count, and if the vault cannot be read the flow starts.
 
 ## How an agent gets it
 

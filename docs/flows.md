@@ -917,6 +917,15 @@ only when it succeeds; its failure is a test, not a verdict. A run someone
 stopped is not a failure of the flow either, so bulk-stopping runs after a
 bad deploy never switches flows off.
 
+A flow that has **never completed a run** has two rules of its own. Its
+trigger does not start it while [a secret it needs is not
+set](secrets#before-a-flows-first-run). And without a `disable_after:`, three
+automatic runs in a row that fail at the same step with the same error
+(ids, temporary paths and numbers aside) switch it off, the same way and
+with the same notice: fix it and run it once by hand. A failure on foldrun's
+side, or an empty balance, does not count. Once a run completes, only
+`disable_after:` applies.
+
 `sla: 20m` is an expectation, not a limit. A run still going well past it is
 reported once and **left running**: the platform sets no clock of its own,
 and a slow run may still be doing the work. What to do about it is yours.
