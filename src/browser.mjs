@@ -69,6 +69,37 @@ export function findChrome(platform = process.platform, env = process.env, exist
   return candidates.find((p) => exists(p)) ?? null;
 }
 
+/**
+ * browse.mjs from a platform before platform #370 looks for Chrome on Linux and macOS only, so no window opens on
+ * Windows. The same lines, added to this computer's copy; a source that has them, or reads otherwise, is left alone.
+ * @param {string} source
+ */
+export function chromeOnWindows(source) {
+  const paths = "function launchedBinary() {\n";
+  const version = "  const exe = launchedBinary();\n  if (!exe) return null;\n  try {\n";
+  if (source.includes("ProgramFiles") || source.split(paths).length !== 2 || source.split(version).length !== 2) return source;
+  return source.replace(paths, () => `if (process.platform === "win32") {
+  const roots = [process.env.ProgramFiles ?? process.env.PROGRAMFILES, process.env["ProgramFiles(x86)"] ?? process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean);
+  for (const [channel, dir] of [["chrome", "Chrome"], ["chrome-beta", "Chrome Beta"], ["chrome-dev", "Chrome Dev"]]) {
+    CHROME_PATHS[channel] = roots.map((r) => path.join(r, "Google", dir, "Application", "chrome.exe"));
+  }
+}
+${paths}`).replace(version, () => `${version}    // Chrome on Windows prints no version, it opens a window: its version is the folder beside it.
+    if (process.platform === "win32") return fs.readdirSync(path.dirname(exe)).filter((d) => /^\\d+(\\.\\d+){3}$/.test(d)).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1) ?? null;
+`);
+}
+
+/** The gallery's browse.mjs, able to find Chrome on this computer. Never throws. @param {string} file */
+function browseHere(file, platform = process.platform) {
+  if (platform !== "win32") return file;
+  try {
+    const source = fs.readFileSync(file, "utf8");
+    const fixed = chromeOnWindows(source);
+    if (fixed !== source) fs.writeFileSync(file, fixed);
+  } catch { /* not there yet, or not writable: the call says so */ }
+  return file;
+}
+
 /** The Playwright version browse.mjs asks for in its own install hint. */
 export function playwrightVersion(source) {
   const m = /playwright@(\d+\.\d+\.\d+)/.exec(String(source ?? ""));
@@ -1146,7 +1177,7 @@ export function linkUnder(roots) {
 export function localBrowserReady(deps, flags) {
   const url = deps.remoteUrl(flags);
   if (!url) return { error: "not signed in — the browser program comes from your platform's gallery (`foldrun login`)" };
-  const browse = path.join(deps.galleryCacheDir(url), "tools", "web", "browse.mjs");
+  const browse = browseHere(path.join(deps.galleryCacheDir(url), "tools", "web", "browse.mjs"));
   if (!fs.existsSync(browse)) return { error: "the browser is not set up on this computer — the person runs `foldrun browser setup` once" };
   const paths = browserPaths(deps.credentialsDir);
   if (!installedPlaywright(paths)) return { error: "the browser driver is not installed yet — the person runs `foldrun browser setup` once" };
@@ -1298,7 +1329,7 @@ export function windowFor(flags, deps) {
         note = `could not refresh the browser program from ${new URL(url).host} (${deps.explain(err).split("\n")[0]})`;
       }
     }
-    const browse = path.join(deps.galleryCacheDir(url), "tools", "web", "browse.mjs");
+    const browse = browseHere(path.join(deps.galleryCacheDir(url), "tools", "web", "browse.mjs"));
     return { url, browse: fs.existsSync(browse) ? browse : null, note };
   };
   const ready = async (opts) => {
