@@ -594,6 +594,22 @@ seconds, then comes back as the tool's own `too_many_requests` error, as
 Anthropic's does, and the model can try again. It is a limit on load, not on
 spend.
 
+When `web_fetch` or `web_browse` cannot read a page, `error_code` is unchanged
+and these optional fields may say why. The model gets the same reason in words,
+with what to try next.
+
+| Field | What it holds |
+|---|---|
+| `reason` | `bot_check` (the site sent a check, not the page), `access_denied` (a block page), `http_status` (another error status), `timeout`, `unreachable`, `site_rate_limit` (the site's own limit), or one of our limits: `key_limit`, `organization_limit`, `platform_busy` |
+| `http_status` | the site's status, when known |
+| `retry_after` | seconds to wait, for our own limits |
+| `message` | the reason in one or two sentences |
+
+foldrun does not try to get round a site's check. Use the site's public RSS or
+Atom feed, or another source. A page that could not be read is not charged.
+`web_fetch` makes one plain request and does not open a browser by itself:
+after a bot check its message names `web_browse` and the feed.
+
 Other server tools include [`web_browse`](#server-tool-a-page-in-a-cloud-browser),
 [`file_extract`](#server-tool-a-file-at-a-url-as-text),
 [`docs_read`](#server-tool-a-librarys-current-docs),
@@ -662,7 +678,8 @@ The answer is `{id, tool, status, result | error, usage, expires_at}`.
 `status` is `succeeded` or `failed` once the call has ended: a search the
 engine refused, a page that could not be read or an empty debate answer is a
 `200` with `status: "failed"` and `error: {type, message}` (the server tools'
-own codes: `too_many_requests`, `url_not_accessible`, `unavailable`, …).
+own codes: `too_many_requests`, `url_not_accessible`, `unavailable`, …). For a
+page that could not be read, `message` says why and what to try next.
 `usage` is what was metered: `{requests}` for search and fetch,
 `{input_tokens, output_tokens}` for a debate.
 
@@ -744,14 +761,23 @@ On success, `web_browse_tool_result.content` is an array. Its first
 `{type: "text", text}` block gives the URL and any browser launch details.
 Page text follows in a second text block when available. For a screenshot,
 the second block is `{type: "image", source: {type: "base64", media_type, data}}`.
-On failure, `content` is `{type: "web_browse_tool_result_error", error_code}`.
+On failure, `content` is `{type: "web_browse_tool_result_error", error_code}`,
+with the [optional fields](#server-tools-web-search-and-fetch) that say why.
+Many bot checks finish by themselves, so the browser first waits for one, up
+to about 15 seconds within the call's 45, and takes no step on it. Nothing is
+solved or clicked. Some sites only render in a browser with a window: for one, set
+`"headless": false` on the tool; the model cannot set it.
+A bot check or a block page we recognise is a failure (`url_not_accessible`,
+or `outcome_unknown` when steps ran). Not every one is recognised: some, such
+as one in another language, come back as the page. Any other page with an error
+status comes back as it is, with `HTTP status: <n>` after the URL.
 The stock Anthropic SDKs keep the block and send it back as it is. `usage.server_tool_use`
 adds `web_browse_requests`. **`outcome_unknown`** means the browser
 may already have acted (an action ran, then something failed or was cut off):
 the call is never repeated for you, and should not be repeated without
 looking at the page first. A resent request runs the model again, so its
 browses are new calls. One browse runs at a time per key and two per
-organization (`too_many_requests` past that). It is charged by the browser-minute,
+organization (`too_many_requests` past that, with `reason` and `retry_after`). It is charged by the browser-minute,
 one minute at least (a call is cut off at 45 seconds, so each is one minute),
 and only when the page came back.
 
@@ -952,12 +978,14 @@ curl "$GATEWAY/v1/code?wait=30" -H "x-api-key: $KEY" -H "content-type: applicati
 
 To browse without a model, use the same endpoint as the cloud browser in
 `foldrun code`. Send `POST $GATEWAY/v1/browse` with
-`{url, steps?, mode?, allowed_domains?, blocked_domains?, engine?, browser?, version?}`.
+`{url, steps?, mode?, allowed_domains?, blocked_domains?, engine?, browser?, version?, headless?}`.
+`headless: false` opens the browser with a window.
 Set `engine` (or its alias `browser`) to `chrome` or `chromium`. An optional
 `version` requires that build or channel. The response is `{url, text, browser?}`
-or `{url, screenshot, browser?}`. The optional [`browser` record](api#browser-launch-details)
+or `{url, screenshot, browser?}`, with `status` when the page's own HTTP status was an error. The optional [`browser` record](api#browser-launch-details)
 reports the actual engine, version and any fallback reason.
-Errors are the same codes, as `400` (`invalid_tool_input`), `429`, `502`
+Errors are the same codes, as `400` (`invalid_tool_input`), `429` (with
+`Retry-After` when a browser call is already running), `502`
 (`outcome_unknown`, `url_not_accessible`), `504` (`timeout`). Send an
 `Idempotency-Key` header to make a retry safe: the same key (from the same
 API key and end customer) answers the first call's result with
