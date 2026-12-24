@@ -180,6 +180,8 @@ interface Fake {
   library: Map<string, Map<string, string>>;
   deploys: string[];
   deleted: string[];
+  /** removals: deploys remove what the folder lacks; onDeploy: runs as one lands. */
+  opts: { removals: boolean; onDeploy: () => void };
   /** The account's AGENTS.md (/v1/organization/agents-md) — served only when `route` is on, as a platform of 11 Nov 2026 does. */
   accountMd: { route: boolean; content: string | null; puts: { content: string; ifMatch: unknown }[] };
 }
@@ -189,6 +191,7 @@ function fakePlatform(): Promise<Fake> {
   const library = new Map<string, Map<string, string>>();
   const deploys: string[] = [];
   const deleted: string[] = [];
+  const opts = { removals: false, onDeploy: () => {} };
   const accountMd: Fake["accountMd"] = { route: false, content: null, puts: [] };
   const shaOf = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
   return new Promise((resolve) => {
@@ -226,11 +229,13 @@ function fakePlatform(): Promise<Fake> {
           // A dry run plans and changes nothing, as the platform's does —
           // and `deploy` asks for one first, to say what it would delete.
           const there = workspaces.get(m[1]) ?? new Map<string, string>();
+          const removed = opts.removals ? [...there.keys()].filter((f) => !files.has(f)) : [];
           if (!json.dryRun) {
+            opts.onDeploy();
             deploys.push(m[1]);
             workspaces.set(m[1], files);
           }
-          return send({ added: [...files.keys()].filter((f) => !there.has(f)), updated: [...files.keys()].filter((f) => there.has(f) && there.get(f) !== files.get(f)), removed: [], issues: [], blockedBy: [], preserved: 0, commit: null });
+          return send({ added: [...files.keys()].filter((f) => !there.has(f)), updated: [...files.keys()].filter((f) => there.has(f) && there.get(f) !== files.get(f)), removed, issues: [], blockedBy: [], preserved: 0, commit: null });
         }
         m = /^\/v1\/projects\/([^/]+)$/.exec(url.pathname);
         if (m && req.method === "DELETE") {
@@ -260,7 +265,7 @@ function fakePlatform(): Promise<Fake> {
     });
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address() as { port: number };
-      resolve({ url: `http://127.0.0.1:${port}`, close: () => server.close(), workspaces, library, deploys, deleted, accountMd });
+      resolve({ url: `http://127.0.0.1:${port}`, close: () => server.close(), workspaces, library, deploys, deleted, accountMd, opts });
     });
   });
 }
@@ -473,6 +478,123 @@ test("every folder init did not just make deploys as before: a clone, a copy, a 
     assert.equal((await foldrunAsync(pulled, "pull", "main", "--url", p.url, "--token", "k")).status, 0);
     fs.appendFileSync(path.join(pulled, "projects/main/flows/publish.md"), "\nEdited.\n");
     assert.equal((await deployWith(p.url, pulled)).status, 0);
+  } finally {
+    p.close();
+  }
+});
+
+// The assistant and the editor in the browser save straight to the project: a
+// deploy from the laptop must not put the old copy back over that.
+test("a deploy never silently replaces what was changed in the browser: it stops, pull brings it and keeps local edits, and then it goes", async () => {
+  const p = await fakePlatform();
+  try {
+    const root = path.join(tmp(), "acme");
+    foldrun("init", root);
+    const run = (...args: string[]) => foldrunAsync(root, ...args, "--url", p.url, "--token", "k");
+    assert.equal((await run("deploy", "main")).status, 0);
+    const [flow, agent] = ["flows/publish.md", "agents/writer/agent.md"];
+    const live = () => p.workspaces.get("main")!;
+    const browser = (file: string, text: string) => live().set(file, live().get(file)! + text);
+    const local = (file: string, text: string) => fs.appendFileSync(path.join(root, "projects/main", file), text);
+
+    // Another file edited here, and an organization with its own AGENTS.md: init's untouched one is no clash.
+    p.accountMd.route = true;
+    p.accountMd.content = "# Their context\n";
+    browser(flow, "\nFrom the browser.\n");
+    local(agent, "\nFrom the laptop.\n");
+    const before = new Map(live());
+    const stopped = await run("deploy", "main");
+    assert.equal(stopped.status, 1, stopped.stdout);
+    assert.match(stopped.stdout, /main was changed on the platform/);
+    assert.match(stopped.stdout, /1 file there would be REPLACED:\s+~ flows\/publish\.md/);
+    assert.doesNotMatch(stopped.stdout, /writer/, "the file changed only here is not a question");
+    assert.match(stopped.stderr, /nothing was deployed: .*Run `foldrun pull main` here.*--yes replaces/);
+    assert.deepEqual(live(), before);
+    assert.equal(p.deploys.length, 1);
+    assert.equal((await deployWith(p.url, root, { CI: "1" }, "main")).status, 1, "CI set by an agent's shell is nobody's yes");
+
+    const pulled = await run("pull", "main");
+    assert.equal(pulled.status, 0, pulled.stdout + pulled.stderr);
+    assert.match(pulled.stdout, /kept 1 file you changed here: projects\/main\/agents\/writer\/agent\.md/);
+    assert.equal((await run("deploy", "main")).status, 0);
+    assert.match(live().get(flow)!, /From the browser/);
+    assert.match(live().get(agent)!, /From the laptop/);
+
+    // Both sides changed one file: pull writes nothing and says so, --force names what it replaced.
+    browser(flow, "\nBrowser again.\n");
+    local(flow, "\nLaptop too.\n");
+    assert.match((await run("deploy", "main")).stdout, /publish\.md.*changed here too/);
+    const clash = await run("pull", "main");
+    assert.equal(clash.status, 1);
+    assert.match(clash.stdout, /nothing was written/);
+    assert.match(read(root, "projects/main", flow), /Laptop too/);
+    assert.equal((await run("deploy", "main")).status, 1, "a refused pull is not a pull");
+    assert.match((await run("pull", "main", "--force")).stdout, /--force replaced 1 file you had changed here/);
+    assert.equal((await run("deploy", "main")).status, 0);
+
+    // --yes, --commit, an agent's own memory and a file the same on both sides go on.
+    browser(flow, "\nOnce more.\n");
+    assert.equal((await run("deploy", "main", "--commit", "abc")).status, 0);
+    browser(flow, "\nOnce more.\n");
+    assert.equal((await run("deploy", "main", "--yes")).status, 0);
+    browser(flow, "\nSame.\n");
+    local(flow, "\nSame.\n");
+    fs.mkdirSync(path.join(root, "projects/main/memory"), { recursive: true });
+    fs.writeFileSync(path.join(root, "projects/main/memory/learned.md"), "# Learned\n\nmine\n");
+    live().set("memory/learned.md", "# Learned\n\nby a run\n");
+    const same = await run("deploy", "main");
+    assert.equal(same.status, 0, same.stdout + same.stderr);
+  } finally {
+    p.close();
+  }
+});
+
+test("every project is looked at before any is deployed, and one changed while others deploy is left alone", async () => {
+  const p = await fakePlatform();
+  try {
+    const root = account();
+    const run = (...args: string[]) => foldrunAsync(root, "deploy", "--url", p.url, "--token", "k", ...args);
+    assert.equal((await run()).status, 0);
+    const edit = () => {
+      for (const name of ["ads-desk", "main"]) fs.appendFileSync(path.join(root, "projects", name, "AGENTS.md"), "\nHere.\n");
+    };
+    const browser = () => p.workspaces.get("main")!.set("AGENTS.md", "browser\n");
+    edit();
+    browser();
+    p.deploys.length = 0;
+    const stopped = await run();
+    assert.equal(stopped.status, 1);
+    assert.deepEqual(p.deploys, [], "ads-desk is deployed first, and was not");
+
+    assert.equal((await run("--yes")).status, 0);
+    edit();
+    p.deploys.length = 0;
+    p.opts.onDeploy = browser;
+    const late = await run();
+    assert.equal(late.status, 1);
+    assert.match(late.stdout, /main was changed on the platform meanwhile \(AGENTS\.md\)/);
+    assert.deepEqual(p.deploys, ["ads-desk"]);
+    assert.equal(p.workspaces.get("main")!.get("AGENTS.md"), "browser\n");
+  } finally {
+    p.close();
+  }
+});
+
+test("a flow made in the browser is not deleted by a deploy: it is named, and pull brings it", async () => {
+  const p = await fakePlatform();
+  p.opts.removals = true;
+  try {
+    const root = path.join(tmp(), "acme");
+    foldrun("init", root);
+    const run = (...args: string[]) => foldrunAsync(root, ...args, "--url", p.url, "--token", "k");
+    assert.equal((await run("deploy", "main")).status, 0);
+    p.workspaces.get("main")!.set("flows/made.md", "1. [[writer]] — Made in the browser.\n");
+    const stopped = await run("deploy", "main");
+    assert.equal(stopped.status, 1);
+    assert.match(stopped.stdout, /1 of them was added on the platform.*`foldrun pull main` brings it here/);
+    assert.equal((await run("pull", "main")).status, 0);
+    assert.equal((await run("deploy", "main")).status, 0);
+    assert.ok(p.workspaces.get("main")!.has("flows/made.md"));
   } finally {
     p.close();
   }

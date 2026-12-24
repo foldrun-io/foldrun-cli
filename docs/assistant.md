@@ -12,6 +12,19 @@ Inside a project it works in that project. Anywhere else, such as the
 organization home, Billing or the docs, it works in the one chosen in its header;
 your browser remembers the choice. Each project keeps its own conversation.
 
+## Ask AI or your own coding agent
+
+Use Ask AI for a first version or a small change, with nothing to install; its
+replies use credits. Use [your own coding agent](coding-agents) for bigger work
+on your computer; there only runs use credits (koder's replies too). Both work
+on the same project: before you change it on your computer, run `foldrun pull
+<project>` to bring what was saved here, and deploy before you come back. A
+deploy that would replace something saved here stops and says so.
+
+In a project that follows a repository, saving works, but the next push to its
+branch replaces what you saved unless the change is in the repository too. The
+assistant says so above **Save**.
+
 ## What it knows
 
 Only three things:

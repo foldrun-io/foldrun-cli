@@ -200,6 +200,8 @@ test("guide --home: a skill for Claude Code and the shared agents folder; a pers
 
 test("the account rules block points a coding agent at the session inbox, never a terminal", () => {
   assert.match(agentRulesBlock(), /never type into its terminal/);
+  // The browser may have changed the project: pull comes before a change, not only after a refused deploy.
+  assert.match(agentRulesBlock("foldrun"), /Before you change a project that is already deployed, run `foldrun pull <project>`/);
   assert.match(agentRulesBlock("koder"), /koder sessions messages <your-name> --take/);
 });
 

@@ -26,19 +26,25 @@ token into the dashboard yourself.
 Build me an agent on foldrun and put it live. Follow these steps in order, in my language.
 
 1. First ask me two things: a name for the project (offer one: lowercase, with dashes), and what it should do, when it runs and where the result goes. NAME below is that name.
-2. Install or update the CLI: `npm i -g foldrun` (if that fails, read https://docs.foldrun.io/koder). Then run `foldrun login --url https://dash.foldrun.io` in the background. It prints an address and a short code: show me both and wait up to ten minutes until I approve in the browser. It stores the key itself: never ask me for a key, print one or write one into a file.
-3. Run `foldrun projects`. If `NAME` is there, ask me for another name, unless I meant that project: then run `foldrun pull NAME` in an empty folder, not init. Otherwise run `foldrun init NAME --project NAME`. Work in that folder. First read `foldrun docs coding-agents` and the pages you need (also at https://docs.foldrun.io/coding-agents). Replace the example agents and flow with mine.
+2. Install or update the CLI: `npm i -g foldrun` (if that fails, read https://docs.foldrun.io/koder). Then run `foldrun login --url https://dash.foldrun.io` in the background. It prints an address and a short code: show me both and wait up to ten minutes for my approval. It stores the key itself: never ask for, print or write it.
+3. Run `foldrun projects`. If `NAME` is there, ask me for another name, or, if I meant that project, run `foldrun pull NAME` in an empty folder. Otherwise run `foldrun init NAME --project NAME`. Work in that folder. First read `foldrun docs coding-agents` and the pages you need (or https://docs.foldrun.io/coding-agents). Replace the example agents and flow with mine.
 4. Run `foldrun check` and fix until no error is left (a warning about a file the run makes is fine).
-5. Tell me when it will run, what it sends and to whom. Wait for my yes, then run `foldrun deploy NAME`. Never add `--yes` yourself: if it stops, show me what it would delete or replace, and ask.
+5. Tell me when it will run, what it sends and to whom. Wait for my yes, then run `foldrun deploy NAME`. If it stops, pull if it says so, or show me what it would delete or replace, and ask. Never add `--yes` yourself.
 6. If it needs a password or token, tell me its name and send me to https://dash.foldrun.io/dashboard/NAME/settings?tab=secrets to type it in myself. Never take it in this chat.
 7. Test it with `foldrun invoke FLOW --to NAME --test --wait`: a test run holds back sending tools (mark yours `outward: true`). Fix, check, deploy and test again, at most three times. Then ask me before one real run: the same command without `--test`.
-8. Give me https://dash.foldrun.io/dashboard/NAME and say how to change it later. Say plainly if something does not work.
+8. Give me https://dash.foldrun.io/dashboard/NAME and say plainly if something does not work. I may edit it there with Ask AI: run `foldrun pull NAME` before your next change.
 ```
 
 The dashboard has the same prompt with your own words, project and address
-filled in: on the first screen, under **New project**, and on a project with
-no flow yet (**Build it with your own coding agent**). `foldrun guide
---prompt` prints it too.
+filled in: beside the box on the first screen, under **New project**, and on a
+project with no flow yet. `foldrun guide --prompt` prints it too.
+
+Use your own coding agent for bigger work on your computer, with your own
+tools and git. Use [Ask AI](assistant) for a small change, or with nothing
+installed. To go from Ask AI to your computer, run `foldrun pull <project>`
+before you change anything: it brings what was saved in the browser and keeps
+the files only you changed. To go the other way, deploy first: Ask AI sees
+only what is on the platform.
 
 ## The loop
 
