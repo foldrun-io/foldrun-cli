@@ -2263,6 +2263,13 @@ async function runTarget(target, flags) {
       if ((await answerBudgetGate(current, flags)) === "stuck") return 2;
       continue;
     }
+    if (current.status === "awaiting-approval" && current.steps.some(hookHeld)) {
+      flushCalls(open);
+      // FOL-794: an agent.before hook asks before its agent starts. As at a
+      // budget gate, nobody else can answer an in-process run.
+      if ((await answerStartGate(current, await core())) === "stuck") return 2;
+      continue;
+    }
     // Only a step waiting on a person ends this: a budget gate just answered
     // leaves the run awaiting-approval until the driver takes the answer.
     if (current.status === "awaiting-approval" && current.steps.some((s) => s.status === "awaiting-approval")) {
@@ -14665,23 +14672,29 @@ async function confirmed(flags, verb, question, expect) {
 /** A step held by a run's budget gate nobody has answered (FOL-669). */
 const budgetHeld = (step) => step.status === "awaiting-approval" && !!step.budgetGate && !step.budgetGate.answeredAt;
 
+/** A step whose start agent.before hooks hold until a person decides (FOL-794). */
+const hookHeld = (step) => step.status === "awaiting-approval" && step.gate?.kind === "hook" && !step.gate.answer;
+
+/** What each of those hooks said, as [name, reason] lines. */
+const startAsks = (step) => (step.gate?.asks ?? []).map((a) => `${literalText(a.hook)}: ${literalText(a.reason)}`);
+
 /** The steps of a run that are parked on a PERSON — not on a `wait: event`
  *  (a budget gate is a person's, whatever the step also says). */
 const waitingSteps = (run) =>
   agentsOf(run)
     .map((s, i) => ({ step: s, index: i }))
-    .filter(({ step }) => step.status === "awaiting-approval" && (step.waitFor !== "event" || budgetHeld(step)));
+    .filter(({ step }) => step.status === "awaiting-approval" && (step.waitFor !== "event" || budgetHeld(step) || hookHeld(step)));
 
 /** How a decision names one waiting agent: by its gate's opening id when it
  *  has one (FOL-793), so an answer reaches the opening shown and never one
  *  that opened at the same agent since; else by its index. */
-const gateOf = (step, index) => (step?.gate?.id && !step.gate.answer && step.waitFor !== "event" ? { gate: step.gate.id, step: index } : { step: index });
+const gateOf = (step, index) => (step?.gate?.id && !step.gate.answer && (step.waitFor !== "event" || hookHeld(step)) ? { gate: step.gate.id, step: index } : { step: index });
 
 /** The steps of a run parked on `wait: event` — what `approve --payload` releases. */
 const eventSteps = (run) =>
   agentsOf(run)
     .map((s, i) => ({ step: s, index: i }))
-    .filter(({ step }) => step.status === "awaiting-approval" && step.waitFor === "event" && !budgetHeld(step));
+    .filter(({ step }) => step.status === "awaiting-approval" && step.waitFor === "event" && !budgetHeld(step) && !hookHeld(step));
 
 /** Match the HTTP route even when the OpenAPI document labels its placeholders differently.
  * @param {any} doc @param {string} route */
@@ -14839,6 +14852,36 @@ async function answerBudgetGate(run, flags) {
     }
     console.log(`  ${c.dim("an amount such as 2, o for once, or s to stop")}`);
   }
+}
+
+/** A local run an agent.before hook holds (FOL-794): on a terminal, ask and
+ *  decide through core; with no terminal, or where the flow names approvers:
+ *  (a terminal is nobody they name), it is refused, never started unasked.
+ * @param {any} run @param {any} lib @param {{ tty?: boolean, ask?: (q: string) => Promise<string> }} [io] */
+export async function answerStartGate(run, lib, io = {}) {
+  const index = agentsOf(run).findIndex(hookHeld);
+  const step = agentsOf(run)[index];
+  console.log(`\n  ${c.amber("⏸")} step ${index + 1} · ${c.bold(step.agent)} has not started — ${step.gate.asks?.length === 1 ? "a hook asks" : "hooks ask"} for a person's approval first`);
+  for (const line of startAsks(step)) console.log(`      ${line}`);
+  const decide = async (decision, reason) => {
+    try {
+      await lib.decideApproval("default", "workspace", run.id, { decision, gate: step.gate.id, who: "you, at the terminal", by: "at the terminal", local: true, ...(reason ? { reason } : {}) });
+      return true;
+    } catch (err) {
+      console.log(`  ${c.red(err instanceof Error ? err.message : String(err))}`);
+      return false;
+    }
+  };
+  const approvers = lib.loadFlow("default", "workspace", run.flow)?.approvers ?? [];
+  const tty = io.tty ?? (process.stdin.isTTY && process.stdout.isTTY);
+  if (approvers.length || !tty) {
+    console.log(`  ${c.dim(approvers.length ? `this flow names approvers: (${approvers.join(", ")}) — a terminal cannot approve it; refusing it here` : "nobody to ask (no terminal) — refusing it; run it in a terminal, or on the platform, where the run waits")}`);
+    return (await decide("reject", approvers.length ? "approvers: named, nobody here may approve it" : "nobody to ask")) ? "rejected" : "stuck";
+  }
+  // Only the whole word approves; anything else is a no.
+  const said = (await (io.ask ?? ((q) => promptVisible(q, { ring: true })))("  type approve to let it start, anything else refuses it: ")).trim().toLowerCase();
+  if (said === "approve") return (await decide("approve")) ? "approved" : "stuck";
+  return (await decide("reject")) ? "rejected" : "stuck";
 }
 
 /** An amount typed for a raise, in USD for the API: credits at the gate's
@@ -15513,8 +15556,10 @@ async function approvalsCmd(flags) {
       console.log();
       continue;
     }
-    console.log(`      ${c.dim(`step ${Number(atOf(a)) + 1} · ${a.agent}${a.asked ? "" : " · no ask:, so its instruction"}${a.gate ? ` · gate ${a.gate}` : ""}`)}`);
-    for (const line of wrap(a.question, 84)) console.log(`      ${line}`);
+    console.log(`      ${c.dim(`step ${Number(atOf(a)) + 1} · ${a.agent}${a.hooks ? " · not started, held by a hook" : a.asked ? "" : " · no ask:, so its instruction"}${a.gate ? ` · gate ${a.gate}` : ""}`)}`);
+    // A hook's reason is its own words, from a sandbox: shown literally.
+    if (a.hooks) for (const h of a.hooks) console.log(`      ${literalText(h.hook)}: ${literalText(h.reason)}`);
+    else for (const line of wrap(a.question, 84)) console.log(`      ${line}`);
     const preview = step?.previewFiles ?? step?.preview ?? [];
     if (preview.length) console.log(`      ${c.dim(`previews storage/: ${preview.join(", ")}`)}`);
     if (record?.approveBy) console.log(`      ${c.dim(`expires ${when(record.approveBy)}`)}`);
@@ -15585,9 +15630,10 @@ async function decideCmd(decision, runId, flags, layout) {
     throw new Error(`which run? \`foldrun ${decision} <run-id>\` — \`foldrun approvals\` lists what is waiting`);
   }
   const ws = await workspaceOfRun(url, flags, layout, runId);
-  // FOL-793: an approval gate's opening (sg-…) is decided like any gate,
+  // FOL-793: an approval gate's opening (sg-…; hg-… when a hook holds the
+  // agent's start, FOL-794) is decided like any gate,
   // narrowed to that opening; a call a hook holds (q_…) has its own path.
-  const stepGate = typeof flags.gate === "string" && /^sg-[0-9a-f]{16}$/.test(flags.gate) ? flags.gate : null;
+  const stepGate = typeof flags.gate === "string" && /^[sh]g-[0-9a-f]{16}$/.test(flags.gate) ? flags.gate : null;
   if (typeof flags.gate === "string" && !stepGate) return decideLiveApproval(url, flags, decision, ws, runId, flags.gate);
   if (flags.gate !== undefined && !stepGate) throw new Error("--gate needs the id `foldrun approvals` shows — `foldrun approve <run-id> --gate <id>`");
   const run = await remoteCall(url, flags, `/v1/projects/${ws}/runs/${runId}`);
@@ -15612,7 +15658,7 @@ async function decideCmd(decision, runId, flags, layout) {
     throw new Error(`--at takes the agent's number in the flow, counted from 1${typeof flags.at === "string" ? ` — not "${flags.at}"` : ""}`);
   }
   if (stepGate && (flags.at !== undefined || flags.payload !== undefined || onEvent || flags.raise !== undefined)) {
-    throw new Error("--gate sg-… names one opening — it goes with neither --at, --payload, --event-wait nor --raise");
+    throw new Error(`--gate ${stepGate.slice(0, 3)}… names one opening — it goes with neither --at, --payload, --event-wait nor --raise`);
   }
   let only = flags.at === undefined ? null : Number(flags.at) - 1;
   if (stepGate) {
@@ -15664,7 +15710,8 @@ async function decideCmd(decision, runId, flags, layout) {
   console.log(`\n  ${c.bold(run.flow)}  ${c.dim(`${ws} · ${runId}`)}`);
   for (const { step, index } of chosen) {
     console.log(`  ${c.amber("⏸")} step ${index + 1} · ${c.bold(step.agent)}  ${c.dim(firstLine(step.instruction))}`);
-    for (const line of wrap(step.ask ?? "", 84)) console.log(`      ${line}`);
+    if (hookHeld(step)) for (const line of startAsks(step)) console.log(`      ${c.dim("held by hook")} ${line}`);
+    else for (const line of wrap(step.ask ?? "", 84)) console.log(`      ${line}`);
     const preview = step.previewFiles ?? step.preview ?? [];
     if (preview.length) console.log(`      ${c.dim(`previews storage/: ${preview.join(", ")}`)}`);
   }
@@ -16493,7 +16540,7 @@ async function reportCmd(runId, flags, layout) {
       console.log(`      ${c.green("✓")} ${c.dim(`approved ${when(step.approvedAt)}${step.approvalNote ? ` — "${step.approvalNote}"` : ""}`)}`);
     }
     if (step.status === "awaiting-approval") {
-      console.log(`      ${c.amber("⏸")} ${c.dim(step.waitFor === "event" ? "waiting on an event" : `waiting on a person: ${firstLine(step.ask ?? step.instruction, 70)}`)}`);
+      console.log(`      ${c.amber("⏸")} ${c.dim(hookHeld(step) ? `waiting on a person before it starts: ${startAsks(step).join("; ")}` : step.waitFor === "event" ? "waiting on an event" : `waiting on a person: ${firstLine(step.ask ?? step.instruction, 70)}`)}`);
     }
     // Each model call (FOL-54 step 4): one line, or every call with --calls,
     // and the tool calls whose input and output were recorded.
@@ -17119,6 +17166,8 @@ function hookRunTemplate(name, on) {
 //        tool.before  { decision: "allow" | "deny", reason, input, note }
 //                     input replaces the tool's whole input; a deny needs a reason
 //        agent.before { context, note }   context is added to the agent's prompt
+//        both         { decision: "ask", reason }   with can: [ask] in hook.md:
+//                     a person approves the one call, or the agent's start
 //        agent.after  { reply, note }     reply replaces the agent's reply
 //        tool.after   { note }            a line on the run's trail
 // Exit 0 with an answer. Exit 2 denies, with stderr as the reason.
@@ -17304,7 +17353,7 @@ function printHookAnswer(name, on, a, where, event) {
   const mark = !a.ok ? c.red("✗") : a.decision === "deny" ? c.amber("■") : a.decision === "ask" ? c.amber("?") : c.green("✓");
   console.log(`\n  ${mark} ${c.bold(name)}  ${c.dim(`${on ?? "?"} · ${where} · ${a.ms ?? 0}ms`)}`);
   if (!a.ok) console.log(`  ${c.red("failed")}  ${a.failure ?? "no reason given"}${on === "tool.before" || on === "agent.before" ? c.dim(" — a gate that fails refuses") : ""}`);
-  if (a.decision) console.log(`  ${pad("decision", 9)} ${a.decision === "deny" ? c.amber("deny") : a.decision === "ask" ? c.amber("ask — the call waits for a person (can: [ask])") : "allow"}`);
+  if (a.decision) console.log(`  ${pad("decision", 9)} ${a.decision === "deny" ? c.amber("deny") : a.decision === "ask" ? c.amber(`ask — ${on === "agent.before" ? "the agent does not start until a person approves" : "the call waits for a person"} (can: [ask])`) : "allow"}`);
   if (a.reason) console.log(`  ${pad("reason", 9)} ${a.reason}`);
   if (a.input) console.log(`  ${pad("input", 9)} ${JSON.stringify(a.input)}`);
   if (a.context) console.log(`  ${pad("context", 9)} ${a.context}`);
@@ -18777,7 +18826,7 @@ async function flowShowCmd(positional, flags, layout) {
 
   // A run: step's one call is its command, as Bash: only hooks that match Bash can hold it.
   const askingChip = (s) => {
-    const names = s.subflow ? [] : (asking.get(s.agent) ?? []).filter((h) => s.run === undefined || h.bash).map((h) => h.name);
+    const names = s.subflow ? [] : (asking.get(s.agent) ?? []).filter((h) => s.run === undefined || h.bash || h.on === "agent.before").map((h) => h.name);
     return names.length ? p.amber(`hook may ask: ${names.join(", ")}`) : null;
   };
   const chips = (s) =>

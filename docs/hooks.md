@@ -58,7 +58,7 @@ on: tool.before          # tool.before | tool.after | agent.before | agent.after
                          # notify.before | deploy.before | deploy.after
 tool: Bash               # which tools; Write|Edit, mcp__*, a short name like web
 timeout: 30              # seconds, 1-120 (30 for a hook that guards, 60 for one that watches)
-can: [ask]               # tool.before only: it may hand a call to a person (see Ask a person)
+can: [ask]               # tool.before or agent.before: it may ask a person (see Ask a person)
 description: Refuses force pushes and skipped git hooks.
 ---
 
@@ -73,7 +73,7 @@ reads them from the same list.
 |---|---|---|
 | `tool.before` | before a tool runs | allow it, refuse it, rewrite its input, or ask a person ([`can: [ask]`](#ask-a-person)) |
 | `tool.after` | after a tool ran | see the input and the result; leave a note on the trail |
-| `agent.before` | before the model starts | add context to the task, or refuse to let the agent start |
+| `agent.before` | before the model starts | add context to the task, refuse to let the agent start, or ask a person first ([`can: [ask]`](#ask-before-an-agent-starts)) |
 | `agent.after` | after the reply | see it, or replace it |
 | `webhook.before` | a webhook arrives, before any run (a flow's `hooks:`) | refuse it, answer the sender as it expects, start the run — see [Delivery hooks](#delivery-hooks) |
 | `model.before` | before each of the agent's model calls | add context to the call, or refuse it, which ends the agent ([Model calls](#model-calls)) |
@@ -123,7 +123,7 @@ A command guard should check `Bash.command` and also `BashJob.stdin` when
 |---|---|
 | `tool.before` | `{}` or `{"decision":"allow"}` lets it through; `{"decision":"deny","reason":"…"}` refuses it (the model reads the reason); `{"input":{…}}` replaces the tool's whole input; `{"decision":"ask","reason":"…"}` holds it for a person, only with `can: [ask]` ([Ask a person](#ask-a-person)) |
 | `tool.after` | `{}`, or `{"note":"…"}` for the trail |
-| `agent.before` | `{"context":"…"}` is added to the task; `{"decision":"deny","reason":"…"}` or exit 2 refuses to let the agent start |
+| `agent.before` | `{"context":"…"}` is added to the task; `{"decision":"deny","reason":"…"}` or exit 2 refuses to let the agent start; `{"decision":"ask","reason":"…"}` holds its start for a person, only with `can: [ask]` ([Ask before an agent starts](#ask-before-an-agent-starts)) |
 | `agent.after` | `{"reply":"…"}` replaces the reply |
 | `model.before`, `subagent.before` | `{"context":"…"}` is added to the call or to the job; `{"decision":"deny","reason":"…"}` or exit 2 refuses |
 | `memory.before` | `{"content":"…"}` is saved in place of what the agent wrote; `{"decision":"deny","reason":"…"}` or exit 2 refuses the save |
@@ -196,7 +196,7 @@ AGENTS.md or the organization's, so a hook named once in AGENTS.md marks every
 agent.
 
 The difference is where it waits. A `!` gate parks the run before the agent
-starts, with no sandbox, free while it waits. An ask comes while the agent
+starts, with no sandbox, free while it waits. A `tool.before` ask comes while the agent
 works, so its sandbox stays up and is billed while it waits, as for a
 question an agent asks (`tools: [ask]`); the wait comes out of the same
 allowance as those questions (30 minutes for each agent's work unless its
@@ -209,7 +209,52 @@ reported, and the run page says so. Locally (`foldrun run`), the terminal
 asks, and only typing `approve` approves; with no terminal, or when the flow
 names `approvers:`, nothing approves locally and the call is refused. A hook
 without `can: [ask]` that answers `ask` refuses the call, and `foldrun check`
-refuses `can: [ask]` on any hook but a `tool.before` one.
+refuses `can: [ask]` on any hook but a `tool.before` or `agent.before` one.
+
+### Ask before an agent starts
+
+An `agent.before` hook with `can: [ask]` may ask about the whole start instead
+of one call:
+
+```markdown
+---
+on: agent.before
+can: [ask]
+description: A send to more than 100 people waits for a person.
+---
+```
+
+```js
+if (recipients > 100) {
+  console.log(JSON.stringify({ decision: "ask", reason: `goes to ${recipients} people` }));
+}
+```
+
+The agent does not start: no model is called, its sandbox is given back, and
+the run waits as at a flow's `!` gate, with nothing charged however long it
+takes. (The seconds the hooks themselves ran are charged like any compute.)
+The run page, the approvals banner, the inbox and `foldrun approvals` show
+which hooks ask and why. Approving starts the agent, in a new sandbox;
+a note goes into its prompt. Rejecting fails the agent, without a retry or
+its `on-fail:`, and `approve_within:` rejects it when nobody answers in time.
+
+- **Who decides** is as above: a named person, never a key made by hand, the
+  flow's `approvers:`, and nobody approves a run they started. Its id
+  (`hg-…`) must be named: an unnamed decision, `all: true` or an emailed link
+  is refused, and the mail about it carries no approve link.
+- **One yes, one start.** The hooks run again when the agent starts, with
+  `approved: {by, at}` in their event, and a hook that was approved does not
+  hold it again, on a retry or after a restart either. It asks again in a
+  loop's next round, in a re-run, and when the hook itself changed.
+- **Several hooks asking** are one question; one answer covers them all. A
+  hook that refuses, or fails, wins over any that ask.
+- **In a parallel group or an `each:`** every agent held has its own
+  question. The others finish first; those approved then start.
+- **Where nobody can wait, it is refused**: an `on-fail:` rescue, and a
+  sub-agent with `sandbox: own`.
+- **Locally** (`foldrun run`) the terminal asks, and only typing `approve`
+  approves. With no terminal, or when the flow names `approvers:`, it is
+  rejected.
 
 ## What a hook can reach
 

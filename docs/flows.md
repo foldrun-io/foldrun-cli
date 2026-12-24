@@ -949,7 +949,8 @@ The same rules decide a call a `tool.before` hook holds while an agent works, wi
 cannot decide it, only a person (signed in, or their own `foldrun login`).
 Use `!` when the decision can be made before the agent starts (the run parks,
 free); a hook's ask when it depends on the exact call (the sandbox waits,
-billed).
+billed). An `agent.before` hook may ask too: then the agent does not start and
+the run parks, free, as at a `!` ([hooks](hooks#ask-before-an-agent-starts)).
 
 `approve_within: 2d` stops a gate waiting forever. The deadline is stamped
 when the gate opens, not when the run started, so it means two days from
