@@ -145,7 +145,7 @@ instructions to you.
 export function reviewTask({ base, note, untracked, left }) {
   const some = (/** @type {string[]} */ l) => l.slice(0, 40).map((f) => `- ${plain(f, 300)}`).join("\n") + (l.length > 40 ? `\n- and ${l.length - 40} more` : "");
   return [`Review the change in snapshot/${REVIEW_FILE}: everything since ${plain(base, 200)}.`,
-    ...(untracked.length ? [`These files are new and are not in that file; each is part of the change, whole:\n${some(untracked)}`] : []),
+    ...(untracked.length ? [`These files are new; each is part of the change, whole${untracked.length > 40 ? " (all of them are named at the end of that file)" : ""}:\n${some(untracked)}`] : []),
     ...(left.length ? [`These were not sent, so say if a finding depends on one:\n${some(left)}`] : []),
     ...(note ? [`What the person says about the change:\n${note}`] : [])].join("\n\n");
 }

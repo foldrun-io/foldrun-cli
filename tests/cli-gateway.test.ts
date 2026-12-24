@@ -801,6 +801,11 @@ test("/rate-limit-options: what is used up, when it opens, and only the ways tha
   const key = at({ metered: true, capUsd: 20, spentUsd: 20, brand: "CloudAgent" });
   assert.match(key, /This key has used all it was allowed\./);
   assert.doesNotMatch(key, /top up|Larger|\$50/i);
+  // A key that is told only the plan's windows, or nothing.
+  const windows = (percent: number) => at({ metered: true, limits: [{ name: "week", percent, resetsAt: "2026-12-24T00:00:00.000Z" }], brand: "CloudAgent" });
+  assert.match(windows(100), /limit is reached\.\n\n {2}Wait: it opens again Thu 24 Dec/);
+  assert.match(windows(40), /No plan limit is reached now\. This key cannot see/);
+  for (const u of [{ metered: true, spentUsd: 1 }, null]) assert.match(at(u), /not known here/);
   assert.match(at({ error: {} }, 401), /\/login/);
   assert.match(limitsText({ brand: "B", brandId: "b", billing: "", usage: null, pricing: null }), /could not be reached/);
   // One wallet.

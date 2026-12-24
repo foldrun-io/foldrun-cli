@@ -318,11 +318,14 @@ test("review sends the files and what changed since the main branch, to an agent
   // The change itself, as it is packed.
   const { reviewChange } = await import("../src/commands.mjs");
   const c = await reviewChange(dir, undefined);
-  const text = (await c.diff(new Set(["a.js", "key.js", "b [x].js", "new.js"]))).toString();
+  const got = (entries: string[], untracked: string[] = [], left: string[] = []) => ({ entries: entries.map((p) => ({ path: p })), untracked, left });
+  const text = (await c.diff(got(["a.js", "key.js", "b [x].js", "new.js"], ["new.js"]))).text.toString();
   for (const want of [/^-one\n\+two$/m, /^-old$/m, /^-b\n\+c$/m]) assert.match(text, want);
   assert.doesNotMatch(text, /sk-ant|key\.js/);
   // A file that was not sent is not told of through its change.
-  assert.doesNotMatch((await c.diff(new Set(["b [x].js"]))).toString(), /a\.js/);
+  const less = await c.diff(got(["b [x].js", "key.js"], [], ["a.js (a link)"]));
+  assert.doesNotMatch(less.text.toString(), /a\.js/);
+  assert.ok(less.kept.includes("a.js (a link)"));
 
   const starts = () => s.seen.filter((x: any) => x.method === "POST").length;
   const before = starts();
@@ -334,6 +337,82 @@ test("review sends the files and what changed since the main branch, to an agent
   assert.match((await signed(s.url, ["review"], dir)).out, /is a file of this folder/);
   assert.equal(starts(), before);
   s.close();
+});
+
+test("a review compares with what was named, and tells of every change or says which it left out", async () => {
+  const { reviewChange } = await import("../src/commands.mjs");
+  const secret = `const k = "${"sk-ant-" + "api03-"}${"aB3dE5fG7h".repeat(9)}AA";\n`;
+  const made = () => {
+    const dir = tmp();
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "user.email", "t@example.com");
+    git(dir, "config", "user.name", "t");
+    return { dir, put: (f: string, t: string) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); }, save: (m: string) => { git(dir, "add", "-A"); git(dir, "commit", "-qm", m); } };
+  };
+  const look = async (dir: string, base?: string) => {
+    const c = await reviewChange(dir, base);
+    let d: any;
+    await packFolder(dir, null, async (got: any) => { d = await c.diff(got); return []; });
+    return { base: c.base, text: d.text.toString(), kept: d.kept, changed: d.changed };
+  };
+  await Promise.all([
+    // HEAD~1 is this branch's, never the remote main's parent.
+    (async () => {
+      const { dir, put, save } = made();
+      for (const n of ["one", "two"]) { put("a.js", `${n}\n`); save(n); }
+      git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+      git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+      git(dir, "checkout", "-qb", "work");
+      for (const n of ["three", "four"]) { put("a.js", `${n}\n`); save(n); }
+      const at = async (b?: string) => (await look(dir, b));
+      assert.match((await at("HEAD~1")).text, /^-three\n\+four$/m);
+      assert.equal((await at("HEAD")).changed, 0);
+      const main = await at("main");
+      assert.match(main.text, /^-two\n\+four$/m);
+      assert.match(main.base, /^origin\/main \(/);
+    })(),
+    // A secret the scanner could not look for stays here, and is said.
+    (async () => {
+      const { dir, put, save } = made();
+      const head = "x\n".repeat(5000);
+      put("odd.txt", `${head}${secret}a\0b\n`); save("one");
+      put("odd.txt", `${head}a\0b\n`); save("two");
+      const r = await look(dir, "HEAD~1");
+      assert.doesNotMatch(r.text, /sk-ant/);
+      assert.match(r.kept.join(), /^odd\.txt \(its change/);
+    })(),
+    // A folder that became a file, a file that became a folder, and a name whose case changed: each old one is gone.
+    (async () => {
+      const { dir, put, save } = made();
+      put("lib/a.js", "in lib\n"); put("thing", "was a file\n"); put("Case.js", "case\n"); save("one");
+      git(dir, "rm", "-rq", "lib", "thing", "Case.js");
+      put("lib", "file now\n"); put("thing/x.js", "x\n"); put("case.js", "case\n"); save("two");
+      const r = await look(dir, "HEAD~1");
+      for (const gone of ["lib/a.js", "thing", "Case.js"]) assert.ok(r.text.includes(`diff --git a/${gone} b/${gone}\ndeleted file`), gone);
+      assert.deepEqual(r.kept, []);
+    })(),
+    // No longer tracked but still here is a new file, not a deleted one; one git now ignores is not told of.
+    (async () => {
+      const { dir, put, save } = made();
+      put("a.js", "a\n"); put("local.env", "PLACE=here\n"); save("one");
+      put(".gitignore", "local.env\n"); git(dir, "rm", "-q", "--cached", "a.js", "local.env");
+      const r = await look(dir, "HEAD");
+      assert.doesNotMatch(r.text, /a\/a\.js|PLACE/);
+      assert.deepEqual(r.kept, ["local.env (git is told to ignore it)"]);
+    })(),
+    // The only change cannot go: said as that, and nothing is started.
+    (async () => {
+      const { dir, put, save } = made();
+      put("key.js", secret); save("one"); put("key.js", "none\n"); save("two");
+      const s = await serve({});
+      const r = await signed(s.url, ["review", "HEAD~1"], dir);
+      s.close();
+      assert.match(r.out, /nothing that changed since HEAD~1 \([0-9a-f]{10}\) can be sent for a review: key\.js/);
+      assert.equal(s.seen.length, 0);
+    })(),
+  ]);
+  const many = Array.from({ length: 60 }, (_, i) => `n${i}.js`);
+  assert.match(reviewTask({ base: "main", note: "", untracked: many, left: [] }), /all of them are named at the end of that file/);
 });
 
 test("/ultrareview starts one paid job that Claude Code asks about, applies nothing and posts nothing unasked", () => {

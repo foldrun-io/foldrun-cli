@@ -182,13 +182,19 @@ export function limitNow(u, o = {}) {
   }
   const left = num(u?.leftUsd);
   const plan = plain(u?.plan, 40);
-  if (u?.room !== false) return !plan && left !== null && left < 0.01 ? { said: "You have no credits left.", opens: "", keyOnly: false, topUpHelps } : { said: "No limit is reached now.", opens: "", keyOnly: false, topUpHelps };
-  const windows = left !== null ? u?.caps : u?.limits;
-  const full = (Array.isArray(windows) ? windows : []).filter((/** @type {any} */ x) => (num(x?.percent) ?? 0) >= 100).map((/** @type {any} */ x) => x.resetsAt);
+  if (left === null) {
+    // A key that is not told of the whole organization: only the plan's windows, or nothing at all.
+    const shown = (Array.isArray(u?.limits) ? u.limits : []).filter((/** @type {any} */ x) => num(x?.percent) !== null);
+    const at100 = shown.filter((/** @type {any} */ x) => x.percent >= 100);
+    if (at100.length) return { said: "Your plan's limit is reached.", opens: when(at100.map((/** @type {any} */ x) => x.resetsAt).filter((/** @type {any} */ t) => typeof t === "string").sort().at(-1)), keyOnly: false, topUpHelps };
+    return { said: shown.length ? "No plan limit is reached now. This key cannot see the organization's credits." : "This key cannot see the organization's plan or credits, so what is left is not known here.", opens: "", keyOnly: false, topUpHelps };
+  }
+  if (u?.room !== false) return !plan && left < 0.01 ? { said: "You have no credits left.", opens: "", keyOnly: false, topUpHelps } : { said: "No limit is reached now.", opens: "", keyOnly: false, topUpHelps };
+  const full = (Array.isArray(u?.caps) ? u.caps : []).filter((/** @type {any} */ x) => (num(x?.percent) ?? 0) >= 100).map((/** @type {any} */ x) => x.resetsAt);
   if (num(u?.subscriptionCredit?.leftUsd) !== null && u.subscriptionCredit.leftUsd <= 0) full.push(u.subscriptionCredit.resetsAt);
   const opens = when(full.filter((/** @type {any} */ t) => typeof t === "string").sort().at(-1));
   if (u.extraUsage) return { said: "Your plan is used up for now, so Claude is paid from your credits.", opens, keyOnly: false, topUpHelps };
-  if (topUpHelps && left !== null && left >= 0.01) return { ...held, said: `Your plan's limit is reached. ${held.said}`, opens };
+  if (topUpHelps && left >= 0.01) return { ...held, said: `Your plan's limit is reached. ${held.said}`, opens };
   return { said: plan ? "Your plan's limit is reached." : "You have no credits left.", opens, keyOnly: false, topUpHelps };
 }
 

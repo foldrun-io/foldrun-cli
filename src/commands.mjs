@@ -9878,14 +9878,19 @@ async function cloudReview(/** @type {string} */ url, /** @type {any} */ flags, 
   const dir = top.stdout.replace(/\r?\n$/, "");
   const note = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
   if (note.length > 8000) throw new Error("the note is too long: 8,000 characters at most");
-  const { base, diff, kept } = await reviewChange(dir, rest[0]);
+  const { base, diff } = await reviewChange(dir, rest[0]);
+  /** @type {string[]} */
+  let kept = [];
   const { packed, left, unscanned, untracked } = await packFolder(dir, null, async (got) => {
     if (got.entries.some((/** @type {any} */ e) => e.path === REVIEW_FILE)) throw new Error(`${REVIEW_FILE} is a file of this folder, and the review needs that name: rename it first`);
-    const made = await diff(new Set(got.entries.map((/** @type {any} */ e) => e.path)));
-    if (!made.length && !got.untracked.length) throw new Error(`nothing to review: this folder is the same as ${base}`);
-    return [{ path: REVIEW_FILE, mode: 0o644, content: made }];
+    const made = await diff(got);
+    kept = made.kept;
+    if (!made.text.length && !got.untracked.length) throw new Error(made.changed ? `nothing that changed since ${base} can be sent for a review: ${made.kept.slice(0, 5).map(oneLine).join(", ")}${made.kept.length > 5 ? " …" : ""}` : `nothing to review: this folder is the same as ${base}`);
+    const added = got.untracked.length ? `\n\nNew files, not in the change above; each is part of the change, whole:\n${got.untracked.map(oneLine).join("\n")}\n` : "";
+    return [{ path: REVIEW_FILE, mode: 0o644, content: Buffer.concat([made.text, Buffer.from(added)]) }];
   });
-  const missing = [...left, ...kept.map((f) => `${f} (its change looks like it has a secret in it)`)];
+  // Said once, with why, whichever of the two left it out.
+  const missing = [...left, ...kept.filter((k) => !left.includes(k))];
   const ws = await cloudProject(flags);
   await ensureCodeAgent(url, flags, ws, "coder", await ensureCodeProject(url, flags, ws, "coder", true));
   await ensureCloudAgent(url, flags, ws, REVIEW_NAME, REVIEW_AGENT, "/ultrareview");
@@ -9900,35 +9905,49 @@ async function cloudReview(/** @type {string} */ url, /** @type {any} */ flags, 
   return 0;
 }
 
-/** What a review compares with, and the change since, made once it is known which files go. `kept`: files whose change
- *  is not in it, for a line in it that looks like a secret (often the old one, taken out by this very change).
- *  @returns {Promise<{ base: string, kept: string[], diff: (sent: Set<string>) => Promise<Buffer> }>} */
+/** What a review compares with, and the change since, made once it is known which files go (`got`, as collectFolder
+ *  answers). `kept`: files whose change is not in it, each with why: not sent either, or a line that looks like a
+ *  secret (often the old one, taken out by this very change).
+ *  @returns {Promise<{ base: string, diff: (got: { entries: { path: string }[], left: string[], untracked: string[] }) => Promise<{ text: Buffer, kept: string[], changed: number }> }>} */
 export async function reviewChange(/** @type {string} */ dir, /** @type {string | undefined} */ asked) {
   const { REVIEW_MOST } = await import("./claude-cloud.mjs");
   const git = async (/** @type {string[]} */ ...args) => { const r = await gitListing(dir, args); return r.error || r.status !== 0 ? null : r.stdout; };
   const line = async (/** @type {string[]} */ ...args) => (await git(...args))?.toString("utf8").trim() || "";
-  const commit = (/** @type {string} */ name) => line("rev-parse", "--verify", "--quiet", "--end-of-options", `${name}^{commit}`);
+  const commit = (/** @type {string} */ name) => line("rev-parse", "--verify", "--quiet", `${name}^{commit}`);
   if (!(await commit("HEAD"))) throw new Error("this repository has no commit yet, so there is nothing to compare with");
   if (asked !== undefined && !/^[^\s\x00-\x1f-][^\s\x00-\x1f]{0,199}$/.test(asked)) throw new Error("the base is a branch or a commit, e.g. main");
   const main = await line("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
-  const names = asked !== undefined ? [`origin/${asked}`, asked] : [main, "origin/main", "origin/master", "main", "master"].filter(Boolean);
+  // A branch as the remote has it goes first; HEAD~2 and the like are this folder's own.
+  const names = asked !== undefined ? [...(/^(?:HEAD|@)$|[~^:]|@\{/.test(asked) ? [] : [`refs/remotes/origin/${asked}`]), asked] : [main, "origin/main", "origin/master", "main", "master"].filter(Boolean);
   let name = "";
   let at = "";
   for (const n of names) if ((at = await commit(n))) { name = n; break; }
   if (!at) throw new Error(asked !== undefined ? `git knows no branch or commit ${plainText(asked)} here; \`git fetch\` first if it is new` : "this repository's main branch could not be found: name the branch or commit to compare with");
   const from = await line("merge-base", at, "HEAD");
   if (!from) throw new Error(`this branch shares no history with ${plainText(name)}: name another base`);
-  const base = `${name} (${from.slice(0, 10)})`;
-  /** @type {string[]} */
-  const kept = [];
-  const diff = async (/** @type {Set<string>} */ sent) => {
+  const base = `${name.replace(/^refs\/remotes\//, "")} (${from.slice(0, 10)})`;
+  const diff = async (/** @type {{ entries: { path: string }[], left: string[], untracked: string[] }} */ { entries, left, untracked }) => {
+    const sent = new Set(entries.map((e) => e.path));
+    const added = new Set(untracked);
+    const reasons = new Map(left.map((l) => [l.slice(0, l.lastIndexOf(" (")), l]));
+    /** @type {string[]} */
+    const kept = [];
     // The bytes git keeps, never what a filter or a program of the person's makes of them.
     const how = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=all"];
     const listed = await git(...how, "--name-only", "-z", from, "--");
     if (!listed) throw new Error("git could not say what changed, so nothing was sent");
-    // A file that did not go is not told of through its change either. One that is gone here is only in the change.
-    const names = listed.toString("utf8").split("\0").filter((f) => f && (sent.has(f) || !fs.lstatSync(path.join(dir, f), { throwIfNoEntry: false })));
-    if (names.length > REVIEW_MOST.files) throw new Error(`${names.length} files changed since ${base}: a review takes ${REVIEW_MOST.files} at most. Name a later base`);
+    const all = listed.toString("utf8").split("\0").filter(Boolean);
+    const isHere = fileFinder(dir);
+    // A file that did not go is not told of through its change either. One that is gone here is only in the change,
+    // and one git no longer tracks goes whole, as a new file.
+    const names = all.filter((f) => {
+      if (added.has(f)) return false;
+      if (sent.has(f) || (!reasons.has(f) && !isHere(f))) return true;
+      kept.push(reasons.get(f) ?? `${f} (git is told to ignore it)`);
+      return false;
+    });
+    const count = names.length + untracked.length;
+    if (count > REVIEW_MOST.files) throw new Error(`${count} files changed since ${base}: a review takes ${REVIEW_MOST.files} at most. Name a later base`);
     const { uploadSecretFindings } = await import("@foldrun/core/scan");
     const parts = [];
     let bytes = 0;
@@ -9939,15 +9958,42 @@ export async function reviewChange(/** @type {string} */ dir, /** @type {string 
         if (!part) throw new Error(`git could not show what changed in ${plainText(some[j])}, so nothing was sent`);
         // As the file it is of: the marks at the start of each line would hide a secret from the scan.
         const plain = part.toString("utf8").replace(/^[+\- ]/gm, "");
-        if (uploadSecretFindings([{ path: some[j], content: plain }]).findings.length) { kept.push(some[j]); continue; }
+        const scan = uploadSecretFindings([{ path: some[j], content: plain }]);
+        if (scan.findings.length || scan.unscanned.length) { kept.push(`${some[j]} (its change ${scan.findings.length ? "looks like it has a secret in it" : "could not be checked for secrets"})`); continue; }
         bytes += part.length;
         if (bytes > REVIEW_MOST.bytes) throw new Error(`the change since ${base} is past ${REVIEW_MOST.bytes / 1024 / 1024} MB: name a later base`);
         parts.push(part);
       }
     }
-    return Buffer.concat(parts);
+    return { text: Buffer.concat(parts), kept, changed: all.length };
   };
-  return { base, kept, diff };
+  return { base, diff };
+}
+
+/** Whether a path is a file (or a link) in the folder under exactly that name: a disk that takes A.js for a.js would
+ *  say a renamed file is still there. */
+function fileFinder(/** @type {string} */ dir) {
+  /** @type {Map<string, Map<string, boolean>>} */
+  const seen = new Map();
+  const list = (/** @type {string} */ d) => {
+    let had = seen.get(d);
+    if (!had) {
+      had = new Map();
+      try { for (const e of fs.readdirSync(d, { withFileTypes: true })) had.set(e.name.normalize("NFC"), e.isDirectory()); } catch { /* not a folder, or gone */ }
+      seen.set(d, had);
+    }
+    return had;
+  };
+  return (/** @type {string} */ rel) => {
+    const parts = rel.normalize("NFC").split("/");
+    let at = dir;
+    for (const p of parts.slice(0, -1)) {
+      const kind = list(at).get(p);
+      if (kind === undefined) return false;
+      at = path.join(at, p);
+    }
+    return list(at).get(/** @type {string} */ (parts.at(-1))) === false;
+  };
 }
 
 /** An agent of ours in that project, made when it is not there; one that is stays as the person left it. */
