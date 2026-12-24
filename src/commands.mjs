@@ -10250,14 +10250,14 @@ function readStamps(layout) {
     return {};
   }
 }
-/** A flat folder keeps its record beside itself, where `pull` run in that parent
- *  records projects/<name> under the same name: its own is `./<name>`. */
-const stampKey = (layout, workspace) => (layout.kind === "flat" ? `./${workspace}` : workspace);
+/** A flat folder keeps its record beside itself, with its siblings' and that of
+ *  `pull` run in the parent: its key names the folder too. */
+const stampKey = (layout, workspace) => (layout.kind === "flat" ? `./${path.basename(layout.workspaceDir ?? "")} ${workspace}` : workspace);
+/** One from before that key may be a sibling's: it knows nothing (`unclear`), so a deploy asks. */
 function stampOf(layout, url, workspace) {
   const all = readStamps(layout)[url] ?? {};
   const own = all[stampKey(layout, workspace)];
-  if (own || layout.kind !== "flat") return own;
-  return all[workspace]?.pulled ? undefined : all[workspace]; // from before the mark; a pulled one was never this folder's
+  return own || layout.kind !== "flat" || !all[workspace] ? own : { at: all[workspace].at, files: {}, unclear: true };
 }
 /** kept: files the platform kept its own copy of, with what this folder last knew of each. */
 function writeStamp(layout, url, workspace, files, { pulled = false, kept = /** @type {Record<string, string>} */ ({}) } = {}) {
@@ -10355,14 +10355,17 @@ const knownThere = (/** @type {any} */ stamp, /** @type {string} */ rel) => (RUN
 
 /**
  * Whether this checkout already holds the platform's version of a file: a
- * teammate deployed it, and git brought it here. True only when HEAD's history
- * has that very text in a commit after the one with what this folder last knew;
+ * teammate deployed it, and git brought it here. True only when the file is as
+ * committed (one edited since may be based on anything) and HEAD's history has that very text in a commit after the one with what this folder last knew;
  * a version put back in the browser is an older one, and is not.
  */
 function gitHolds(/** @type {string | undefined} */ dir, /** @type {string} */ rel, /** @type {string | Buffer} */ there, /** @type {string | undefined} */ known) {
   if (!dir || known === undefined) return false;
-  const git = (/** @type {string[]} */ args, /** @type {string | Buffer} */ input = "") => spawnSync("git", ["-C", dir, ...args], { input, maxBuffer: 64 * 1024 * 1024 });
-  const blob = git(["hash-object", "--stdin"], there).stdout?.toString().trim();
+  const git = (/** @type {string[]} */ args, /** @type {string | Buffer} */ input = "") => spawnSync("git", ["--literal-pathspecs", "-C", dir, ...args], { input, maxBuffer: 64 * 1024 * 1024 });
+  const idOf = (/** @type {string | Buffer} */ text) => git(["hash-object", "--stdin"], text).stdout?.toString().trim();
+  const file = path.join(dir, rel);
+  if (!fs.existsSync(file) || idOf(fs.readFileSync(file)) !== git(["rev-parse", "--verify", "-q", `HEAD:./${rel}`]).stdout?.toString().trim()) return false;
+  const blob = idOf(there);
   const log = git(["log", "-n", "200", "--format=commit %H", "--raw", "--no-abbrev", "--no-renames", "HEAD", "--", rel]);
   if (!blob || log.status !== 0) return false;
   const versions = [...log.stdout.toString().matchAll(/^commit (\S+)\n\n:\S+ \S+ \S+ (\S+) /gm)].map((m) => ({ commit: m[1], blob: m[2] }));
@@ -10370,10 +10373,6 @@ function gitHolds(/** @type {string | undefined} */ dir, /** @type {string} */ r
   const ours = theirs && versions.find((v) => digest(git(["cat-file", "blob", v.blob]).stdout ?? "") === known);
   return Boolean(theirs && ours && ours.commit !== theirs.commit && git(["merge-base", "--is-ancestor", ours.commit, theirs.commit]).status === 0);
 }
-const inGit = (/** @type {string | undefined} */ dir) => Boolean(dir) && spawnSync("git", ["-C", dir ?? "", "rev-parse", "--verify", "-q", "HEAD"], { stdio: "ignore" }).status === 0;
-/** For a teammate's deploy that git brought here and gitHolds could not tell. */
-const COMMIT_WAY = "If git already brought that version here (a teammate deployed it), there is nothing to pull: deploy with --commit $(git rev-parse HEAD)";
-
 /**
  * Of the files a deploy would change, those changed on the platform since this
  * folder's last deploy or pull. None without that stamp (a CI checkout), and
@@ -10681,7 +10680,7 @@ async function deployIdentity(url, flags) {
 /** List what a deploy would delete — platform-written files first, apart,
  *  because those are the ones a local folder rarely has and a person rarely
  *  means to lose — and ask. Throws without a terminal and without --yes. */
-async function confirmRemovals(workspace, removed, flags, /** @type {{ files: Record<string, string> } | null | undefined} */ stamp = null) {
+async function confirmRemovals(workspace, removed, flags, /** @type {{ files: Record<string, string>, unclear?: boolean } | null | undefined} */ stamp = null) {
   const produced = removed.filter((f) => /^storage\/|trigger-log\.jsonl$/.test(f));
   const other = removed.filter((f) => !produced.includes(f));
   console.log(`\n  ${c.red(`${removed.length} file${removed.length === 1 ? "" : "s"} would be DELETED`)} from ${c.bold(workspace)} on the platform:`);
@@ -10696,7 +10695,7 @@ async function confirmRemovals(workspace, removed, flags, /** @type {{ files: Re
   if (other.length) {
     if (produced.length) console.log(`  ${c.dim("source files missing from this folder")}`);
     show(other);
-    const unseen = stamp ? other.filter((/** @type {string} */ f) => stamp.files[f] === undefined) : [];
+    const unseen = stamp && !stamp.unclear ? other.filter((/** @type {string} */ f) => stamp.files[f] === undefined) : [];
     if (unseen.length) console.log(`  ${c.amber("!")} ${unseen.length} of them ${unseen.length === 1 ? "was" : "were"} added on the platform since this folder last deployed or pulled: \`foldrun pull ${workspace}\` brings ${unseen.length === 1 ? "it" : "them"} here, and then nothing of it is deleted`);
   }
   return confirmed(flags, "a deploy that deletes files", `delete ${removed.length} file${removed.length === 1 ? "" : "s"} from ${workspace}? [y/N] `);
@@ -10744,12 +10743,12 @@ async function confirmReplacing(url, going, flags, layout) {
     }
     const { changed, both } = await replacedChanges(url, flags, layout, g.workspace, g.files, updated, g.dir);
     if (!changed.length) continue;
-    over.push({ head: `${c.red(`${g.workspace} was changed on the platform`)} since this folder last deployed or pulled it ${c.dim("(in the browser, by the assistant, or from another computer)")}.`, name: g.workspace, files: changed, both });
+    over.push({ head: stampOf(layout, url, g.workspace)?.unclear ? `${c.red(`${g.workspace} may have been changed on the platform`)}: an older CLI's record of this folder does not tell.` : `${c.red(`${g.workspace} was changed on the platform`)} since this folder last deployed or pulled it ${c.dim("(in the browser, by the assistant, or from another computer)")}.`, name: g.workspace, files: changed, both });
     agreed.set(g.workspace, changed);
     // `pull` writes projects/<name>/ of this folder: right only when that is the folder being deployed.
     const pulls = Boolean(layout.workspacesDir && g.dir) && path.resolve(g.dir ?? "") === path.resolve(layout.workspacesDir, g.workspace);
     why.push(pulls
-      ? `${g.workspace} was changed on the platform (${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ", …" : ""}). Run \`foldrun pull ${g.workspace}\` here: it brings those changes and keeps the files only you changed; then deploy again${inGit(g.dir) ? `. ${COMMIT_WAY}` : ""}`
+      ? `${g.workspace} was changed on the platform (${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ", …" : ""}). Run \`foldrun pull ${g.workspace}\` here: it brings those changes and keeps the files only you changed; then deploy again`
       : `${g.workspace} was changed on the platform (${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ", …" : ""}). Run \`foldrun pull ${g.workspace}\` in an empty folder, put your own changes there, and deploy from there`);
   }
   if (!over.length) return agreed;
@@ -11192,7 +11191,7 @@ async function statusCmd(layout, flags, only) {
     const updated = [...here.keys()].filter((p) => there.has(p) && !Buffer.from(there.get(p) ?? "").equals(Buffer.from(here.get(p))));
     const removed = [...there.keys()].filter((p) => !here.has(p));
     const stamp = stampOf(layout, url, ws.name);
-    const drifted = changedThere(stamp, there, here);
+    const drifted = stamp?.unclear ? [] : changedThere(stamp, there, here);
     const clean = !added.length && !updated.length && !removed.length;
     console.log(
       `  ${clean ? c.green("✓") : c.amber("~")} ${c.bold(ws.name)}  ` +
@@ -11307,8 +11306,7 @@ async function pullCmd(layout, flags, only) {
     console.log(`\n  ${c.red("✗")} ${clashes.length} local file${clashes.length === 1 ? "" : "s"} would be overwritten\n`);
     for (const f of clashes.slice(0, 40)) console.log(`    ${c.red("~")} ${path.relative(root, f.file)}`);
     if (clashes.length > 40) console.log(`    ${c.dim(`… and ${clashes.length - 40} more`)}`);
-    console.log(`\n  ${c.dim("nothing was written. Copy yours somewhere safe, pull with --force to take the platform's copy of every file, then put your changes back")}`);
-    console.log(inGit(root) ? `  ${c.dim(COMMIT_WAY)}\n` : "");
+    console.log(`\n  ${c.dim("nothing was written. Copy yours somewhere safe, pull with --force to take the platform's copy of every file, then put your changes back")}\n`);
     return 1;
   }
 

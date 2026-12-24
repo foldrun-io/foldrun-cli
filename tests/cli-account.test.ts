@@ -651,48 +651,111 @@ test("a flat folder's pull is refused, and one run beside it never passes for it
   }
 });
 
+/** An organization folder in git, its flow deployed as `text`. */
+async function inGit(p: Fake, rel: string, text: string) {
+  const root = path.join(tmp(), "acme");
+  foldrun("init", root);
+  const git = (...args: string[]) => assert.equal(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root }).status, 0, args.join(" "));
+  const file = path.join(root, "projects/main", rel);
+  const commit = (body: string) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, body);
+    git("add", "-A");
+    git("commit", "-q", "--no-verify", "-m", "x");
+  };
+  git("init", "-q");
+  commit(text);
+  const run = (...args: string[]) => foldrunAsync(root, ...args, "--url", p.url, "--token", "k");
+  assert.equal((await run("deploy", "main")).status, 0);
+  return { root, git, file, commit, run, there: (body: string) => p.workspaces.get("main")!.set(rel, body) };
+}
+const STEP = "1. [[writer]] — ";
+
 test("a teammate's deploy that git brought here is not a browser edit; an old version put back there is", async () => {
   const p = await fakePlatform();
   try {
-    const root = path.join(tmp(), "acme");
-    foldrun("init", root);
-    const run = (...args: string[]) => foldrunAsync(root, ...args, "--url", p.url, "--token", "k");
-    const git = (...args: string[]) => assert.equal(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root }).status, 0, args.join(" "));
-    const flow = path.join(root, "projects/main/flows/publish.md");
-    const [zero, one, two] = ["zero", "one", "two"].map((x) => `1. [[writer]] — ${x}.\n`);
-    git("init", "-q");
-    for (const text of [zero!, one!]) {
-      fs.writeFileSync(flow, text);
-      git("add", "-A");
-      git("commit", "-q", "--no-verify", "-m", "x");
-    }
-    assert.equal((await run("deploy", "main")).status, 0);
-    // The teammate's commit, deployed from their computer, and pulled with git; then an edit on top.
-    fs.writeFileSync(flow, two!);
-    git("commit", "-qa", "--no-verify", "-m", "theirs");
-    p.workspaces.get("main")!.set("flows/publish.md", two!);
-    fs.appendFileSync(flow, "\nMine on top.\n");
-    const kept = await run("pull", "main");
+    const g = await inGit(p, "flows/publish.md", `${STEP}one.\n`);
+    g.commit(`${STEP}two.\n`);
+    g.there(`${STEP}two.\n`);
+    g.commit(`${STEP}two.\n\nMine on top.\n`);
+    const kept = await g.run("pull", "main");
     assert.equal(kept.status, 0, kept.stdout);
-    assert.match(fs.readFileSync(flow, "utf8"), /Mine on top/);
-    fs.rmSync(path.join(root, ".foldrun"), { recursive: true });
-    fs.writeFileSync(flow, one!);
-    p.workspaces.get("main")!.set("flows/publish.md", one!);
-    assert.equal((await run("deploy", "main")).status, 0);
-    p.workspaces.get("main")!.set("flows/publish.md", two!);
-    fs.writeFileSync(flow, `${two}\nMine on top.\n`);
-    const sent = await run("deploy", "main");
-    assert.equal(sent.status, 0, sent.stdout + sent.stderr);
+    assert.match(fs.readFileSync(g.file, "utf8"), /Mine on top/);
+    assert.equal((await g.run("deploy", "main")).status, 0);
 
-    git("commit", "-qa", "--no-verify", "-m", "mine");
-    p.workspaces.get("main")!.set("flows/publish.md", zero!);
-    fs.appendFileSync(flow, "\nMore.\n");
-    const stopped = await run("deploy", "main");
+    g.there(`${STEP}one.\n`);
+    g.commit(`${STEP}three.\n`);
+    const stopped = await g.run("deploy", "main");
     assert.equal(stopped.status, 1, stopped.stdout);
-    assert.match(stopped.stderr, /--commit \$\(git rev-parse HEAD\)/);
-    const clash = await run("pull", "main");
+    assert.match(stopped.stderr, /pull main/);
+    assert.doesNotMatch(stopped.stderr, /--commit/, "it would replace a real browser edit unasked");
+    const clash = await g.run("pull", "main");
     assert.equal(clash.status, 1);
-    assert.match(clash.stdout.trimEnd(), /--commit \$\(git rev-parse HEAD\)$/, "the last word is not --force");
+    assert.doesNotMatch(clash.stdout, /--commit/);
+  } finally {
+    p.close();
+  }
+});
+
+test("HEAD holding the platform's version proves nothing for a file that is not as committed", async () => {
+  const p = await fakePlatform();
+  try {
+    const g = await inGit(p, "flows/publish.md", `${STEP}three.\n`);
+    g.commit(`${STEP}three.\n\nTheirs.\n`);
+    g.there(`${STEP}three.\n\nTheirs.\n`);
+    // As after `git reset --mixed`: HEAD is theirs, the file is still based on the one before.
+    fs.writeFileSync(g.file, `${STEP}three.\n\nMine.\n`);
+    assert.equal((await g.run("pull", "main")).status, 1);
+    assert.equal((await g.run("deploy", "main")).status, 1);
+    assert.match(p.workspaces.get("main")!.get("flows/publish.md")!, /Theirs/);
+  } finally {
+    p.close();
+  }
+});
+
+test("a file name with a star is proved by its own history, not by the files it matches", async () => {
+  const p = await fakePlatform();
+  const doc = (x: string) => `---\ntype: note\n---\n${x}\n`;
+  try {
+    const g = await inGit(p, "knowledge/a*.md", doc("one"));
+    const other = path.join(path.dirname(g.file), "ab.md");
+    for (const x of ["one", "browser"]) {
+      fs.writeFileSync(other, doc(x));
+      g.git("add", "-A");
+      g.git("commit", "-q", "--no-verify", "-m", "x");
+    }
+    g.commit(doc("mine"));
+    g.there(doc("browser"));
+    const r = await g.run("deploy", "main");
+    assert.equal(r.status, 1, r.stdout);
+    assert.equal(p.workspaces.get("main")!.get("knowledge/a*.md"), doc("browser"));
+  } finally {
+    p.close();
+  }
+});
+
+test("two flat folders beside each other, deployed to one project, do not pass for each other; an old record asks", async () => {
+  const p = await fakePlatform();
+  try {
+    const parent = tmp();
+    const at = (dir: string, ...args: string[]) => foldrunAsync(path.join(parent, dir), "deploy", "--to", "pq", ...args, "--url", p.url, "--token", "k");
+    const add = (dir: string, text: string) => fs.appendFileSync(path.join(parent, dir, "AGENTS.md"), text);
+    for (const dir of ["one", "two"]) foldrun("init", path.join(parent, dir), "--flat");
+    assert.equal((await at("one", "--yes")).status, 0);
+    assert.equal((await at("two", "--yes")).status, 0);
+    add("one", "\nFrom one.\n");
+    assert.equal((await at("one", "--yes")).status, 0);
+    add("two", "\nFrom two.\n");
+    const r = await at("two");
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(p.workspaces.get("pq")!.get("AGENTS.md")!, /From one/);
+
+    const file = path.join(parent, ".foldrun/deployed.json");
+    const all = JSON.parse(fs.readFileSync(file, "utf8"));
+    fs.writeFileSync(file, JSON.stringify({ [p.url]: { pq: all[p.url]["./one pq"] } }));
+    const old = await at("two");
+    assert.equal(old.status, 1, old.stdout);
+    assert.match(old.stdout, /pq may have been changed on the platform/);
   } finally {
     p.close();
   }
