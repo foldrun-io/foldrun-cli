@@ -9111,9 +9111,9 @@ async function installClaudeKey(url, made) {
   /** @type {{ file: string, dropped: string[], backup: string | null, statusLine: "added" | "kept" | "theirs", usage: "added" | "theirs" | "failed", commands: Record<string, string>, models: number } | null} */
   let done = null;
   if (made.gatewayUrl) {
-    const { ask, modelPicker } = await import("./claude-commands.mjs");
-    const pricing = await ask(`${made.gatewayUrl.replace(/\/+$/, "")}/v1/pricing`, { userAgent: USER_AGENT, timeout: 4000 });
-    try { done = await writeClaudeSettings(readClaudeSettings(), made.gatewayUrl, made.key, pricing?.ok ? modelPicker(pricing.body) : null); }
+    const { readModels } = await import("./claude-commands.mjs");
+    const picker = await readModels({ base: made.gatewayUrl.replace(/\/+$/, ""), key: made.key, userAgent: USER_AGENT, timeout: 4000 });
+    try { done = await writeClaudeSettings(readClaudeSettings(), made.gatewayUrl, made.key, picker); }
     catch (e) { console.log(`  ${c.yellow(`The key was made, but Claude Code's settings were not written: ${e.message}`)}\n`); }
   }
   if (done) {
@@ -9129,7 +9129,7 @@ async function installClaudeKey(url, made) {
     const named = (/** @type {string} */ what) => Object.entries(done.commands).filter(([n, v]) => n !== "usage" && v === what).map(([n]) => `/${n}`).join(", ");
     if (named("added")) console.log(`    ${c.dim(`answered by ${wordsBrand().name} too: ${named("added")}`)}`);
     if (named("theirs")) console.log(`    ${c.dim(`your own were kept: ${named("theirs")}`)}`);
-    if (done.models) console.log(`    ${c.dim(`/model lists ${done.models} more models, paid from credits`)}`);
+    if (done.models) console.log(`    ${c.dim(`/model lists ${done.models} more model${done.models === 1 ? "" : "s"}, paid from credits`)}`);
     console.log(`    ${c.dim("Start a new claude session; /status shows the key. Claude Desktop is set in its own Developer → Configure Third-Party Inference.")}\n`);
   } else {
     if (!made.gatewayUrl) console.log(`  ${c.yellow("This platform has no gateway URL yet, so Claude Code's settings were not written.")}\n`);
@@ -9326,7 +9326,7 @@ function writeClaudeSettingsLocked(/** @type {typeof import("./claude-commands.m
   const put = commands.withCommands({ ...settings, env }, path.dirname(file), gatewayExe(runs), wordsBrand().name, runsThisCopy(runs));
   // A copy: the status line below is set on it.
   const next = { ...commands.withModels(put.settings, picker, was) };
-  const ours = picker && JSON.stringify(next.modelPicker) === JSON.stringify(picker) ? picker : null;
+  const ours = picker?.options.length && JSON.stringify(next.modelPicker) === JSON.stringify(picker) ? picker : null;
   // The key's spend under Claude Code's input box — unless a status line of
   // the person's own is set, which is theirs and stays.
   /** @type {"added" | "kept" | "theirs"} */
@@ -9350,7 +9350,7 @@ function writeClaudeSettingsLocked(/** @type {typeof import("./claude-commands.m
   // What we wrote, so a later move of the address knows it is ours (FOL-402).
   // The rows we wrote are remembered by the next setup and refresh; a lineup of theirs is never put on record as ours.
   const kept = ours ?? (was && JSON.stringify(next.modelPicker) === JSON.stringify(was) ? was : null);
-  try { writeOwnership(credentialsDir(), { file, baseUrl, key, extra: { picker: kept, commands: CLI_VERSION, modelsAt: ours ? Date.now() : 0 } }); } catch { /* no record: a move is then only made on clear evidence */ }
+  try { writeOwnership(credentialsDir(), { file, baseUrl, key, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? Date.now() : 0 } }); } catch { /* no record: a move is then only made on clear evidence */ }
   return { file, dropped, backup, statusLine, usage: put.done.usage, commands: put.done, models: ours ? ours.options.length : 0 };
 }
 
@@ -9377,9 +9377,10 @@ async function refreshClaudeCommands(now = Date.now()) {
     const stale = !(now - (Number(r.modelsAt) || 0) < MODELS_MS);
     const runs = statusLineCommand();
     if ((!newer && !stale) || !runsThisCopy(runs)) return;
-    const { ask, modelPicker, withCommands, withModels } = await import("./claude-commands.mjs");
-    const pricing = stale ? await ask(`${r.baseUrl}/v1/pricing`, { userAgent: USER_AGENT, timeout: 3000 }) : null;
-    const picker = pricing?.ok ? modelPicker(pricing.body) : null;
+    const { readModels, withCommands, withModels } = await import("./claude-commands.mjs");
+    // Only the pair Claude Code handed this status line, at the address on record: a key never goes elsewhere.
+    const key = String(process.env.ANTHROPIC_AUTH_TOKEN ?? "").trim();
+    const picker = stale && key && originOfUrl(process.env.ANTHROPIC_BASE_URL) === r.baseUrl ? await readModels({ base: r.baseUrl, key, userAgent: USER_AGENT, timeout: 3000 }) : null;
     /** @type {any} */
     let kept = r.picker ?? null;
     /** @type {any} */
@@ -9387,7 +9388,8 @@ async function refreshClaudeCommands(now = Date.now()) {
     const wrote = editOurSettings({ dir, file, now }, (settings) => {
       on = settings.env;
       const next = withModels(newer ? withCommands(settings, path.dirname(file), gatewayExe(runs), wordsBrand().name).settings : settings, picker, r.picker);
-      if (picker && JSON.stringify(next.modelPicker) === JSON.stringify(picker)) kept = picker;
+      if (picker && next.modelPicker === undefined) kept = null;
+      else if (picker && JSON.stringify(next.modelPicker) === JSON.stringify(picker)) kept = picker;
       return next;
     });
     if ((wrote !== "written" && wrote !== "same") || !on) return;

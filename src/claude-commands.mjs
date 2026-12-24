@@ -136,39 +136,52 @@ export function withoutCommands(/** @type {any} */ settings, /** @type {string} 
 
 // ------------------------------------------------------------------ /model
 
-const WORDS = new Map([["gpt", "GPT"], ["deepseek", "DeepSeek"]]);
-/** "gpt-6.1-sol" → "GPT-6.1 Sol". */
+const WORDS = new Map([["gpt", "GPT"], ["deepseek", "DeepSeek"], ["glm", "GLM"]]);
+/** "openai/gpt-6.1-sol" → "GPT-6.1 Sol"; "bedrock/zai.glm-5" → "GLM-5". */
 export function modelTitle(/** @type {string} */ id) {
-  const [first, ...rest] = id.split("-").map((w) => WORDS.get(w) ?? w.charAt(0).toUpperCase() + w.slice(1));
-  return rest.length && /^\d/.test(rest[0]) ? [`${first}-${rest[0]}`, ...rest.slice(1)].join(" ") : [first, ...rest].join(" ");
+  const words = (id.split("/").pop() ?? id).replace(/^(?:[a-z]+\.)+/, "").split("-").map((w) => WORDS.get(w) ?? w.charAt(0).toUpperCase() + w.slice(1));
+  return words.join(" ").replace(/^(GPT|GLM) (?=\d)/, "$1-");
 }
 
 /**
- * The models we offer beside Claude's, for Claude Code's `/model` (its `modelPicker` setting), from GET /v1/pricing:
- * every one, whatever the plan, each with its price in credits. Claude's own rows are Claude Code's.
- * Null when the answer is not one to go by (the list then stays as it was).
+ * The models beside Claude's that this key can really call, whatever its plan, for Claude Code's `/model` (its
+ * `modelPicker` setting): GET /v1/models with the key, `available` rows only (the public price list names models no
+ * key can call now), each with its price in credits (GET /v1/pricing says what a credit is). Claude's own rows are
+ * Claude Code's. No rows: `options` empty. Null: no answer to go by, and the list stays as it was.
  */
-export function modelPicker(/** @type {any} */ pricing) {
-  const rows = pricing?.models?.prices;
+export function modelPicker(/** @type {any} */ models, /** @type {any} */ pricing) {
+  const rows = models?.data;
+  if (!Array.isArray(rows)) return null;
   const unit = num(pricing?.creditUsd);
-  if (!Array.isArray(rows) || !unit) return null;
-  const credits = (/** @type {number} */ usd) => Number((usd / unit).toFixed(1)).toLocaleString("en-US");
+  const amount = (/** @type {number} */ usd) => (unit ? Number((usd / unit).toFixed(1)) : usd).toLocaleString("en-US");
   const options = rows.flatMap((/** @type {any} */ r) => {
+    const id = typeof r?.id === "string" ? r.id : "";
     const provider = typeof r?.provider === "string" ? r.provider : "";
-    const model = typeof r?.model === "string" ? r.model : "";
-    const input = num(r?.inputPerMTok);
-    const output = num(r?.outputPerMTok);
-    if (provider === "anthropic" || !/^[a-z0-9-]+$/.test(provider) || !/^[\w.:/-]{1,100}$/.test(model) || input === null || output === null) return [];
-    return [{ model: `${provider}/${model}`, label: modelTitle(model), description: `${credits(input)}/${credits(output)} credits per million tokens` }];
+    if (r?.available !== true || !provider || provider === "anthropic" || /^claude/.test(id) || !/^[\w.:/-]{1,150}$/.test(id)) return [];
+    const model = id.startsWith(`${provider}/`) ? id : `${provider}/${id}`;
+    const input = num(r.price?.inputPerMTok);
+    const output = num(r.price?.outputPerMTok);
+    const price = input === null || output === null ? "paid from credits" : `${unit ? "" : "$"}${amount(input)}/${unit ? "" : "$"}${amount(output)}${unit ? " credits" : ""} per million tokens`;
+    return [{ model, label: modelTitle(id), description: price }];
   });
-  return options.length ? { options } : null;
+  return { options };
 }
 
-/** The settings with our model rows; a lineup of the person's own stays. `was`: the one koder wrote last. */
+/** The settings with our model rows, or without them when there are none now; a lineup of the person's own stays.
+ *  `was`: the one koder wrote last. */
 export function withModels(/** @type {any} */ settings, /** @type {any} */ picker, /** @type {any} */ was) {
   const now = settings.modelPicker;
   if (!picker || (now !== undefined && (!was || JSON.stringify(now) !== JSON.stringify(was)))) return settings;
-  return JSON.stringify(now) === JSON.stringify(picker) ? settings : { ...settings, modelPicker: picker };
+  if (picker.options.length) return JSON.stringify(now) === JSON.stringify(picker) ? settings : { ...settings, modelPicker: picker };
+  if (now === undefined) return settings;
+  const { modelPicker: _gone, ...rest } = settings;
+  return rest;
+}
+
+/** The rows for the gateway and key given together; null when it did not answer. */
+export async function readModels(/** @type {{ base: string, key: string, userAgent: string, timeout: number }} */ o) {
+  const [models, pricing] = await Promise.all([ask(`${o.base}/v1/models?limit=1000`, o), ask(`${o.base}/v1/pricing`, { userAgent: o.userAgent, timeout: o.timeout })]);
+  return models?.ok ? modelPicker(models.body, pricing?.ok ? pricing.body : null) : null;
 }
 
 // ------------------------------------------------------------------ what they say

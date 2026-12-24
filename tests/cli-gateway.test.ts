@@ -93,7 +93,11 @@ test("keys create --model-access --claude-code writes the URL and key into a new
   });
   Object.assign(process.env, { CLAUDE_CONFIG_DIR: dir, FOLDRUN_HOME: home });
   const fetch = t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
-    // The models /model lists: asked of the address just given, with no key.
+    // The models /model lists: asked of the address just given, with the key just made.
+    if (String(url) === "https://gateway.example.test/v1/models?limit=1000") {
+      assert.match(JSON.stringify(init), /Bearer fr_api_cc_secret/);
+      return Response.json({ data: [] });
+    }
     if (String(url) === "https://gateway.example.test/v1/pricing") {
       assert.doesNotMatch(JSON.stringify(init), /fr_api|Bearer/);
       return Response.json({});
@@ -106,7 +110,7 @@ test("keys create --model-access --claude-code writes the URL and key into a new
   const output = t.mock.method(console, "log", () => {});
   const flags = { "model-access": true, "claude-code": true, cap: "20", url: "https://app.example.test", token: "k" };
   assert.equal(await run("keys", ["create", "laptop"], flags, undefined, undefined), 0);
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 3);
   const out = output.mock.calls.map((call) => call.arguments.join(" ")).join("\n");
   const file = path.join(dir, "settings.json");
   // FOL-402: what was written is recorded, so a later move of the address knows it is ours — never the key itself.
@@ -1057,26 +1061,35 @@ test("the skills of commands that act never run them: with hooks off they say wh
   assert.doesNotMatch(fs.readFileSync(path.join(d, "skills", "bug", "SKILL.md"), "utf8"), /\$ARGUMENTS/);
 });
 
-test("model rows: every model we offer beside Claude's, priced in credits; a lineup of the person's own stays", async () => {
+const row = (provider: string, id: string, i: number, o: number, more = {}) => ({ type: "model", id, provider, available: true, price: { inputPerMTok: i, outputPerMTok: o }, ...more });
+
+test("model rows: every other model the key can call now, priced in credits; a lineup of the person's own stays", async () => {
   const { modelPicker, withModels } = await import("../src/claude-commands.mjs");
-  const price = (provider: string, model: string, i: number, o: number) => ({ provider, model, inputPerMTok: i, outputPerMTok: o });
-  const picker = modelPicker({ creditUsd: 0.01, models: { prices: [price("anthropic", "claude-opus-5-6", 4.8, 24), price("openai", "gpt-6.1-sol", 2.4, 12), price("deepseek", "deepseek-flash", 0.36, 1.44), price("x", "bad model\u001b", 1, 1)] } });
+  const picker = modelPicker({ data: [
+    row("anthropic", "claude-opus-5-6", 4.8, 24), row("openai", "openai/gpt-6.1-sol", 2.4, 12), row("deepseek", "deepseek-flash", 0.36, 1.44, { covered: false }), row("bedrock", "bedrock/us.anthropic.claude-x", 1, 1, { available: false }),
+    row("gemini", "gemini-4-argon", 2.4, 12, { available: false }), row("x", "bad model\u001b", 1, 1), row("bedrock", "bedrock/zai.glm-5", 1, 3, { price: null }),
+  ] }, { creditUsd: 0.01 });
   assert.deepEqual(picker, { options: [
     { model: "openai/gpt-6.1-sol", label: "GPT-6.1 Sol", description: "240/1,200 credits per million tokens" },
     { model: "deepseek/deepseek-flash", label: "DeepSeek Flash", description: "36/144 credits per million tokens" },
+    { model: "bedrock/zai.glm-5", label: "GLM-5", description: "paid from credits" },
   ] });
-  assert.equal(modelPicker({}), null);
+  assert.equal(modelPicker({}, null), null);
+  const none = modelPicker({ data: [row("anthropic", "claude-opus-5-6", 4.8, 24)] }, null);
+  assert.deepEqual(none, { options: [] });
   const own = { modelPicker: { options: [{ model: "mine" }] } };
   assert.equal(withModels(own, picker, null), own);
   assert.equal(withModels(own, picker, picker), own, "changed by the person since we wrote it");
+  assert.equal(withModels(own, none, picker), own);
   const ours = withModels({ model: "opus" }, picker, null);
   assert.deepEqual(ours, { model: "opus", modelPicker: picker });
   assert.equal(withModels(ours, picker, picker), ours);
+  assert.deepEqual(withModels(ours, none, picker), { model: "opus" }, "none can be called now: ours go");
+  assert.equal(withModels(ours, null, picker), ours, "no answer: as it was");
 });
 
 test("status line after an update: new commands and models come by themselves; /logout takes out ours alone", async () => {
-  const price = { provider: "openai", model: "gpt-6-luna", inputPerMTok: 0.12, outputPerMTok: 0.6 };
-  const g = await fakeGateway((req) => (req.url === "/v1/pricing" ? [200, JSON.stringify({ creditUsd: 0.01, models: { prices: [price] } })] : [200, "foldrun · fine\n"]));
+  const g = await fakeGateway((req) => (req.url === "/v1/pricing" ? [200, JSON.stringify({ creditUsd: 0.01 })] : req.url?.startsWith("/v1/models") ? [200, JSON.stringify({ data: [row("openai", "gpt-6-luna", 0.12, 0.6)] })] : [200, "foldrun · fine\n"]));
   const cfg = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cc-")));
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cc-home-")));
   const file = path.join(cfg, "settings.json");
@@ -1097,7 +1110,7 @@ test("status line after an update: new commands and models come by themselves; /
   const now = read();
   assert.deepEqual(now.hooks.UserPromptExpansion, [theirs, ...OURS.filter(([n]) => n !== "bug").map(hookOf)]);
   assert.equal(now.modelPicker.options[0].model, "openai/gpt-6-luna");
-  const asked = () => g.seen.filter((r) => r.url === "/v1/pricing").length;
+  const asked = () => g.seen.filter((r) => r.url?.startsWith("/v1/models")).length;
   const [n, stat] = [asked(), fs.statSync(file).mtimeMs];
   await draw();
   assert.equal(asked(), n, "asked once a day");
@@ -1112,4 +1125,46 @@ test("status line after an update: new commands and models come by themselves; /
   assert.deepEqual(read(), { ...before, env: { FOO: "1" } }, "a session still open puts nothing back");
   assert.match(JSON.parse((await cli(["gateway", "logout", "--hook"], { env, input: "{}" })).out).reason, /nothing was changed/);
   g.close();
+});
+
+test("/login: says the code at once, finishes by itself when the browser approves, and Claude Code has the new key", async () => {
+  let approved = false;
+  const made: any[] = [];
+  const server = http.createServer(async (req, res) => {
+    let b = "";
+    for await (const c of req) b += c;
+    const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const path_ = (req.url ?? "").split("?")[0];
+    const say = (status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+    if (path_ === "/v1/cli/login") return say(200, { id: "L1", code: "ABCD-EFGH", verifyUrl: `${at}/cli`, interval: 1, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    if (path_ === "/v1/cli/login/L1") return say(200, approved ? { status: "approved", token: "fr_api_signin", account: "acme", email: "a@b.test", role: "admin" } : { status: "pending" });
+    if (path_ === "/v1/keys" && req.method === "POST") {
+      made.push({ auth: req.headers.authorization, body: JSON.parse(b) });
+      return say(200, { ok: true, key: `fr_api_${"9".repeat(48)}`, id: "g9", role: "viewer", projects: [], modelAccess: {}, gatewayUrl: at });
+    }
+    if (path_ === "/v1/me") return say(200, { account: "acme", role: "admin", actor: { kind: "key", createdBy: "a@b.test" } });
+    return say(404, { error: "no" });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const cfg = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cc-")));
+  const file = path.join(cfg, "settings.json");
+  fs.writeFileSync(file, JSON.stringify({ model: "opus", env: { ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: "fr_api_old" } }));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cc-home-"));
+  // No page may open on the computer that runs this.
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "cc-bin-"));
+  for (const n of ["open", "xdg-open"]) fs.writeFileSync(path.join(bin, n), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const env = { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "fr_api_old", ANTHROPIC_BASE_URL: url, FOLDRUN_URL: url, CLAUDE_CONFIG_DIR: cfg, FOLDRUN_HOME: home, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  const r = await cli(["gateway", "login", "--hook"], { env, input: JSON.stringify({ command_name: "login" }) });
+  const said = JSON.parse(r.out).reason;
+  assert.match(said, /Code {2}ABCD-EFGH\n {2}Page {2}http:\/\/127\.0\.0\.1:\d+\/cli\n/);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).env.ANTHROPIC_AUTH_TOKEN, "fr_api_old", "nothing changes before the approval");
+  approved = true;
+  for (const end = Date.now() + 30_000; JSON.parse(fs.readFileSync(file, "utf8")).env.ANTHROPIC_AUTH_TOKEN === "fr_api_old"; await new Promise((f) => setTimeout(f, 100))) assert.ok(Date.now() < end, "the new key is written");
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).env.ANTHROPIC_AUTH_TOKEN, `fr_api_${"9".repeat(48)}`);
+  assert.equal(made.length, 1);
+  assert.equal(made[0].auth, "Bearer fr_api_signin");
+  assert.deepEqual(made[0].body.projects, []);
+  server.close();
+  server.closeAllConnections();
 });
