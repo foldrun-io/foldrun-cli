@@ -986,7 +986,9 @@ test("usage text with one wallet: one unit, where the credits come from, the wee
   assert.match(held, /limit is reached\. It opens again Thu 24 Dec[\s\S]*Your credits cannot pay now: the monthly spending limit/);
   const alone = usageText({ ...ONE, walletOff: true, wallet: { ...w, paidFrom: "none", limitReached: "week" } }, o);
   assert.match(alone, /never spends top-ups[\s\S]*limit is reached/);
-  for (const t of [held, alone]) assert.doesNotMatch(t, /lets you go on|no credits left/);
+  const aloneTop = usageText({ ...ONE, walletOff: true, wallet: { ...w, paidFrom: "top_up", limitReached: "week" } }, o);
+  assert.doesNotMatch(aloneTop, /work goes on/);
+  for (const t of [held, alone, aloneTop]) assert.doesNotMatch(t, /lets you go on|no credits left/);
   const topUp = { leftCredits: 0, nextEndsAt: null, nextEndsCredits: null };
   assert.match(at({ paidFrom: "none", limitReached: "week", topUp }), /This week's limit is reached\. It opens again Thu 24 Dec, 03:30 \(in 2h 35m\)\.\n {2}A top-up lets you go on now/);
   assert.match(at({ paidFrom: "none", limitReached: "period" }), /plan's credits are used up\. It opens again Thu 14 Jan/);
@@ -1182,6 +1184,16 @@ test("a command the project has under the same name: nothing is sent or done, an
   const hook = async (sub_: string, name: string, cwd: string) => JSON.parse((await cli(["gateway", sub_, "--hook"], { env, input: JSON.stringify({ command_name: name, command_args: "secret Acme", cwd }) })).out).reason;
   assert.match(await hook("feedback", "bug", sub), /has a \/bug of its own \(.*bug\.md\)[\s\S]*Nothing was done or sent/);
   assert.match(await hook("logout", "logout", repo), /Nothing was done or sent/);
+  // Claude moved away from where the session began; and a project with no repository.
+  const away = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "away-")));
+  const { projectsOwn } = await import("../src/claude-commands.mjs");
+  assert.ok(projectsOwn(away, repo, "bug"));
+  assert.equal(projectsOwn(away, away, "bug"), "");
+  fs.mkdirSync(path.join(away, "src"));
+  fs.mkdirSync(path.join(away, ".claude", "skills", "bug-report"), { recursive: true });
+  fs.writeFileSync(path.join(away, ".claude", "skills", "bug-report", "SKILL.md"), '---\nname: "bug"\n---\nOurs');
+  assert.ok(projectsOwn(path.join(away, "src"), away, "bug"), "by the name it gives itself, from a folder below");
+  assert.equal(projectsOwn(undefined, undefined, "bug"), "");
   assert.equal(g.seen.length, 0);
   assert.match(await hook("feedback", "feedback", sub), /Sent to/);
   g.close();
@@ -1190,6 +1202,7 @@ test("a command the project has under the same name: nothing is sent or done, an
 test("/login: says the code at once, finishes by itself when the browser approves, and Claude Code has the new key", async () => {
   let approved = false;
   let refuse = false;
+  const ended: string[] = [];
   const made: any[] = [];
   const server = http.createServer(async (req, res) => {
     let b = "";
@@ -1199,6 +1212,7 @@ test("/login: says the code at once, finishes by itself when the browser approve
     const say = (status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
     if (path_ === "/v1/cli/login") return say(200, { id: "L1", code: "ABCD-EFGH", verifyUrl: `${at}/cli`, interval: 1, expiresAt: new Date(Date.now() + 60_000).toISOString() });
     if (path_ === "/v1/cli/login/L1") return say(200, approved ? { status: "approved", token: "fr_api_signin", account: "acme", email: "a@b.test", role: "admin" } : { status: "pending" });
+    if (path_ === "/v1/keys" && req.method === "DELETE") { ended.push(JSON.parse(b).id); return say(200, { ok: true }); }
     if (path_ === "/v1/keys" && req.method === "POST") {
       if (refuse) return say(403, { error: { type: "permission_error", message: "your role may not make keys" } });
       made.push({ auth: req.headers.authorization, body: JSON.parse(b) });
@@ -1234,6 +1248,17 @@ test("/login: says the code at once, finishes by itself when the browser approve
   for (const end = Date.now() + 30_000; !fs.existsSync(noted); await new Promise((f) => setTimeout(f, 100))) assert.ok(Date.now() < end, "the failure is kept");
   assert.match((await cli(["gateway", "status"], { env })).out, /Last \/login +did not finish, so the key is the one from before: .*may not make keys/);
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).env.ANTHROPIC_AUTH_TOKEN, `fr_api_${"9".repeat(48)}`);
+  // One that began before the key now in place was written says nothing.
+  fs.writeFileSync(noted, JSON.stringify({ at: 1, failed: "expired" }));
+  assert.doesNotMatch((await cli(["gateway", "status"], { env })).out, /Last \/login/);
+  // The settings cannot be written: the key made is ended, and it is said.
+  refuse = false;
+  fs.rmSync(noted);
+  fs.writeFileSync(`${fs.realpathSync(file)}.foldrun-lock`, String(process.pid));
+  await cli(["gateway", "login", "--hook"], { env, input: JSON.stringify({ command_name: "login" }) });
+  for (const end = Date.now() + 30_000; !fs.existsSync(noted); await new Promise((f) => setTimeout(f, 100))) assert.ok(Date.now() < end, "kept too");
+  assert.match(JSON.parse(fs.readFileSync(noted, "utf8")).failed, /could not be written/);
+  assert.deepEqual(ended, ["g9"]);
   server.close();
   server.closeAllConnections();
 });

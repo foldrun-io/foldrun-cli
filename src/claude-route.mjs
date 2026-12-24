@@ -297,7 +297,7 @@ export function noticeWords(/** @type {any} */ n, max = 120) {
 }
 
 /** The record gone: nothing of Claude Code's is ours any more. */
-export const dropOwnership = (/** @type {string} */ dir) => { fs.rmSync(recordFile(dir), { force: true }); fs.rmSync(checkFile(dir), { force: true }); };
+export const dropOwnership = (/** @type {string} */ dir) => { fs.rmSync(recordFile(dir), { force: true }); fs.rmSync(checkFile(dir), { force: true }); fs.rmSync(loginFile(dir), { force: true }); };
 
 /** Whether to look for new commands and model rows now: noted before anything is asked, so one that is cut off, or
  *  settings that are no longer ours, are not tried again at every draw. */
@@ -310,12 +310,16 @@ export function refreshDue(/** @type {string} */ dir, /** @type {string} */ vers
 }
 
 const loginFile = (/** @type {string} */ dir) => path.join(dir, "claude-code-login.json");
-/** How the last sign-in started by `/login` ended: nobody watches it, so `/status` says it. Null clears it. */
+/** How a sign-in started by `/login` failed (`at`: when it began): nobody watches it, so `/status` says it. Null clears it. */
 export function noteLogin(/** @type {string} */ dir, /** @type {{ at: number, failed: string } | null} */ v) {
   if (v) writePrivateJson(loginFile(dir), v);
   else fs.rmSync(loginFile(dir), { force: true });
 }
-export const lastLogin = (/** @type {string} */ dir) => readJson(loginFile(dir));
+/** The last failed one, unless a key was written since it began. */
+export function lastLogin(/** @type {string} */ dir) {
+  const v = readJson(loginFile(dir));
+  return v && !(Date.parse(readOwnership(dir)?.at) >= v.at) ? v : null;
+}
 
 /**
  * Change Claude Code's settings file under the lock, or not at all: read fresh, only while its address and key are

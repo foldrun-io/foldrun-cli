@@ -54,25 +54,42 @@ export function stillThere(/** @type {any} */ settings, /** @type {string} */ di
   return whose(dir, c.name) === "ours" && (!c.run || (Array.isArray(event) && event.some((g) => g?.matcher === c.name && Array.isArray(g.hooks) && g.hooks.some(ourHook))));
 }
 
+/** The skill in this `.claude` folder that answers to the name, by its folder or its own `name:`; not one koder wrote. */
+function skillNamed(/** @type {string} */ claude, /** @type {string} */ name) {
+  let folders;
+  try { folders = fs.readdirSync(path.join(claude, "skills")); } catch { return ""; }
+  for (const f of folders) {
+    let text = "";
+    try { text = fs.readFileSync(skillFile(claude, f), "utf8"); } catch { continue; }
+    if (text.includes(SKILL_MARK)) continue;
+    const own = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1].match(/^name:[ \t]*["']?([^"'\r\n]*?)["']?[ \t]*$/m)?.[1];
+    if (f === name || own === name) return skillFile(claude, f);
+  }
+  return "";
+}
+
 /**
- * A command or skill of that name in the project Claude Code works in (its folder and those above it, to the top of
- * the repository), or "". Claude Code puts a personal skill before a project's, so ours hides it: what was typed was
- * then meant for the project, and must not be sent or acted on.
+ * A command or skill of that name in the project Claude Code works in, or "". Claude Code puts a personal skill
+ * before a project's, so ours hides it: what was typed was then meant for the project, and must not be sent or acted
+ * on. Looked for in `started` (where the session began, CLAUDE_PROJECT_DIR) and `cwd` (which follows Claude's `cd`),
+ * each up to the top of its repository; with none, up to `started`.
  */
-export function projectsOwn(/** @type {unknown} */ cwd, /** @type {string} */ name) {
-  if (typeof cwd !== "string" || !path.isAbsolute(cwd)) return "";
-  /** @type {string[]} */
-  const dirs = [];
-  for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
-    dirs.push(d);
-    if (there(path.join(d, ".git"))) break;
-    // No repository: the folder itself alone.
-    if (path.dirname(d) === d) { dirs.length = 1; break; }
+export function projectsOwn(/** @type {unknown} */ cwd, /** @type {unknown} */ started, /** @type {string} */ name) {
+  const from = [started, cwd].flatMap((d) => (typeof d === "string" && path.isAbsolute(d) ? [path.resolve(d)] : []));
+  /** @type {Set<string>} */
+  const dirs = new Set();
+  for (const start of from) {
+    /** @type {string[]} */
+    const up = [];
+    for (let d = start; ; d = path.dirname(d)) { up.push(d); if (path.dirname(d) === d) break; }
+    const top = up.findIndex((d) => there(path.join(d, ".git")));
+    const last = top >= 0 ? top : Math.max(0, up.indexOf(from[0]));
+    for (const d of up.slice(0, last + 1)) dirs.add(d);
   }
   for (const d of dirs) {
-    if (whose(path.join(d, ".claude"), name) !== "theirs") continue;
     const command = path.join(d, ".claude", "commands", `${name}.md`);
-    return path.relative(cwd, there(command) ? command : skillFile(path.join(d, ".claude"), name));
+    const found = there(command) ? command : skillNamed(path.join(d, ".claude"), name);
+    if (found) return path.relative(from.at(-1) ?? d, found) || found;
   }
   return "";
 }

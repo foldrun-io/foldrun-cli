@@ -141,7 +141,7 @@ function walletText(u, o) {
   const full = w.limitReached === "week" ? "This week's limit is reached" : w.limitReached === "period" ? "Your plan's credits are used up" : "";
   const back = resetsWords(w.limitReached === "week" ? w.week?.resetsAt : w.subscription?.endsAt, now, o.timeZone);
   if (w.paidFrom === "subscription") out.push(`  Claude is paid from your plan${less !== null && less > 1 ? `, ${less.toLocaleString("en-US")}x below Anthropic's price` : ""}. Everything else is at the normal price.`);
-  else if (w.paidFrom === "top_up") out.push(full ? `  ${full}, so work goes on from your top-ups at the normal price${back ? ` until ${back}` : ""}.` : "  Credits pay for every model, tools and cloud runs.");
+  else if (w.paidFrom === "top_up" && !u.walletOff) out.push(full ? `  ${full}, so work goes on from your top-ups at the normal price${back ? ` until ${back}` : ""}.` : "  Credits pay for every model, tools and cloud runs.");
   else {
     if (full) out.push(`  ${full}${back ? `. It opens again ${back}` : ""}.`);
     // Money that is there and still cannot pay is held by the monthly spending limit or by work under way: a top-up

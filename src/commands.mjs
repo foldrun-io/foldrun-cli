@@ -9114,11 +9114,19 @@ async function installClaudeKey(url, made) {
     const { readModels } = await import("./claude-commands.mjs");
     const picker = await readModels({ base: made.gatewayUrl.replace(/\/+$/, ""), key: made.key, userAgent: USER_AGENT, timeout: 4000 });
     try { done = await writeClaudeSettings(readClaudeSettings(), made.gatewayUrl, made.key, picker); }
-    catch (e) { console.log(`  ${c.yellow(`The key was made, but Claude Code's settings were not written: ${e.message}`)}\n`); }
+    catch (e) {
+      // Nobody reads this one: the key would be lost, so it ends here and /status says why.
+      if (gatewayJob === "login") {
+        await remoteCall(url, {}, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: made.id }) }).catch(() => {});
+        throw new Error(`Claude Code's settings could not be written: ${/** @type {any} */ (e).message}`);
+      }
+      console.log(`  ${c.yellow(`The key was made, but Claude Code's settings were not written: ${e.message}`)}\n`);
+    }
   }
   if (done) {
     console.log(`  ${c.green("✓")} ${c.dim("Claude Code now runs on it — written to")} ${done.file}`);
     console.log(`    ${c.dim(`env: ANTHROPIC_BASE_URL=${made.gatewayUrl}, ANTHROPIC_AUTH_TOKEN=<this key>`)}`);
+    if (path.resolve(done.file) !== realFile(done.file) && fs.lstatSync(done.file).isSymbolicLink()) console.log(`    ${c.yellow(`that is a link to ${realFile(done.file)}, which now holds the key: keep it out of git`)}`);
     if (done.dropped.length) console.log(`    ${c.dim(`removed from that env block: ${done.dropped.join(", ")} (it would have competed with the key)`)}`);
     if (done.backup) console.log(`    ${c.dim(`the file as it was: ${done.backup}`)}`);
     if (done.statusLine === "theirs") console.log(`    ${c.dim(`your own statusLine was kept; for the key's spend there, run \`${shownStatusLine()}\` from it`)}`);
@@ -9410,10 +9418,12 @@ async function refreshClaudeCommands(now = Date.now()) {
   let rec = r;
   /** @type {string[]} */
   let installed = [];
+  let had = false;
   editOurSettings({ dir, file, now }, (settings) => {
     // As it is under the lock: a setup may have written both meanwhile.
     rec = readOwnership(dir) ?? r;
     installed = Array.isArray(rec.installed) ? rec.installed : [];
+    had = settings.modelPicker !== undefined;
     let next = settings;
     if (newer) {
       const list = CLAUDE_COMMANDS.filter((c) => !installed.includes(c.name) || stillThere(settings, path.dirname(file), c));
@@ -9423,8 +9433,8 @@ async function refreshClaudeCommands(now = Date.now()) {
     }
     return rec.picker && settings.modelPicker === undefined ? next : withModels(next, picker, rec.picker);
   }, (/** @type {any} */ on) => {
-    const kept = picker?.options.length && JSON.stringify(on.modelPicker) === JSON.stringify(picker) ? picker : picker && !picker.options.length && on.modelPicker === undefined ? null : rec.picker ?? null;
-    writeOwnership(dir, { file, baseUrl: on.env.ANTHROPIC_BASE_URL, key: on.env.ANTHROPIC_AUTH_TOKEN, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? now : rec.modelsAt, installed } }, now);
+    const kept = picker?.options.length && JSON.stringify(on.modelPicker) === JSON.stringify(picker) ? picker : had && picker && on.modelPicker === undefined ? null : rec.picker ?? null;
+    writeOwnership(dir, { file, baseUrl: on.env.ANTHROPIC_BASE_URL, key: on.env.ANTHROPIC_AUTH_TOKEN, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? now : rec.modelsAt, installed } }, Date.parse(rec.at) || now); // `at`: when the key was written
   });
 }
 
@@ -9641,7 +9651,7 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   if (typed) {
     const name = typeof typed.command_name === "string" && /^[a-z-]{1,40}$/.test(typed.command_name) ? typed.command_name : what;
     const { projectsOwn } = await import("./claude-commands.mjs");
-    const own = projectsOwn(typed.cwd, name);
+    const own = projectsOwn(typed.cwd, process.env.CLAUDE_PROJECT_DIR, name);
     if (own) return say(`This project has a /${name} of its own (${plainText(own)}), and ${wordsBrand().name}'s takes its place in Claude Code. Nothing was done or sent.\n\n  The project's: type @${plainText(own)} and what you want of it\n  ${wordsBrand().name}'s: ${shownCommand(gatewayExe(statusLineCommand()))} ${what} in a terminal`);
   }
   const at = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
@@ -9697,6 +9707,7 @@ function loginAddress(/** @type {string} */ base) {
  *  how it failed is kept for `/status`. */
 async function unwatchedLogin(/** @type {(approved: () => void) => Promise<any>} */ run) {
   const dir = credentialsDir();
+  const began = Date.now();
   let last = "";
   let quiet = false;
   for (const out of [process.stdout, process.stderr]) {
@@ -9709,7 +9720,7 @@ async function unwatchedLogin(/** @type {(approved: () => void) => Promise<any>}
       return true;
     });
   }
-  const failed = (/** @type {string} */ why) => { try { noteLogin(dir, { at: Date.now(), failed: why.replace(/fr_[a-z]+_[0-9a-f]+/g, "a key").slice(0, 300) }); } catch { /* /status then shows the old key alone */ } };
+  const failed = (/** @type {string} */ why) => { try { noteLogin(dir, { at: began, failed: why.replace(/fr_[a-z]+_[0-9a-f]+/g, "a key").slice(0, 300) }); } catch { /* /status then shows the old key alone */ } };
   try { noteLogin(dir, null); } catch { /* none */ }
   try {
     const code = await run(() => { quiet = true; });
