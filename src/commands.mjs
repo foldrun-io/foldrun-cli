@@ -44470,7 +44470,7 @@ async function generateHere(format, sources, flags) {
   if (flags.to !== undefined || flags.from !== undefined) throw new Error("--here saves the file in this folder: leave out --to and --from");
   if (format === "zip") throw new Error("a .zip of files on this computer is made here for free: use zip or tar");
   if (flags.as !== undefined && (typeof flags.as !== "string" || !flags.as.trim())) throw new Error("--as needs a filename, e.g. --as talk.pptx");
-  const { generateName, generateSource } = await import("@foldrun/core/generate-input");
+  const { generateName, generateSource } = await import("@foldrun/core/generate-source");
   const out = path.resolve(flags.as ?? `${path.parse(source).name}.${format}`);
   const name = path.basename(out);
   if (!generateName(name, format)) throw new Error(`${name} is not a name for a ${format} file: letters, digits, spaces, dots and dashes, ending in .${format}`);
