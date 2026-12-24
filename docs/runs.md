@@ -488,8 +488,8 @@ What the platform does on a test run, in the order an agent meets it:
 
 | where | what |
 |---|---|
-| the egress proxy | any `POST`, `PUT`, `PATCH` or `DELETE` to a host that is not a model provider or a read-only service is **refused** with `403` and a JSON body `{ "test_mode": true, "would_have": { method, host, path, to, body } }`. A Resend `POST /emails` is instead **redirected**: the recipients become `delivered@resend.dev` (Resend's sink), the subject is prefixed `[TEST] `, and the call goes through — so a desk still gets a real message id. Reads (`GET`, `HEAD`, `OPTIONS`) pass. A host with no granted secret is refused as always |
-| the sandbox | secrets whose name says they can send — `RESEND_API_KEY`, `TWILIO_*`, `GETREACH_API_KEY`, `GITHUB_TOKEN`, `MONDAY_API_TOKEN`, `OI_CRM_API_KEY`, `CLOUDFLARE_*`, `LINKEDIN_*`, `MEDIUM_COOKIES`, `TIKTOK_*` — are **withheld**: the env var reads `TEST_MODE_WITHHELD`, so a script that never checked fails at the provider with an auth error rather than sending. An agent granted a script tool marked `outward: true` gets no real secret at all; one granting a tool marked `test_mode: allow` gets them all. The sandbox also has `FOLDRUN_TEST_MODE=1` and `FOLDRUN_RUN_TEST=1`, for scripts that branch on it. The http tools still go through the proxy, where the table above applies |
+| the egress proxy | any `POST`, `PUT`, `PATCH` or `DELETE` to a host that is not a model provider or a read-only service is **refused** with `403` and a JSON body `{ "test_mode": true, "would_have": { method, host, path, to, body } }`. A Resend `POST /emails` is instead **redirected**: the recipients become `delivered@resend.dev` (Resend's sink), the subject is prefixed `[TEST] `, and the call goes through — so a desk still gets a real message id. Reads (`GET`, `HEAD`, `OPTIONS`) pass, except on `api.telegram.org`, where a `GET` can send: there only the `get…` methods and file downloads pass. A host with no granted secret is refused as always |
+| the sandbox | secrets whose name says they can send — `RESEND_API_KEY`, `TWILIO_*`, `GETREACH_API_KEY`, `GITHUB_TOKEN`, `MONDAY_API_TOKEN`, `OI_CRM_API_KEY`, `CLOUDFLARE_*`, `LINKEDIN_*`, `MEDIUM_COOKIES`, `TIKTOK_*`, `TELEGRAM_BOT_TOKEN` — are **withheld**: the env var reads `TEST_MODE_WITHHELD`, so a script that never checked fails at the provider with an auth error rather than sending. An agent granted a script tool marked `outward: true` gets no real secret at all; one granting a tool marked `test_mode: allow` gets them all. A tool that only reads with one of these, such as a Telegram reader using `TELEGRAM_BOT_TOKEN`, needs `test_mode: allow` to work in a test run. The sandbox also has `FOLDRUN_TEST_MODE=1` and `FOLDRUN_RUN_TEST=1`, for scripts that branch on it. The http tools still go through the proxy, where the table above applies |
 | the browser | the agent is handed no organization [browser pod](tools#where-the-browser-runs): the tool launches Chromium inside the run pod, which the run namespace's policy denies the internet, so a `web action=browse` call fails closed rather than fetching the world through a pod the policy does not select |
 | the write-back | `state/` and `storage/` go into the sandbox as they are; what the agent wrote there comes out under `runs/<id>/test-writes/state/…` and `…/storage/…`, and the project's copies are untouched. Each later agent of the run gets those writes laid over its copy, times kept, so a flow that hands work on through `storage/` is tested as it runs live — the agent's log says how many files it sees. Nothing is harvested to the file store and nothing under `storage/public/` is published |
 | the record | `test: true`; the summary opens with `[test]`; a **TEST** badge beside the status in the runs list and on the run page; every refusal, redirect, diversion and withheld secret is an event carrying an `effect`, and the run page's **Test run** panel lists them — "would have written state/sends.md, +3 lines" |
@@ -974,8 +974,7 @@ What follows from it:
   limits alone, as before.
 - **A daily spend of its own.** Set **model spend a day** and each customer's
   calls on foldrun's models may be charged at most that much in a UTC day,
-  held with the organization's daily limit — each call at the most it could cost —
-  so calls at once cannot pass it together. A run past it is refused at its
+  each call held at the most it could cost, so calls at once cannot pass it together. A run past it is refused at its
   next model call. None is set by default. `GET /v1/customers/usage?days=7`
   and `foldrun customers usage` show what each customer was charged, to a
   caller with every project: the list is the whole organization's.
@@ -986,7 +985,7 @@ What follows from it:
   model call. Unblocking lets it through again.
 - **Kept inside foldrun.** The customer id is not sent to the model provider,
   on foldrun's models or your own keys: no end-user id of any kind goes
-  upstream. Attribution, the block list and the daily cap are applied by
+  upstream. Attribution, the block list and the customer's daily limit are applied by
   foldrun itself. (Until 17 Nov 2026 the provider was sent a hashed id.)
 - **Found.** The run page shows **Customer**, linked to the runs list filtered
   to it; `foldrun runs --customer c-8812` and `GET …/runs?customer=c-8812` list
@@ -1019,7 +1018,8 @@ code `customer_required`).
 
 ## What a run costs, and what stops it
 
-Every agent records what it cost. A flow's `budget:` (or the start's
+Every agent records what it cost: its models at the list price, before the
+margin, so the credits charged for them can be more. A flow's `budget:` (or the start's
 `budget`) is checked before each group: once the run has spent it, the run
 pauses at a budget gate and asks a person to continue once, continue with
 more, or stop ([a run's budget](flows#a-runs-budget)); a stop fails the run,
