@@ -10247,12 +10247,15 @@ function readStamps(layout) {
     return {};
   }
 }
-function writeStamp(layout, url, workspace, files) {
+function writeStamp(layout, url, workspace, files, { pulled = false } = {}) {
   const all = readStamps(layout);
   const key = url ?? "local";
   all[key] ??= {};
   all[key][workspace] = {
     at: new Date().toISOString(),
+    ...(pulled ? { pulled } : {}),
+    // Two organizations on one platform may each have a project of this name.
+    ...(url && identityOrganization ? { organization: identityOrganization } : {}),
     files: Object.fromEntries(files.map((f) => [f.path, digest(fileContent(f))])),
   };
   try {
@@ -10262,6 +10265,28 @@ function writeStamp(layout, url, workspace, files) {
     /* an unwritable folder costs a "changed since" column, not the deploy */
   }
 }
+
+/** Has this folder been deployed to, or pulled from, this very project? Call
+ *  after deployIdentity: a stamp from before it named the organization counts. */
+function linkedTo(layout, url, workspace) {
+  const stamp = layout && readStamps(layout)[url]?.[workspace];
+  return Boolean(stamp) && (!stamp.organization || !identityOrganization || stamp.organization === identityOrganization);
+}
+
+/**
+ * A deploy nobody is watching, from source that is kept somewhere: a CI job, a
+ * script that names its commit, or a token used on a folder that is committed.
+ * Its checkout is new every time, so it never has a stamp, and it must go on
+ * working. A token alone does not say it: people export one in their own shell,
+ * where a coding agent then works in a folder it has just made.
+ */
+function deploysFromSource(flags, from) {
+  const ci = env("CI");
+  if ((ci && !/^(0|false)$/i.test(ci)) || typeof flags.commit === "string") return true;
+  if (!from || !(typeof flags.token === "string" || env("FOLDRUN_TOKEN"))) return false;
+  return spawnSync("git", ["-C", from, "rev-parse", "--verify", "--quiet", "HEAD:./"], { stdio: "ignore" }).status === 0;
+}
+
 const digest = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);
 
 /** Every source file of one workspace on the platform, by path. */
@@ -10526,6 +10551,8 @@ async function deployAccount(layout, flags, only) {
  *  asked of the platform once per command. */
 /** @type {string | null} */
 let identityCache = null;
+/** The organization /v1/me named then. @type {string | null} */
+let identityOrganization = null;
 async function deployIdentity(url, flags) {
   if (identityCache) return identityCache;
   const profile = flags.token || env("FOLDRUN_TOKEN") ? null : chosenProfile(flags);
@@ -10534,6 +10561,7 @@ async function deployIdentity(url, flags) {
   try {
     const me = await remoteCall(url, { ...flags, quiet: true }, "/v1/me");
     who = me.actor?.kind === "user" ? me.actor.email : `key "${me.actor?.label ?? me.actor?.prefix ?? ""}"`;
+    identityOrganization = me.organization ?? me.account ?? null;
     if ((me.organization ?? me.account)) who += `, organization ${(me.organization ?? me.account)}`;
   } catch {
     who = "identity unknown";
@@ -10564,6 +10592,23 @@ async function confirmRemovals(workspace, removed, flags) {
   return confirmed(flags, "a deploy that deletes files", `delete ${removed.length} file${removed.length === 1 ? "" : "s"} from ${workspace}? [y/N] `);
 }
 
+/** The first deploy from this folder into a project that has files of its own:
+ *  the same name is not a link, and a new folder's agents would replace that
+ *  project's unasked. Throws without a terminal and without --yes. */
+async function confirmFirstDeploy(url, workspace, updated, flags) {
+  const n = `${updated.length} file${updated.length === 1 ? "" : "s"}`;
+  console.log(`\n  ${c.red(`${workspace} already exists`)} on ${url}, and this folder has never been deployed to it or pulled from it.`);
+  console.log(`  ${n} there would be REPLACED:`);
+  for (const f of updated.slice(0, 20)) console.log(`    ${c.red("~")} ${f}`);
+  if (updated.length > 20) console.log(`    ${c.dim(`… and ${updated.length - 20} more`)}`);
+  if (flags.yes !== true && !process.stdin.isTTY) {
+    throw new Error(
+      `${workspace} was not deployed: a project with that name already exists. For a new project use another name (\`foldrun deploy ${workspace} --to <new-name>\`); to change that one, run \`foldrun pull ${workspace}\` in an empty folder and work there. --yes replaces its files`,
+    );
+  }
+  return confirmed(flags, "a deploy into a project that already exists", `replace ${n} in ${workspace}? [y/N] `);
+}
+
 /** One workspace, pushed and reported. Extracted so the account loop and the
  *  single-workspace path print the same four lines. */
 async function deployOne(url, tenant, workspace, files, flags, layout, from) {
@@ -10586,7 +10631,8 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   // log with no question asked. So: plan first, name the destination, and a
   // deploy that REMOVES anything needs a yes — or --yes, which is the only
   // way through without a terminal (an AI session or a script is not one).
-  // A deploy that only adds or changes files goes straight on, as before.
+  // A deploy that only adds or changes files goes straight on, except a
+  // folder's first one into a project that is already there (confirmFirstDeploy).
   //
   // The yes is to THAT list. A run can write new storage/ outputs between
   // the question and the deploy, and the deploy used to remove whatever was
@@ -10600,6 +10646,12 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   if (!flags["dry-run"]) {
     const preview = url ? await deployOverHttp(url, workspace, files, { ...flags, "dry-run": true }) : planDeploy(tenant, workspace, files);
     if (url) console.log(`\n  ${c.dim("deploying to")} ${c.bold(url)} ${c.dim("as")} ${await deployIdentity(url, flags)}`);
+    // AGENTS.md alone is what a project just made in the dashboard has.
+    const over = preview.updated.filter((f) => f !== "AGENTS.md");
+    if (url && over.length && !linkedTo(layout, url, workspace) && !deploysFromSource(flags, from) && !(await confirmFirstDeploy(url, workspace, preview.updated, flags))) {
+      console.log(`  ${c.amber("·")} ${workspace} not deployed — nothing was changed\n`);
+      return 1;
+    }
     if (preview.removed.length && !(await confirmRemovals(workspace, preview.removed, flags))) {
       console.log(`  ${c.amber("·")} ${workspace} not deployed — nothing was changed\n`);
       return 1;
@@ -10986,13 +11038,13 @@ async function statusCmd(layout, flags, only) {
     console.log(
       `  ${clean ? c.green("✓") : c.amber("~")} ${c.bold(ws.name)}  ` +
         c.dim(`+${added.length} ~${updated.length} -${removed.length}`) +
-        (stamp ? c.dim(` · deployed ${stamp.at.slice(0, 16).replace("T", " ")}`) : c.dim(" · never deployed from here")),
+        (stamp ? c.dim(` · ${stamp.pulled ? "pulled" : "deployed"} ${stamp.at.slice(0, 16).replace("T", " ")}`) : c.dim(" · never deployed from here")),
     );
     for (const p of added.slice(0, 10)) console.log(`      ${c.green("+")} ${p}`);
     for (const p of updated.slice(0, 10)) console.log(`      ${c.dim("~")} ${p}`);
     for (const p of removed.slice(0, 10)) console.log(`      ${c.red("-")} ${p}  ${c.dim("(on the platform, not here — a deploy never removes it)")}`);
     if (drifted.length) {
-      console.log(`      ${c.amber("!")} ${drifted.length} file${drifted.length === 1 ? "" : "s"} changed on the platform since your last deploy: ${drifted.slice(0, 5).join(", ")}`);
+      console.log(`      ${c.amber("!")} ${drifted.length} file${drifted.length === 1 ? "" : "s"} changed on the platform since your last ${stamp.pulled ? "pull" : "deploy"}: ${drifted.slice(0, 5).join(", ")}`);
     }
   }
 
@@ -11081,6 +11133,9 @@ async function pullCmd(layout, flags, only) {
     fs.writeFileSync(f.file, f.content);
     written++;
   }
+  // The folder now holds these projects' own files: its next deploy is theirs.
+  await deployIdentity(url, flags);
+  names.forEach((name, i) => writeStamp({ accountRoot: root }, url, name, [...fetched[i]].map(([rel, content]) => ({ path: rel, content })), { pulled: true }));
   console.log(
     `\n  ${c.green("✓")} pulled ${names.length} project${names.length === 1 ? "" : "s"} from ${url}  ` +
       c.dim(`${written} file${written === 1 ? "" : "s"} written, ${incoming.length - written} already current`),
@@ -12009,16 +12064,19 @@ async function rerunCmd(runId, flags, layout) {
 
 // ----------------------------------------------------------------- guide
 
-/** The dashboard a new sign-in goes to: --url, else where this computer is signed in, else the brand's own. */
+/** The dashboard a new sign-in goes to, and the brand it is: --url, else --profile, else the site
+ *  KODER_SITE names, else where this computer is signed in, else the brand's own. */
 function promptApp(/** @type {any} */ flags) {
   const url = typeof flags.url === "string" ? flags.url : env("FOLDRUN_URL");
+  const site = !url && typeof flags.profile !== "string" && envSite();
   /** @type {any} */
   let p = null;
   try {
-    if (!url) p = chosenProfile(flags);
+    if (!url && !site) p = chosenProfile(flags);
   } catch {}
   const at = url ? normaliseUrl(url) : p ? normaliseUrl(p.app ?? p.url) : wordsBrand().dashboard;
-  return Object.keys(DASHBOARDS).find((d) => DASHBOARDS[d] === at) ?? at;
+  // Words and program are the address's: never one brand's program with the other's address.
+  return { app: Object.keys(DASHBOARDS).find((d) => DASHBOARDS[d] === at) ?? at, brand: shownBrand(at, p?.brand) };
 }
 
 /**
@@ -12049,7 +12107,8 @@ async function guideCmd(flags, layout) {
   }
   // "Build it with your own coding agent": the prompt to paste into one.
   if (flags.prompt === true) {
-    process.stdout.write(`${startPrompt(promptApp(flags))}\n`);
+    const { app, brand } = promptApp(flags);
+    process.stdout.write(`${startPrompt(app, brand)}\n`);
     return 0;
   }
   // An account folder or a flat workspace has an account root; a bare

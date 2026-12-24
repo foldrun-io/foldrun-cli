@@ -116,8 +116,8 @@ comes back, showing what is set and what is not. Setting a value needs
 Under it are two buttons, once the files are saved:
 
 - **Preview** runs the flow as a [test run](runs#test-runs) and shows the text
-  it wrote. Nothing is sent, and a sending key that is not set yet does not
-  stop it. The text is what the last agent before the sending one produced.
+  it wrote. Sending tools are held back, and a sending key that is not set yet
+  does not stop it. The text is what the last agent before the sending one produced.
 - **Run it for real** runs the flow once with everything it does, when every
   value is set, and shows the text and that it was sent.
 

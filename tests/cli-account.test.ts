@@ -20,7 +20,7 @@ const ROOT = path.join(import.meta.dirname, "..");
 const profileHome = fs.mkdtempSync(path.join(os.tmpdir(), "cli-profile-"));
 test.after(() => fs.rmSync(profileHome, { recursive: true, force: true }));
 const CLI = path.join(ROOT, "bin/foldrun.mjs");
-const ENV = { ...process.env, FOLDRUN_HOME: profileHome, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" };
+const ENV = { ...process.env, FOLDRUN_HOME: profileHome, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, CI: undefined, NO_COLOR: "1" };
 
 const foldrun = (...args: string[]) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd: ROOT, env: ENV });
 const foldrunIn = (cwd: string, ...args: string[]) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], { encoding: "utf8", cwd, env: ENV });
@@ -225,11 +225,12 @@ function fakePlatform(): Promise<Fake> {
           const files = new Map<string, string>(json.files.map((f: { path: string; content: string }) => [f.path, f.content]));
           // A dry run plans and changes nothing, as the platform's does —
           // and `deploy` asks for one first, to say what it would delete.
+          const there = workspaces.get(m[1]) ?? new Map<string, string>();
           if (!json.dryRun) {
             deploys.push(m[1]);
             workspaces.set(m[1], files);
           }
-          return send({ added: [...files.keys()], updated: [], removed: [], issues: [], blockedBy: [], preserved: 0, commit: null });
+          return send({ added: [...files.keys()].filter((f) => !there.has(f)), updated: [...files.keys()].filter((f) => there.has(f) && there.get(f) !== files.get(f)), removed: [], issues: [], blockedBy: [], preserved: 0, commit: null });
         }
         m = /^\/v1\/projects\/([^/]+)$/.exec(url.pathname);
         if (m && req.method === "DELETE") {
@@ -310,6 +311,82 @@ test("a deploy never removes a workspace the platform has and this folder does n
     await foldrunAsync(root, "deploy", "--url", p.url, "--token", "k");
     assert.ok(p.workspaces.has("someone-elses"), "left alone");
     assert.deepEqual(p.deleted, []);
+  } finally {
+    p.close();
+  }
+});
+
+// The prompt for a person's own coding agent runs `init` and `deploy` with no
+// terminal: the same name as a project that is there must not replace it.
+test("a new folder's first deploy never replaces a project that is already there", async () => {
+  const p = await fakePlatform();
+  try {
+    const theirs = new Map([["AGENTS.md", "theirs"], ["agents/writer/agent.md", "their writer"], ["flows/publish.md", "their flow"]]);
+    p.workspaces.set("main", new Map(theirs));
+    const root = path.join(tmp(), "acme");
+    foldrun("init", root);
+    const r = await foldrunAsync(root, "deploy", "main", "--url", p.url, "--token", "k");
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /main already exists/);
+    assert.match(r.stdout, /3 files there would be REPLACED/);
+    assert.match(r.stderr, /--to <new-name>/);
+    assert.match(r.stderr, /pull main/);
+    assert.deepEqual(p.deploys, []);
+    assert.deepEqual(p.workspaces.get("main"), theirs, "their files are as they were");
+
+    // Another name is a new project, and from then on the folder is its own.
+    assert.equal((await foldrunAsync(root, "deploy", "main", "--to", "mine", "--url", p.url, "--token", "k")).status, 0);
+    fs.appendFileSync(path.join(root, "projects/main/flows/publish.md"), "\nEdited.\n");
+    const again = await foldrunAsync(root, "deploy", "main", "--to", "mine", "--url", p.url, "--token", "k");
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(p.workspaces.get("mine")!.get("flows/publish.md")!, /Edited\./);
+
+    // --yes is a person's word for it.
+    assert.equal((await foldrunAsync(root, "deploy", "main", "--yes", "--url", p.url, "--token", "k")).status, 0);
+    assert.deepEqual(p.deploys, ["mine", "mine", "main"]);
+  } finally {
+    p.close();
+  }
+});
+
+test("the first deploy asks nothing: a pulled folder, an empty project, a CI job, a committed folder with a token", async () => {
+  const p = await fakePlatform();
+  const deploy = (cwd: string, extra: NodeJS.ProcessEnv = {}, ...args: string[]) =>
+    new Promise<{ status: number; out: string }>((resolve) => {
+      execFile(process.env.KODER_RUNTIME || process.execPath, [CLI, "deploy", "main", ...args, "--url", p.url, "--token", "k"], { encoding: "utf8", cwd, env: { ...ENV, ...extra } }, (err, stdout, stderr) =>
+        resolve({ status: err && "code" in err ? Number(err.code) : 0, out: stdout + stderr }),
+      );
+    });
+  const theirs = () => p.workspaces.set("main", new Map([["AGENTS.md", "theirs"], ["agents/writer/agent.md", "their writer"], ["flows/publish.md", "1. [[writer]] — Write.\n"]]));
+  const made = () => {
+    const root = path.join(tmp(), "acme");
+    foldrun("init", root);
+    return root;
+  };
+  try {
+    theirs();
+    const pulled = tmp();
+    assert.equal((await foldrunAsync(pulled, "pull", "main", "--url", p.url, "--token", "k")).status, 0);
+    fs.appendFileSync(path.join(pulled, "projects/main/flows/publish.md"), "\nEdited.\n");
+    const r = await deploy(pulled);
+    assert.equal(r.status, 0, r.out);
+
+    p.workspaces.set("main", new Map([["AGENTS.md", "a project just made in the dashboard"]]));
+    assert.equal((await deploy(made())).status, 0, "nothing there but its AGENTS.md");
+
+    theirs();
+    assert.equal((await deploy(made())).status, 1, "the case the rest differ from");
+    assert.equal((await deploy(made(), { CI: "true" })).status, 0, "a CI job's checkout is always new");
+    theirs();
+    assert.equal((await deploy(made(), {}, "--commit", "abc123")).status, 0, "a script that names its commit");
+    theirs();
+    const repo = made();
+    const git = (...args: string[]) => assert.equal(spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]).status, 0, args.join(" "));
+    git("init", "-q");
+    assert.equal((await deploy(repo)).status, 1, "a repository with nothing committed is a new folder");
+    git("add", "-A");
+    git("commit", "-q", "--no-verify", "-m", "x");
+    assert.equal((await deploy(repo)).status, 0, "committed source, deployed with a token");
   } finally {
     p.close();
   }

@@ -74,11 +74,14 @@ assistant** has it look into that run.
 
 ## What it does each time
 
-It reads every site's news feed, or the headlines on its page when it has no
+It first checks that your bot can write to you, so nothing is read or charged
+when the token is wrong or nobody has pressed Start. Then it reads every site's news feed, or the headlines on its page when it has no
 feed. It leaves out what it already went through and anything more than
-three days old, so the evening digest does not repeat the morning's. A site that cannot be read is counted at the end of the
-message and never stops the others; if none can be read, the run fails and
-says why. Reading and sending are plain programs; only writing the digest uses
+three days old, so the evening digest does not repeat the morning's. When
+nothing is new, the run completes and sends no message. Sites that cannot be
+read are named at the end of the message (six at most, then how many more) and
+never stop the others; if none can be read, the run fails and says why. A long
+digest arrives as several messages, cut between two stories. Reading and sending are plain programs; only writing the digest uses
 a model, so that is the part of a run that costs tokens.
 
 It reads up to 300 sites. A site that builds its page in the browser and has

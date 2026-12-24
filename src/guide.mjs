@@ -344,7 +344,7 @@ export function docPage(slug) {
 /** "Build it with your own coding agent": the prompt a person pastes into
  *  Claude Code, Codex, Cursor or koder. Its text is the one on the bundled
  *  coding-agents page, which foldrun-web's tests hold to the dashboard's. */
-export function startPrompt(/** @type {string} */ app, brand = wordsBrand()) {
+export function startPrompt(/** @type {string} */ app, /** @type {import("./brand-words.mjs").Brand & { docs: string }} */ brand = wordsBrand()) {
   const page = docPage("coding-agents");
   const text = page && /^## One prompt to start with\n[\s\S]*?^```text\n([\s\S]*?)\n```$/m.exec(page)?.[1];
   if (!text) throw new Error("this install of the CLI has no bundled prompt — reinstall it");

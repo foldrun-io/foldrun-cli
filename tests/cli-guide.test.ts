@@ -274,6 +274,30 @@ test("guide --prompt prints the start prompt for the dashboard it will sign in t
   assert.match(k.out, /`koder login --url https:\/\/dash\.cloudagent\.ir`/);
   assert.match(k.out, /https:\/\/docs\.cloudagent\.ir\/en\/coding-agents/);
   assert.doesNotMatch(k.out, /foldrun|%/i);
+  // Whatever named the site, its words, program and address are one brand's.
+  fs.mkdirSync(path.join(dir, "fr"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "fr", "credentials.json"), JSON.stringify({ version: 1, current: "f", profiles: {
+    f: { url: "https://api.foldrun.io", app: "https://dash.foldrun.io", token: "t", account: "a", brand: "foldrun" },
+    c: { url: "https://api.cloudagent.ir", app: "https://dash.cloudagent.ir", token: "t", account: "a", brand: "cloudagent" },
+  } }));
+  const cloudagent = /`koder login --url https:\/\/dash\.cloudagent\.ir`/;
+  const foldrun = /`foldrun login --url https:\/\/dash\.foldrun\.io`/;
+  for (const [what, args, env, want] of [
+    ["the site's name, before the profile", [], { KODER_SITE: "cloudagent.ir" }, cloudagent],
+    ["the site's address", [], { KODER_SITE: "https://cloudagent.ir/" }, cloudagent],
+    ["its dashboard's address", [], { KODER_SITE: "https://dash.cloudagent.ir" }, cloudagent],
+    ["foldrun's address", [], { KODER_SITE: "https://foldrun.io" }, foldrun],
+    ["an address given wins over the site", ["--url", "https://dash.cloudagent.ir"], {}, cloudagent],
+    ["and the other way", ["--url", "https://api.foldrun.io"], { KODER_SITE: "cloudagent.ir" }, foldrun],
+    ["a profile named wins over the site", ["--profile", "c"], {}, cloudagent],
+    ["no site: the profile", [], { KODER_SITE: "" }, foldrun],
+  ] as [string, string[], Record<string, string>, RegExp][]) {
+    const r = await run(args, env);
+    assert.equal(r.code, 0, `${what}: ${r.out}`);
+    assert.match(r.out, want, what);
+    assert.doesNotMatch(r.out, want === cloudagent ? /foldrun/i : /koder login|CloudAgent/i, what);
+  }
+  assert.notEqual((await run([], { KODER_SITE: "https://cloudagent.ir.example.com" })).code, 0, "not a site koder knows");
   assert.equal(fs.existsSync(path.join(dir, "AGENTS.md")), false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
