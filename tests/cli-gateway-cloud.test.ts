@@ -551,3 +551,73 @@ test("/ultrareview starts one paid job that Claude Code asks about, applies noth
   assert.match(t, /Fix nothing, and post nothing to the pull request, before a yes/);
   assert.match(reviewTask({ base: "main (1)", note: "", untracked: [], left: ["x\x1b[31m (a link)"] }), /not sent[^]*- x\[31m/);
 });
+
+test("motion sends the brief and the person's own files, and the video comes back into the folder once, over nothing", async () => {
+  const { MOTION_AGENT, motionSkill } = await import("../src/claude-cloud.mjs");
+  const dir = tmp(), home = tmp();
+  fs.writeFileSync(path.join(dir, "logo.png"), "PNG");
+  fs.writeFileSync(path.join(dir, "launch.mp4"), "the person's own");
+  const wrote: string[] = [];
+  let video: string | null = null;
+  let asked = "";
+  const s = await serve({
+    [`GET ${P}`]: () => ({ name: "claude-code" }),
+    [`GET ${P}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${P}/source`]: () => ({ content: "mine", sha256: "x" }),
+    [`PUT ${P}/source`]: (body: any) => { const b = JSON.parse(body); wrote.push(b.path); assert.equal(b.content, MOTION_AGENT); return { ok: true }; },
+    [`POST ${P}/storage/upload-url`]: () => ({ direct: false }),
+    [`POST ${P}/storage`]: () => ({ ok: true, wrote: "x" }),
+    [`PUT ${P}/storage`]: () => ({ ok: true, wrote: "x" }),
+    [`POST ${P}/agents/cloud-motion/run`]: (body: any) => { asked = JSON.parse(body).task; return { runId: "run-m1" }; },
+    [`GET ${P}/runs/run-m1`]: () => ({ ...run("completed"), id: "run-m1" }),
+    [`GET ${P}/storage/download`]: () => (video === null ? failing(404, "not found") : video),
+  });
+  const go = (args: string[], input = "") => cli(["gateway", "cloud", ...args], { cwd: dir, input, env: { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: home } });
+  const r = await go(["motion", "launch", "logo.png"], "The logo, then «سلام».");
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(wrote, ["agents/cloud-motion/agent.md"]);
+  assert.match(asked, /«سلام»/);
+  const folder = /project\/storage\/(motion\/launch-[0-9a-f]{6})\/launch\.mp4/.exec(asked)?.[1];
+  assert.ok(folder, asked);
+  assert.match(asked, /^- logo\.png$/m);
+  assert.match(r.out, /Sent: the brief and 1 file\. It is paid/);
+
+  const none = await go(["wait", "run-m1"]);
+  assert.equal(none.code, 1);
+  assert.match(none.out, /It made no video/);
+  video = "MP4";
+  for (let i = 0; i < 2; i++) assert.match((await go(["wait", "run-m1"])).out, /The video is here: .*launch-2\.mp4/);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["launch-2.mp4", "launch.mp4", "logo.png"]);
+  assert.equal(fs.readFileSync(path.join(dir, "launch.mp4"), "utf8"), "the person's own");
+  assert.match(fs.readFileSync(path.join(dir, "launch-2.mp4"), "utf8"), /MP4/);
+
+  const before = s.seen.length;
+  fs.writeFileSync(path.join(dir, ".env"), "K=1");
+  for (const [args, input, why] of [
+    [["motion", "Launch!"], "x", /lowercase/], [["motion", "a"], "", /what should the video show/], [["motion", "a", ".env"], "x", /not a picture/],
+    [["motion", "a", "no.png"], "x", /is not there/], [["motion", "a", "logo.png", "./logo.png"], "x", /same name/],
+  ] as const) assert.match((await go([...args], input)).out, why);
+  assert.ok(!s.seen.slice(before).some((x: any) => x.method !== "GET"), "nothing was started");
+  await s.close();
+  const text = motionSkill("CloudAgent", "koder gateway");
+  assert.match(text, /koder gateway cloud motion <name>/);
+  assert.match(text, /each one is paid/);
+});
+
+test("/slides, /design and /whiteboard: the gallery's text, how to make the file here, and leave for that alone", async () => {
+  const { makeSkill } = await import("../src/claude-make.mjs");
+  const dir = tmp();
+  withCommands({}, dir, "koder gateway", "CloudAgent");
+  for (const name of ["slides", "design", "whiteboard"]) {
+    const file = fs.readFileSync(path.join(dir, "skills", name, "SKILL.md"), "utf8");
+    const [, head, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(file)!;
+    assert.match(head, new RegExp(`^name: ${name}$`, "m"));
+    assert.match(head, /^description: .{80,600}$/m);
+    assert.deepEqual([...head.matchAll(/Bash\(([^)]*)\)/g)].map((m) => m[1]), (name === "slides" ? ["pptx", "pdf", "png"] : ["pdf", "png"]).map((f) => `koder generate ${f}:*`));
+    assert.ok(body.includes(SKILL_MARK));
+    assert.match(body, /koder generate <.*--here/);
+    assert.doesNotMatch(file, /foldrun|FONT_LIST/i, "the brand is CloudAgent, and nothing is left to fill in");
+    assert.equal((body.match(/^name: /gm) ?? []).length, 0);
+    assert.match(makeSkill(name, "B", "koder gateway"), /B credits/);
+  }
+});

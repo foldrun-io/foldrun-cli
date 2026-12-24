@@ -9801,13 +9801,13 @@ async function cloudProject(/** @type {any} */ flags) {
 }
 
 async function cloudList(/** @type {any} */ flags) {
-  const { REVIEW_NAME, listText, readJobs } = await import("./claude-cloud.mjs");
+  const { MOTION_NAME, REVIEW_NAME, listText, readJobs } = await import("./claude-cloud.mjs");
   const url = cloudPlatform(flags);
   await sameOrganization(url, flags);
   const ws = await cloudProject(flags);
   let runs = [];
   try {
-    const got = await Promise.all([["coder", 15], [REVIEW_NAME, 15], ["scheduled", 5]].map(([a, n]) => remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs?agent=${a}&limit=${n}`)));
+    const got = await Promise.all([["coder", 15], [REVIEW_NAME, 15], [MOTION_NAME, 5], ["scheduled", 5]].map(([a, n]) => remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs?agent=${a}&limit=${n}`)));
     runs = [...new Map(got.flatMap((g) => (Array.isArray(g?.runs) ? g.runs : [])).map((r) => [r.id, r])).values()].sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")));
   } catch (err) {
     // No project yet is no job yet.
@@ -9872,8 +9872,9 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
     return 0;
   }
   if (what === "review") return cloudReview(url, flags, rest, exe);
+  if (what === "motion") return cloudMotion(url, flags, rest, exe);
   if (what === "schedule" || what === "unschedule") return cloudSchedule(url, flags, what, rest, exe);
-  if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list | review [base] | schedule <name> \"<cron>\" <time zone> | unschedule <name> | projects | project <name> | github");
+  if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list | review [base] | motion <name> [file]... | schedule <name> \"<cron>\" <time zone> | unschedule <name> | projects | project <name> | github");
   const id = rest[0];
   if (!id || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id)) throw new Error("which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
   const noted = readJobs(credentialsDir()).find((j) => j.id === id);
@@ -9903,6 +9904,12 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   }
   const steps = agentsOf(run).filter((/** @type {any} */ s) => !s.subagentOf);
   const last = steps.at(-1);
+  const answered = last?.result || last?.error || run.error || "";
+  if (noted?.makes && noted.ws === ws) {
+    const got = await bringMade(url, flags, noted, run);
+    console.log(endedText({ run, result: answered, ws, koder, patch: { status: "", files: [] }, dir: noted.dir, made: got.said }));
+    return got.ok ? 0 : 1;
+  }
   /** @type {{ status: string, reason?: string | null, files: string[] }} */
   let patch;
   try {
@@ -9911,8 +9918,64 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   } catch (err) { patch = { status: "unavailable", reason: String(/** @type {any} */ (err)?.message ?? err), files: [] }; }
   // The patch is of the whole repository, so it goes in from the top, wherever this was typed.
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
-  console.log(endedText({ run, result: last?.result || last?.error || run.error || "", ws, koder, patch, dir: top.status === 0 ? top.stdout.replace(/\r?\n$/, "") : null, from: noted?.dir }));
+  console.log(endedText({ run, result: answered, ws, koder, patch, dir: top.status === 0 ? top.stdout.replace(/\r?\n$/, "") : null, from: noted?.dir }));
   return run.status === "completed" ? 0 : 1;
+}
+
+/** `gateway cloud motion <name> [file]...`, the brief on stdin: a video made by an agent that renders it. Its files go
+ *  to a folder of its own in the project's storage, and the video comes back from there when the job is waited for. */
+async function cloudMotion(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string[]} */ rest, /** @type {string} */ exe) {
+  const { MOTION_AGENT, MOTION_FILES, MOTION_NAME, SCHEDULE_NAME, motionTask, noteJob, startedText } = await import("./claude-cloud.mjs");
+  const [name, ...files] = rest;
+  if (!name || !SCHEDULE_NAME.test(name)) throw new Error("foldrun gateway cloud motion <name> [file]..., with the brief on stdin; the name is lowercase letters, digits and dashes, 48 at most");
+  const task = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
+  if (!task) throw new Error("what should the video show? The brief goes on stdin");
+  if (files.length > 20) throw new Error("20 files at most");
+  const sent = files.map((f) => {
+    const at = path.basename(f);
+    if (!MOTION_FILES.test(at)) throw new Error(`${plainText(at)} is not a picture, a sound, a video or a font`);
+    let bytes;
+    try { bytes = fs.readFileSync(f); } catch { throw new Error(`${plainText(f)} is not there`); }
+    if (!bytes.length) throw new Error(`${plainText(at)} is empty`);
+    return { at, bytes };
+  });
+  if (new Set(sent.map((s) => s.at.toLowerCase())).size !== sent.length) throw new Error("two of the files have the same name: rename one");
+  if (sent.reduce((n, s) => n + s.bytes.length, 0) > 50 * 1024 * 1024) throw new Error("the files are over 50 MB together");
+  const ws = await readyCloudProject(url, flags);
+  await ensureCloudAgent(url, flags, ws, MOTION_NAME, MOTION_AGENT, "/motion");
+  const folder = `motion/${name}-${crypto.randomBytes(3).toString("hex")}`;
+  const file = `${name}.mp4`;
+  const token = await renewedToken(url, flags);
+  for (const s of sent) await uploadToStorage(url, token, ws, `${folder}/in/${s.at}`, s.bytes);
+  const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/${MOTION_NAME}/run`, { method: "POST", body: JSON.stringify({ task: motionTask({ task, folder, file, sent: sent.map((s) => s.at) }) }) });
+  if (!body?.runId) throw new Error("the platform started no run");
+  const page = `${appFor(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}`;
+  try { noteJob(credentialsDir(), { id: body.runId, ws, task: `video: ${name}`, dir: process.cwd(), at: Date.now(), makes: { path: `${folder}/${file}`, file } }); } catch { console.log(`This computer could not note the job, so the video will not come here by itself: ${page} has it.`); }
+  console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `the brief${sent.length ? ` and ${sent.length} file${sent.length === 1 ? "" : "s"}` : ""}`, exe, page, git: false }));
+  return 0;
+}
+
+/** The file a job was asked for, from the project's storage into the folder it was started in; never over another.
+ *  @param {string} url @param {any} flags @param {import("./claude-cloud.mjs").CloudJobNote} job @param {any} run */
+async function bringMade(url, flags, job, run) {
+  const { path: from, file } = /** @type {{ path: string, file: string }} */ (job.makes);
+  const folder = `project/storage/${path.posix.dirname(from)}`;
+  const kept = `It worked in ${folder}; name that folder in the brief of a change.`;
+  // The note is a file on this computer: only a name of the kind it was written with is made here.
+  if (!/^[a-z0-9][a-z0-9-]*\.mp4$/.test(file)) return { ok: false, said: "The note of this job cannot be read, so its video stays in the project." };
+  const res = await remoteFetch(url, `/v1/projects/${enc(job.ws)}/storage/download?path=${enc(from)}`, {}, { token: await renewedToken(url, flags), seconds: 600 });
+  if (!res.ok) {
+    await res.body?.cancel();
+    if (res.status === 404) return { ok: false, said: run.status === "completed" ? `It made no video. ${kept}` : `It stopped before there was a video. ${kept}` };
+    return { ok: false, said: `The video is made but did not come here (HTTP ${res.status}): run the wait again. ${kept}` };
+  }
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (!fs.existsSync(job.dir)) return { ok: false, said: `The folder it was started in is gone (${plainText(job.dir)}), so the video stays in the project. ${kept}` };
+  // Waited for twice, the same video is not saved twice.
+  const free = [file, ...Array.from({ length: 98 }, (_, i) => file.replace(/\.mp4$/, `-${i + 2}.mp4`))].map((n) => path.join(job.dir, n)).find((f) => !fs.existsSync(f) || (fs.statSync(f).size === bytes.length && fs.readFileSync(f).equals(bytes)));
+  if (!free) return { ok: false, said: `There are too many files called ${file} here, so the video stays in the project. ${kept}` };
+  if (!fs.existsSync(free)) fs.writeFileSync(free, bytes, { flag: "wx" });
+  return { ok: true, said: `The video is here: ${plainText(free)} (${humanBytes(bytes.length)})\n${kept}` };
 }
 
 /** `gateway cloud review [base]`, a note on stdin: the folder and its change since `base` (else the main branch), to

@@ -1117,7 +1117,8 @@ test("the skills of commands that act never run them: with hooks off they say wh
   withCommands({}, d, "koder gateway", "CloudAgent");
   for (const c of CLAUDE_COMMANDS) {
     const text = fs.readFileSync(path.join(d, "skills", c.name, "SKILL.md"), "utf8");
-    assert.match(text, /disable-model-invocation: true/);
+    // Those that make a small file may also be used when the person asks in words of their own.
+    assert.equal(/^disable-model-invocation: true$/m.test(text), !c.makes, c.name);
     assert.equal(text.includes("!`"), c.reads === true, c.name);
   }
   assert.doesNotMatch(fs.readFileSync(path.join(d, "skills", "bug", "SKILL.md"), "utf8"), /\$ARGUMENTS/);

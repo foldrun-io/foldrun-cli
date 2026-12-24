@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { limitNow, plain, num } from "./claude-usage.mjs";
 import { makeSkill, skillDescription } from "./claude-make.mjs";
-import { autofixSkill, cloudSkill, remoteEnvSkill, reviewSkill, scheduleSkill, teleportSkill, webSetupSkill } from "./claude-cloud.mjs";
+import { autofixSkill, cloudSkill, motionSkill, remoteEnvSkill, reviewSkill, scheduleSkill, teleportSkill, webSetupSkill } from "./claude-cloud.mjs";
 
 /**
  * One command in Claude Code. `run` is the `koder gateway <run>` that answers it from the hook; `reads`: that command
@@ -43,6 +43,7 @@ export const CLAUDE_COMMANDS = Object.freeze([
   { name: "web-setup", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
   { name: "install-github-app", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
   { name: "ultrareview", description: (b) => `A deep code review of this branch in ${b}'s cloud`, hint: "[pull request or base branch]", run: "cloud", body: reviewSkill, allow: ["cloud wait"] },
+  { name: "motion", description: (b) => `Make a short video or an animation in ${b}'s cloud`, hint: "[what it should show]", run: "cloud", body: motionSkill, allow: ["cloud wait"] },
   ...["slides", "design", "whiteboard"].map((name) => ({
     name, description: () => skillDescription(name), hint: { slides: "[what the deck is about]", design: "[what to design]" }[name] ?? "[what to draw]",
     body: (/** @type {string} */ brand, /** @type {string} */ exe) => makeSkill(name, brand, exe), makes: name === "slides" ? ["pptx", "pdf", "png"] : ["pdf", "png"],
