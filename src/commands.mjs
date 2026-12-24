@@ -9737,10 +9737,18 @@ async function cloudList(/** @type {any} */ flags) {
  */
 async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ flags) {
   const [what, ...rest] = words;
+  // Claude Code may run wait and list without asking the person, so what Claude reads could choose their flags: only
+  // the project may be named. An address, a key, a profile or a file never, or the sign-in could be sent elsewhere.
+  const more = Object.keys(flags).filter((k) => k !== "to" && flags[k] !== undefined);
+  if (more.length) throw new Error(`foldrun gateway cloud takes no ${more.map((k) => `--${plainText(k)}`).join(", ")}: it works with the platform this computer is signed in to`);
+  if (flags.to !== undefined && !(typeof flags.to === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(flags.to))) throw new Error("--to needs a project name, e.g. --to my-project");
+  if ((what === "list" && rest.length) || (what === "wait" && rest.length !== 1)) throw new Error(what === "list" ? "foldrun gateway cloud list takes nothing more" : "which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
   if (what === "list") { console.log(await cloudList(flags)); return 0; }
   const { endedText, startedText, noteJob, readJobs } = await import("./claude-cloud.mjs");
   const url = platformFor(flags, "gateway cloud");
+  // "koder gateway", as Claude Code's settings name it; its other commands are beside `gateway`, not under it.
   const exe = shownCommand(gatewayExe(statusLineCommand()));
+  const koder = exe.replace(/ gateway$/, "");
   if (what === "start") {
     const task = (rest.join(" ") || (process.stdin.isTTY ? "" : await readAllStdin())).trim();
     if (!task) throw new Error('what should be done? `foldrun gateway cloud start "<task>"`, or the task on stdin');
@@ -9757,7 +9765,7 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
     // Only a memory of what was asked: a job that started is never said to have failed for it.
     try { noteJob(credentialsDir(), { id: body.runId, ws, task: task.slice(0, 300), dir, at: Date.now() }); } catch { /* the list then has no title for it */ }
     sentNotes(left, unscanned);
-    console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `${packed.files} files of ${plainText(dir)}`, exe: `${exe} gateway`, page: `${appFor(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}` }));
+    console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `${packed.files} file${packed.files === 1 ? "" : "s"} of ${plainText(dir)}`, exe, page: `${appFor(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}` }));
     return 0;
   }
   if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list");
@@ -9795,7 +9803,7 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
     const p = await runPatch(url, flags, ws, run, undefined);
     patch = { status: p.status, reason: p.reason, files: p.status === "changed" ? patchSummaryLines(p.meta).map((l) => plainText(l).trim()) : [] };
   } catch (err) { patch = { status: "unavailable", reason: String(/** @type {any} */ (err)?.message ?? err), files: [] }; }
-  console.log(endedText({ run, result: last?.result || last?.error || run.error || "", ws, koder: exe, patch }));
+  console.log(endedText({ run, result: last?.result || last?.error || run.error || "", ws, koder, patch }));
   return run.status === "completed" ? 0 : 1;
 }
 

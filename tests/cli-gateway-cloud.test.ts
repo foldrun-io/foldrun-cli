@@ -10,8 +10,10 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { cloudSkill, endedText, jobState, listText, noteJob, readJobs, teleportSkill } from "../src/claude-cloud.mjs";
 import { CLAUDE_COMMANDS, SKILL_MARK, withCommands } from "../src/claude-commands.mjs";
-import { serve, at, failing } from "./fake-platform.ts";
+import { serve, cli, failing } from "./fake-platform.ts";
 
+/** As from Claude Code: signed in, and no flag that says where or as whom. */
+const signed = (url: string, args: string[], cwd?: string) => cli(["gateway", "cloud", ...args], { cwd, env: { FOLDRUN_URL: url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: tmp() } });
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "claude-cloud-")));
 const P = "/v1/projects/claude-code";
 const run = (status: string, more = {}) => ({ id: "run-c1", flow: "adhoc:coder", status, startedAt: "2026-12-24T01:00:00.000Z", steps: [{ agent: "coder", group: 1, status, attempts: 1, costUsd: 0.1, events: [], result: "Fixed the login check." }], ...more });
@@ -78,14 +80,13 @@ test("start sends the repository and the task, makes the project once, and answe
     [`POST ${P}/snapshots`]: () => ({ snapshotId: "a".repeat(64) }),
     [`POST ${P}/agents/coder/run`]: () => ({ ok: true, runId: "run-c1" }),
   });
-  const was = process.cwd();
-  process.chdir(path.join(dir, "sub"));
-  let r;
-  try { r = await at(s.url, "gateway", "cloud", "start", "fix the login"); } finally { process.chdir(was); }
+  const r = await signed(s.url, ["start", "fix the login"], path.join(dir, "sub"));
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /cloud: run-c1/);
-  assert.match(r.out, /cloud wait run-c1 --to claude-code/);
+  assert.match(r.out, /^Wait for it: {2}\S.* gateway cloud wait run-c1 --to claude-code$/m);
+  assert.doesNotMatch(r.out, /gateway gateway/);
+  assert.match(r.out, /Sent: 1 file of /);
   assert.equal(made, 0);
   const body = JSON.parse(s.seen.find((x: any) => x.url.includes("/agents/coder/run"))!.body);
   assert.deepEqual(body, { task: "fix the login", snapshot: "a".repeat(64) });
@@ -94,12 +95,44 @@ test("start sends the repository and the task, makes the project once, and answe
 test("wait outlives a lost connection, then says the answer; a job that is gone is said once", async () => {
   let asked = 0;
   const s = await serve({ [`GET ${P}/runs/run-c1`]: () => (++asked === 1 ? failing(503, { error: "busy" }) : run("completed")) });
-  const r = await at(s.url, "gateway", "cloud", "wait", "run-c1");
+  const r = await signed(s.url, ["wait", "run-c1"]);
   assert.equal(r.code, 0, r.out);
   assert.ok(asked >= 3, `asked ${asked}`);
   assert.match(r.out, /Fixed the login check\./);
-  const gone = await at(s.url, "gateway", "cloud", "wait", "run-none");
+  const gone = await signed(s.url, ["wait", "run-none"]);
   s.close();
   assert.equal(gone.code, 1);
   assert.match(gone.out, /the run is gone/);
+});
+
+test("wait prints the changes and the commands to see and apply them, as they can be typed", async () => {
+  const s = await serve({
+    [`GET ${P}/runs/run-c1`]: () => run("completed", { snapshot: { id: "a".repeat(64) } }),
+    [`GET ${P}/runs/run-c1/archive`]: () => ({ status: "changed", modified: ["a.js"], added: [], deleted: [] }),
+  });
+  const r = await signed(s.url, ["wait", "run-c1"]);
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^ {2}M a\.js$/m);
+  assert.match(r.out, /^Apply them: +\S.* report run-c1 patch --to claude-code --apply --yes$/m);
+  assert.doesNotMatch(r.out, /gateway/);
+});
+
+test("what Claude may run unasked takes a job id and a project, nothing else: no address, key, profile or file, and nothing is sent", async () => {
+  const here = await serve({ [`GET ${P}/runs/run-c1`]: () => run("completed"), [`GET ${P}/runs`]: () => ({ runs: [] }) });
+  const elsewhere = await serve({});
+  const out = path.join(tmp(), "out.txt");
+  const extra = [["--url", elsewhere.url], [`--url=${elsewhere.url}`], ["--token", "stolen"], ["--profile", "other"], ["--out", out], ["--output", out], ["-o", out], ["--file", out], ["--dir", tmp()], ["--json"], ["--yes"], ["--apply"], ["--timeout", "1"], ["--", "--url", elsewhere.url]];
+  await Promise.all([["wait", "run-c1"], ["list"]].flatMap((c) => extra.map(async (e) => {
+    const r = await signed(here.url, [...c, ...e]);
+    assert.notEqual(r.code, 0, `${c.join(" ")} ${e.join(" ")}: ${r.out}`);
+    assert.doesNotMatch(r.out, /Fixed the login check|No cloud jobs/);
+  })));
+  for (const bad of [["wait", "../x"], ["wait", "a b"], ["wait", "run-c1", "run-c2"], ["wait"], ["list", "x"], ["wait", "run-c1", "--to", "../../keys"], ["wait", "run-c1", "--to", "a?b"]]) assert.notEqual((await signed(here.url, bad)).code, 0, bad.join(" "));
+  assert.equal(elsewhere.seen.length, 0);
+  assert.equal(here.seen.length, 0);
+  assert.equal(fs.existsSync(out), false);
+  assert.equal((await signed(here.url, ["wait", "run-c1", "--to", "claude-code"])).code, 0);
+  here.close();
+  elsewhere.close();
 });
