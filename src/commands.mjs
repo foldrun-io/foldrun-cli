@@ -384,6 +384,8 @@ async function init(root, from, flags = {}) {
     const files = await workspaceFiles(path.basename(path.resolve(root)), from);
     writeFiles(root, files);
     syncWorkspaceBundles(root);
+    writeInitMark(path.resolve(root));
+    ignoreFoldrunDir(path.resolve(root)); // a --from template may bring no .gitignore
     // The account scope, one directory up — the same place libraryDir points
     // for a flat workspace, so `my-desk/` ends up beside the `AGENTS.md` that
     // covers it. accountDir cannot answer here: nothing has pinned this
@@ -419,6 +421,7 @@ async function init(root, from, flags = {}) {
   writeFiles(account, accountLevel);
   writeFiles(wsDir, files);
   syncWorkspaceBundles(wsDir);
+  writeInitMark(wsDir);
   // What a coding agent reads first (guide.mjs): the managed block in
   // AGENTS.md pointing at the docs that ship with this CLI, and CLAUDE.md
   // importing it — the arrangement create-next-app makes.
@@ -10254,8 +10257,6 @@ function writeStamp(layout, url, workspace, files, { pulled = false } = {}) {
   all[key][workspace] = {
     at: new Date().toISOString(),
     ...(pulled ? { pulled } : {}),
-    // Two organizations on one platform may each have a project of this name.
-    ...(url && identityOrganization ? { organization: identityOrganization } : {}),
     files: Object.fromEntries(files.map((f) => [f.path, digest(fileContent(f))])),
   };
   try {
@@ -10266,25 +10267,54 @@ function writeStamp(layout, url, workspace, files, { pulled = false } = {}) {
   }
 }
 
-/** Has this folder been deployed to, or pulled from, this very project? Call
- *  after deployIdentity: a stamp from before it named the organization counts. */
-function linkedTo(layout, url, workspace) {
-  const stamp = layout && readStamps(layout)[url]?.[workspace];
-  return Boolean(stamp) && (!stamp.organization || !identityOrganization || stamp.organization === identityOrganization);
+/**
+ * The mark `init` leaves in a project folder it made: which projects that
+ * folder has been deployed to or pulled from since. It lives in the project's
+ * own folder, so it goes when the folder does: a folder made again under the
+ * same name is a new one, whatever the link file says. A folder with no mark (a
+ * clone, a copy without .foldrun/, one from before the mark) is never asked.
+ */
+const initMark = (/** @type {string} */ dir) => path.join(dir, ".foldrun", "init.json");
+function writeInitMark(/** @type {string} */ dir, /** @type {Record<string, string | null>} */ links = {}) {
+  try {
+    fs.mkdirSync(path.dirname(initMark(dir)), { recursive: true });
+    fs.writeFileSync(initMark(dir), JSON.stringify({ links }, null, 2));
+  } catch {
+    /* unwritable: a deploy from it asks as little, or as much, as before */
+  }
+}
+/** @returns {Record<string, string | null> | null} null for a folder `init` did not make */
+function initLinks(/** @type {string | undefined} */ dir) {
+  try {
+    return JSON.parse(fs.readFileSync(initMark(dir ?? ""), "utf8")).links ?? {};
+  } catch {
+    return null;
+  }
+}
+/** After deployIdentity: two organizations may each have a project of one name. */
+function noteLink(/** @type {string | undefined} */ dir, /** @type {string} */ url, /** @type {string} */ workspace) {
+  const links = initLinks(dir);
+  if (dir && links) writeInitMark(dir, { ...links, [`${url} ${workspace}`]: identityOrganization });
+}
+/** Made by `init`, and never deployed to or pulled from this very project. */
+function unlinked(/** @type {string | undefined} */ dir, /** @type {string} */ url, /** @type {string} */ workspace) {
+  const links = initLinks(dir);
+  if (!links) return false;
+  const organization = links[`${url} ${workspace}`];
+  return organization === undefined || Boolean(organization && identityOrganization && organization !== identityOrganization);
 }
 
-/**
- * A deploy nobody is watching, from source that is kept somewhere: a CI job, a
- * script that names its commit, or a token used on a folder that is committed.
- * Its checkout is new every time, so it never has a stamp, and it must go on
- * working. A token alone does not say it: people export one in their own shell,
- * where a coding agent then works in a folder it has just made.
- */
-function deploysFromSource(flags, from) {
-  const ci = env("CI");
-  if ((ci && !/^(0|false)$/i.test(ci)) || typeof flags.commit === "string") return true;
-  if (!from || !(typeof flags.token === "string" || env("FOLDRUN_TOKEN"))) return false;
-  return spawnSync("git", ["-C", from, "rev-parse", "--verify", "--quiet", "HEAD:./"], { stdio: "ignore" }).status === 0;
+/** Keep `.foldrun/` out of git, as init's .gitignore does: one line added, the rest as the person wrote it. */
+function ignoreFoldrunDir(/** @type {string} */ dir) {
+  const file = path.join(dir, ".gitignore");
+  try {
+    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+    if (/^\/?\.foldrun\/?[ \t]*\r?$/m.test(text)) return;
+    const nl = text.includes("\r\n") ? "\r\n" : "\n";
+    fs.appendFileSync(file, `${text && !text.endsWith("\n") ? nl : ""}.foldrun/${nl}`);
+  } catch {
+    /* unwritable: the folder is as it was */
+  }
 }
 
 const digest = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -10502,11 +10532,17 @@ async function deployAccount(layout, flags, only) {
     }));
   }
 
+  // --to renames the destination. Only when there is one thing to name: a
+  // whole account cannot be squeezed into one workspace on the other side.
+  const destOf = (/** @type {{ name: string }} */ ws) => (tree.workspaces.length === 1 && typeof flags.to === "string" ? flags.to : ws.name);
+  if (url && !dry && !(await confirmFirstDeploys(url, tree.workspaces.map((ws) => ({ dir: ws.dir, workspace: destOf(ws), files: ws.files })), flags))) {
+    console.log(`  ${c.amber("·")} nothing was deployed\n`);
+    return 1;
+  }
+
   let worst = 0;
   for (const ws of tree.workspaces) {
-    // --to renames the destination. Only when there is one thing to name: a
-    // whole account cannot be squeezed into one workspace on the other side.
-    const dest = tree.workspaces.length === 1 && typeof flags.to === "string" ? flags.to : ws.name;
+    const dest = destOf(ws);
     const code = await deployOne(url, tenant, dest, ws.files, flags, layout, ws.dir);
     worst = Math.max(worst, code);
   }
@@ -10592,21 +10628,50 @@ async function confirmRemovals(workspace, removed, flags) {
   return confirmed(flags, "a deploy that deletes files", `delete ${removed.length} file${removed.length === 1 ? "" : "s"} from ${workspace}? [y/N] `);
 }
 
-/** The first deploy from this folder into a project that has files of its own:
- *  the same name is not a link, and a new folder's agents would replace that
- *  project's unasked. Throws without a terminal and without --yes. */
-async function confirmFirstDeploy(url, workspace, updated, flags) {
-  const n = `${updated.length} file${updated.length === 1 ? "" : "s"}`;
-  console.log(`\n  ${c.red(`${workspace} already exists`)} on ${url}, and this folder has never been deployed to it or pulled from it.`);
-  console.log(`  ${n} there would be REPLACED:`);
-  for (const f of updated.slice(0, 20)) console.log(`    ${c.red("~")} ${f}`);
-  if (updated.length > 20) console.log(`    ${c.dim(`… and ${updated.length - 20} more`)}`);
+/** An AGENTS.md nobody has written in yet: what `init` or the dashboard's Create project puts there. */
+async function untouchedProjectMd(url, flags, workspace) {
+  const { starterFiles, blankWorkspaceFiles } = /** @type {any} */ (await core());
+  let text;
+  try {
+    text = String((await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(workspace)}/source?path=AGENTS.md`)).content ?? "");
+  } catch {
+    return false; // unreadable: what it holds is not known, so it is asked about
+  }
+  return [starterFiles, blankWorkspaceFiles].some((make) => make && onlyInitTemplate(text, (name) => make(name).find((/** @type {{ path: string }} */ f) => f.path === "AGENTS.md")?.content ?? ""));
+}
+
+/**
+ * Folders `init` just made, going into projects that are already there: the
+ * same name is not a link, and a new folder's agents would replace that
+ * project's unasked. Every project is looked at before any is deployed, and
+ * one question covers them all. Throws without a terminal and without --yes:
+ * a coding agent's shell, whatever CI or token it has set.
+ * @param {{ dir?: string, workspace: string, files: any[] }[]} going
+ */
+async function confirmFirstDeploys(url, going, flags) {
+  if (!going.some((g) => initLinks(g.dir))) return true;
+  await deployIdentity(url, flags);
+  const over = [];
+  for (const g of going) {
+    if (!unlinked(g.dir, url, g.workspace)) continue;
+    const { updated } = await deployOverHttp(url, g.workspace, g.files, { ...flags, "dry-run": true });
+    if (!updated.length || (updated.every((/** @type {string} */ f) => f === "AGENTS.md") && (await untouchedProjectMd(url, flags, g.workspace)))) continue;
+    over.push({ workspace: g.workspace, updated });
+  }
+  if (!over.length) return true;
+  for (const { workspace, updated } of over) {
+    console.log(`\n  ${c.red(`${workspace} already exists`)} on ${url}, and this folder has never been deployed to it or pulled from it.`);
+    console.log(`  ${updated.length} file${updated.length === 1 ? "" : "s"} there would be REPLACED:`);
+    for (const f of updated.slice(0, 20)) console.log(`    ${c.red("~")} ${f}`);
+    if (updated.length > 20) console.log(`    ${c.dim(`… and ${updated.length - 20} more`)}`);
+  }
+  const names = over.map((o) => o.workspace).join(", ");
   if (flags.yes !== true && !process.stdin.isTTY) {
     throw new Error(
-      `${workspace} was not deployed: a project with that name already exists. For a new project use another name (\`foldrun deploy ${workspace} --to <new-name>\`); to change that one, run \`foldrun pull ${workspace}\` in an empty folder and work there. --yes replaces its files`,
+      `nothing was deployed: ${names} already exist${over.length === 1 ? "s" : ""}. For a new project use another name (\`foldrun deploy ${over[0].workspace} --to <new-name>\`); to change that one, run \`foldrun pull ${over[0].workspace}\` in an empty folder and work there. --yes replaces its files`,
     );
   }
-  return confirmed(flags, "a deploy into a project that already exists", `replace ${n} in ${workspace}? [y/N] `);
+  return confirmed(flags, "a deploy into a project that already exists", `replace these files in ${names}? [y/N] `);
 }
 
 /** One workspace, pushed and reported. Extracted so the account loop and the
@@ -10631,8 +10696,8 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   // log with no question asked. So: plan first, name the destination, and a
   // deploy that REMOVES anything needs a yes — or --yes, which is the only
   // way through without a terminal (an AI session or a script is not one).
-  // A deploy that only adds or changes files goes straight on, except a
-  // folder's first one into a project that is already there (confirmFirstDeploy).
+  // A deploy that only adds or changes files goes straight on, as before
+  // (a new folder's first one is asked about earlier: confirmFirstDeploys).
   //
   // The yes is to THAT list. A run can write new storage/ outputs between
   // the question and the deploy, and the deploy used to remove whatever was
@@ -10646,12 +10711,6 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   if (!flags["dry-run"]) {
     const preview = url ? await deployOverHttp(url, workspace, files, { ...flags, "dry-run": true }) : planDeploy(tenant, workspace, files);
     if (url) console.log(`\n  ${c.dim("deploying to")} ${c.bold(url)} ${c.dim("as")} ${await deployIdentity(url, flags)}`);
-    // AGENTS.md alone is what a project just made in the dashboard has.
-    const over = preview.updated.filter((f) => f !== "AGENTS.md");
-    if (url && over.length && !linkedTo(layout, url, workspace) && !deploysFromSource(flags, from) && !(await confirmFirstDeploy(url, workspace, preview.updated, flags))) {
-      console.log(`  ${c.amber("·")} ${workspace} not deployed — nothing was changed\n`);
-      return 1;
-    }
     if (preview.removed.length && !(await confirmRemovals(workspace, preview.removed, flags))) {
       console.log(`  ${c.amber("·")} ${workspace} not deployed — nothing was changed\n`);
       return 1;
@@ -10733,6 +10792,7 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   if (origin.status === 0 && origin.stdout.trim() === repositoryUrl(chosenProfile(flags))) console.log("    A git push to main also deploys your changes.");
   if (plan.nextPushReplaces) console.log("    The next push to the linked branch will replace this project source.");
   if (layout) writeStamp(layout, url, workspace, files);
+  if (url) noteLink(from, url, workspace);
   // The environments the agents need are built on the platform as the deploy
   // lands; wait for them here so a package that will not install is heard
   // now, not from the first scheduled run. --no-runtimes skips the wait.
@@ -11136,6 +11196,8 @@ async function pullCmd(layout, flags, only) {
   // The folder now holds these projects' own files: its next deploy is theirs.
   await deployIdentity(url, flags);
   names.forEach((name, i) => writeStamp({ accountRoot: root }, url, name, [...fetched[i]].map(([rel, content]) => ({ path: rel, content })), { pulled: true }));
+  for (const name of names) noteLink(path.join(wsRoot, name), url, name);
+  ignoreFoldrunDir(root);
   console.log(
     `\n  ${c.green("✓")} pulled ${names.length} project${names.length === 1 ? "" : "s"} from ${url}  ` +
       c.dim(`${written} file${written === 1 ? "" : "s"} written, ${incoming.length - written} already current`),
