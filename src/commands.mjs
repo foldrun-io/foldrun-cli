@@ -9661,6 +9661,11 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   if (what === "cloud") {
     if (!hook) return gatewayCloud(words, flags);
     // With a task Claude has to do it: no answer from the hook lets the skill through.
+    const typedArgs = String(typed?.command_args ?? "").trim();
+    // Two that need no thought: answered here, with no model call.
+    if (typed?.command_name === "remote-env" || typed?.command_name === "web-setup") {
+      try { return say(typed.command_name === "web-setup" ? await cloudGithub(flags) : await cloudEnv(flags, typedArgs || undefined)); } catch (e) { return say(plainText(String(/** @type {any} */ (e)?.message ?? e)).slice(0, 400)); }
+    }
     if ((typed?.command_name ?? "cloud") !== "cloud" || String(typed?.command_args ?? "").trim()) return 0;
     try { return say(await cloudList(flags)); } catch (e) { return say(`The cloud jobs could not be listed: ${plainText(String(/** @type {any} */ (e)?.message ?? e)).slice(0, 400)}`); }
   }
@@ -9708,6 +9713,30 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
 }
 
 /** The project Claude Code's cloud jobs run in. */
+/** `/remote-env`: the project cloud jobs run in, shown or chosen. Only one that is there, or the usual one. */
+async function cloudEnv(/** @type {any} */ flags, /** @type {string | undefined} */ name) {
+  const { CLOUD_PROJECT, envText, noteEnv } = await import("./claude-cloud.mjs");
+  const url = cloudPlatform(flags);
+  const projects = await remoteWorkspaceNames(url, flags);
+  const brand = wordsBrand().name;
+  if (!name) return envText({ brand, now: await cloudProject(flags), projects });
+  if (name !== CLOUD_PROJECT && !projects.includes(name)) throw new Error(`there is no project ${plainText(name).slice(0, 128)} in this organization; /remote-env shows them`);
+  noteEnv(credentialsDir(), { ws: name, url });
+  return `${brand} cloud jobs run in ${name} from now on.`;
+}
+
+/** `/web-setup`: what GitHub is connected, and the address that connects it. The person opens it, signed in as themselves. */
+async function cloudGithub(/** @type {any} */ flags) {
+  const url = cloudPlatform(flags);
+  const brand = wordsBrand().name;
+  const { connections = [], offered = {} } = await remoteCall(url, flags, "/v1/repos/connections");
+  const on = connections.filter((/** @type {any} */ x) => x.provider === "github" && !x.suspendedAt).map((/** @type {any} */ x) => plainText(String(x.account ?? x.externalId)));
+  if (offered.github === false) return on.length ? `GitHub is connected to ${brand}: ${on.join(", ")}` : `${brand} does not offer GitHub yet.`;
+  const r = await remoteCall(url, flags, "/v1/repos/connections", { method: "POST", body: JSON.stringify({ provider: "github" }) });
+  return [...(on.length ? [`GitHub is connected to ${brand}: ${on.join(", ")}`, "", "To add another account or more repositories, open this"] : [`To connect GitHub to ${brand}, open this`]),
+    "in the browser where you are signed in, as yourself (it works for 30 minutes):", "", `  ${plainText(String(r.url))}`].join("\n");
+}
+
 /** The platform `/cloud` works with: the one signed in to, and the same Claude Code runs on, or another account pays. */
 function cloudPlatform(/** @type {any} */ flags) {
   const url = remoteUrl(flags);
@@ -9720,7 +9749,9 @@ function cloudPlatform(/** @type {any} */ flags) {
 
 async function cloudProject(/** @type {any} */ flags) {
   if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("--to needs a project name, e.g. --to my-project");
-  return flags.to ?? (await import("./claude-cloud.mjs")).CLOUD_PROJECT;
+  const { CLOUD_PROJECT, readEnv } = await import("./claude-cloud.mjs");
+  const chosen = readEnv(credentialsDir());
+  return flags.to ?? (chosen && chosen.url === remoteUrl(flags) ? chosen.ws : CLOUD_PROJECT);
 }
 
 async function cloudList(/** @type {any} */ flags) {
@@ -9759,6 +9790,16 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   if (flags.to !== undefined && !(typeof flags.to === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(flags.to))) throw new Error("--to needs a project name, e.g. --to my-project");
   if ((what === "list" && rest.length) || (what === "wait" && rest.length !== 1)) throw new Error(what === "list" ? "foldrun gateway cloud list takes nothing more" : "which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
   if (what === "list") { console.log(await cloudList(flags)); return 0; }
+  if (what === "projects" || what === "project") {
+    if (rest.length !== (what === "project" ? 1 : 0)) throw new Error("foldrun gateway cloud projects | project <name>");
+    console.log(await cloudEnv(flags, rest[0]));
+    return 0;
+  }
+  if (what === "github") {
+    if (rest.length) throw new Error("foldrun gateway cloud github takes nothing more");
+    console.log(await cloudGithub(flags));
+    return 0;
+  }
   const { endedText, startedText, noteJob, readJobs } = await import("./claude-cloud.mjs");
   const url = cloudPlatform(flags);
   // "koder gateway", as Claude Code's settings name it; its other commands are beside `gateway`, not under it.
@@ -9784,7 +9825,7 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
     return 0;
   }
   if (what === "schedule" || what === "unschedule") return cloudSchedule(url, flags, what, rest, exe);
-  if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list | schedule <name> \"<cron>\" <time zone> | unschedule <name>");
+  if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list | schedule <name> \"<cron>\" <time zone> | unschedule <name> | projects | project <name> | github");
   const id = rest[0];
   if (!id || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id)) throw new Error("which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
   const ws = typeof flags.to === "string" ? flags.to : readJobs(credentialsDir()).find((j) => j.id === id)?.ws ?? (await cloudProject(flags));

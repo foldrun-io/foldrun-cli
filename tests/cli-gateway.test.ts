@@ -22,7 +22,7 @@ import path from "node:path";
 }
 
 /** What `/usage` in Claude Code is set to (claude-route.mjs withUsage). */
-const OURS: [string, string][] = [["usage", "usage"], ["status", "status"], ["upgrade", "upgrade"], ["usage-credits", "upgrade"], ["feedback", "feedback"], ["bug", "feedback"], ["login", "login"], ["logout", "logout"], ["cloud", "cloud"], ["teleport", "cloud"], ["schedule", "cloud"]];
+const OURS: [string, string][] = [["usage", "usage"], ["status", "status"], ["upgrade", "upgrade"], ["usage-credits", "upgrade"], ["feedback", "feedback"], ["bug", "feedback"], ["login", "login"], ["logout", "logout"], ["cloud", "cloud"], ["teleport", "cloud"], ["schedule", "cloud"], ["autofix-pr", "cloud"], ["remote-env", "cloud"], ["web-setup", "cloud"]];
 const hookOf = ([name, run]: [string, string]) => ({ matcher: name, hooks: [{ type: "command", command: `koder gateway ${run} --hook`, timeout: name === "login" ? 30 : 15 }] });
 const USAGE_HOOKS = { UserPromptExpansion: OURS.map(hookOf) };
 const NOT_USAGE = OURS.slice(1).map(hookOf);
