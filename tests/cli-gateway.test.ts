@@ -22,7 +22,10 @@ import path from "node:path";
 }
 
 /** What `/usage` in Claude Code is set to (claude-route.mjs withUsage). */
-const USAGE_HOOKS = { UserPromptExpansion: [{ matcher: "usage", hooks: [{ type: "command", command: "koder gateway usage --hook", timeout: 15 }] }] };
+const OURS: [string, string][] = [["usage", "usage"], ["status", "status"], ["upgrade", "upgrade"], ["usage-credits", "upgrade"], ["feedback", "feedback"], ["bug", "feedback"], ["login", "login"], ["logout", "logout"]];
+const hookOf = ([name, run]: [string, string]) => ({ matcher: name, hooks: [{ type: "command", command: `koder gateway ${run} --hook`, timeout: name === "login" ? 30 : 15 }] });
+const USAGE_HOOKS = { UserPromptExpansion: OURS.map(hookOf) };
+const NOT_USAGE = OURS.slice(1).map(hookOf);
 
 test("keys ls shows a gateway key's limits and what it has spent", async () => {
   const s = await serve({
@@ -90,6 +93,11 @@ test("keys create --model-access --claude-code writes the URL and key into a new
   });
   Object.assign(process.env, { CLAUDE_CONFIG_DIR: dir, FOLDRUN_HOME: home });
   const fetch = t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
+    // The models /model lists: asked of the address just given, with no key.
+    if (String(url) === "https://gateway.example.test/v1/pricing") {
+      assert.doesNotMatch(JSON.stringify(init), /fr_api|Bearer/);
+      return Response.json({});
+    }
     assert.equal(url.pathname, "/v1/keys");
     assert.equal(init.method, "POST");
     assert.deepEqual(JSON.parse(String(init.body)), { label: "laptop", role: "viewer", projects: [], expires: "90d", modelAccess: { capUsd: 20 } });
@@ -98,7 +106,7 @@ test("keys create --model-access --claude-code writes the URL and key into a new
   const output = t.mock.method(console, "log", () => {});
   const flags = { "model-access": true, "claude-code": true, cap: "20", url: "https://app.example.test", token: "k" };
   assert.equal(await run("keys", ["create", "laptop"], flags, undefined, undefined), 0);
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 2);
   const out = output.mock.calls.map((call) => call.arguments.join(" ")).join("\n");
   const file = path.join(dir, "settings.json");
   // FOL-402: what was written is recorded, so a later move of the address knows it is ours — never the key itself.
@@ -864,12 +872,12 @@ test("--claude-code puts /usage in Claude Code once, beside other hooks; a perso
     const r = await setup(d);
     assert.match(r.out, /your own \/usage was kept; `koder gateway usage` shows/);
     assert.equal(fs.readFileSync(path.join(d, ...own), "utf8"), "mine");
-    assert.equal(settings(d).hooks, undefined);
+    assert.deepEqual(settings(d).hooks, { UserPromptExpansion: NOT_USAGE }, "the others are still added");
   }
   // Their own written over ours since the last run: our hook goes too, or it would still answer in its place.
   fs.writeFileSync(path.join(dir, "skills", "usage", "SKILL.md"), "mine");
   assert.match((await setup(dir)).out, /your own \/usage was kept/);
-  assert.deepEqual(settings(dir).hooks, { Stop: stop, UserPromptExpansion: [theirs] });
+  assert.deepEqual(settings(dir).hooks, { Stop: stop, UserPromptExpansion: [theirs, ...NOT_USAGE] });
   // A write cut short is not a skill of theirs.
   fs.writeFileSync(path.join(dir, "skills", "usage", "SKILL.md"), "");
   assert.match((await setup(dir)).out, /\/usage in Claude Code shows/);
@@ -899,7 +907,7 @@ test("--claude-code puts /usage in Claude Code once, beside other hooks; a perso
   fs.writeFileSync(path.join(cfg, "commands", "usage.md"), "mine");
   process.env.PATH = `${path.join(old, "bin")}${path.delimiter}${was}`;
   try { await setup(cfg); } finally { process.env.PATH = was; }
-  assert.deepEqual(settings(cfg).hooks, { Stop: stop });
+  assert.deepEqual(settings(cfg).hooks, { Stop: stop, UserPromptExpansion: NOT_USAGE }, "what an earlier setup added for the others stays");
   const odd = fresh();
   fs.writeFileSync(path.join(odd, "settings.json"), JSON.stringify({ hooks: "?" }));
   assert.match((await setup(odd)).out, /\/usage could not be added/);
@@ -938,4 +946,170 @@ test("--claude-code puts /usage in after a self-update too: PATH names the insta
     s.close();
     fs.rmSync(d, { recursive: true, force: true });
   }
+});
+
+// The other commands about the account (24 Dec 2026), answered by our platform in place of Anthropic's.
+const ONE = {
+  metered: false, creditsPerUsd: 100, brand: "CloudAgent", plan: "Pro", topUpUrl: "https://dash.cloudagent.ir/dashboard/billing",
+  wallet: {
+    leftCredits: 2340, subscription: { leftCredits: 1840, ofCredits: 2500, endsAt: "2027-01-14T10:00:00.000Z" }, topUp: { leftCredits: 500, nextEndsAt: "2027-12-01T00:00:00.000Z", nextEndsCredits: 300 },
+    week: { leftCredits: 210, ofCredits: 600, resetsAt: "2026-12-24T00:00:00.000Z" }, claudeDiscount: 15, paidFrom: "subscription", limitReached: null,
+  },
+};
+
+test("usage text with one wallet: one unit, where the credits come from, the week, and who pays now", async () => {
+  const { usageText } = await import("../src/claude-usage.mjs");
+  const o = { now: NOW, timeZone: "Asia/Tehran" };
+  const said = usageText(ONE, o);
+  assert.equal(said, [
+    "CloudAgent · Pro plan",
+    "",
+    "  Credits         2,340 left",
+    "  From your plan  1,840 of 2,500 left · ends Thu 14 Jan, 13:30 (in 21d 12h)",
+    "  This week       210 of 600 left to use · resets Thu 24 Dec, 03:30 (in 2h 35m)",
+    "  From top-ups    500 left · 300 of them end Wed 1 Dec, 03:30 (in 342d 2h)",
+    "",
+    "  Claude is paid from your plan, 15x below Anthropic's price. Everything else is at the normal price.",
+    "",
+    "  Top up or see your plan: https://dash.cloudagent.ir/dashboard/billing",
+    "  Claude Code's own figures for this session: /cost",
+  ].join("\n"));
+  const w = ONE.wallet;
+  const at = (more: object) => usageText({ ...ONE, wallet: { ...w, ...more } }, o);
+  assert.match(at({ paidFrom: "top_up", limitReached: "week" }), /This week's limit is reached, so work goes on from your top-ups at the normal price until Thu 24 Dec, 03:30/);
+  assert.match(at({ paidFrom: "none", limitReached: "week" }), /This week's limit is reached\. It opens again Thu 24 Dec, 03:30 \(in 2h 35m\)\. A top-up lets you go on now/);
+  assert.match(at({ paidFrom: "none", limitReached: "period" }), /plan's credits are used up\. It opens again Thu 14 Jan/);
+  const none = usageText({ ...ONE, plan: undefined, brand: "foldrun", topUpUrl: "https://dash.foldrun.io/dashboard/billing", wallet: { leftCredits: 0, subscription: null, topUp: { leftCredits: 0, nextEndsAt: null, nextEndsCredits: null }, week: null, claudeDiscount: null, paidFrom: "none", limitReached: null } }, o);
+  assert.match(none, /no credits left\. Top up to go on/);
+  assert.doesNotMatch(none, /plan|week|subscription/i);
+  for (const t of [said, none, at({ paidFrom: "top_up" })]) assert.doesNotMatch(t, /subscription credit|NaN|undefined|null/i);
+});
+
+const ok = (body: unknown) => ({ ok: true, status: 200, body });
+const PLANS = { creditUsd: 0.01, plansSold: { foldrun: false, cloudagent: true }, subscriptions: [
+  { id: "starter", name: "Starter", priceUsd: 10, model: { weekUsd: 40, monthUsd: 100 } }, { id: "pro", name: "Pro", priceUsd: 25, model: { weekUsd: 90, monthUsd: 375 } },
+  { id: "max", name: "Max", priceUsd: 50, model: { weekUsd: 200, monthUsd: 850 } }, { id: "ultra", name: "Ultra", priceUsd: 100, model: { weekUsd: 420, monthUsd: 1800 } },
+] };
+
+test("upgrade text: the larger plans from the pricing answer, in today's figures or one wallet's; top-up alone where no plan is sold", async () => {
+  const { upgradeText } = await import("../src/claude-commands.mjs");
+  const o = { brand: "CloudAgent", brandId: "cloudagent", billing: "https://dash.cloudagent.ir/dashboard/billing", usage: ok(PRO), pricing: ok(PLANS) };
+  const now = upgradeText(o);
+  assert.match(now, /Larger plans:\n {4}Max +\$50 a month · Claude use worth \$850 a month at Anthropic's prices, up to \$200 a week\n {4}Ultra /);
+  assert.doesNotMatch(now, /Starter/);
+  assert.match(now, /\$1 is 100 credits[\s\S]+Upgrade or top up: https:\/\/dash\.cloudagent\.ir\/dashboard\/billing$/);
+  const one = { ...PLANS, subscriptions: PLANS.subscriptions.map((s, n) => ({ ...s, creditsPerMonth: s.priceUsd * 100, creditsPerWeek: [400, 600, 1175, 2330][n], claudeDiscount: [10, 15, 17, 18][n] })) };
+  assert.match(upgradeText({ ...o, usage: ok(ONE), pricing: ok(one) }), /Max +\$50 a month · 5,000 credits a month, up to 1,175 a week; Claude costs 17x less/);
+  assert.match(upgradeText({ ...o, usage: ok({ ...PRO, plan: "Ultra" }) }), /on the largest plan/);
+  const io = upgradeText({ ...o, brand: "foldrun", brandId: "foldrun", usage: ok({ creditsPerUsd: 100, brand: "foldrun", topUpUrl: "https://dash.foldrun.io/dashboard/billing" }) });
+  assert.doesNotMatch(io, /plan|Starter|subscription/i, "foldrun sells no plan");
+  assert.match(io, /Top up: https:\/\/dash\.foldrun\.io/);
+  assert.match(upgradeText({ ...o, usage: null, pricing: null }), /Top up: https:\/\/dash\.cloudagent\.ir/, "nothing answered: the page all the same");
+});
+
+test("status text: the account, the key by its first letters only, and what is down", async () => {
+  const { statusText } = await import("../src/claude-commands.mjs");
+  const o = { base: "https://api.cloudagent.ir", key: `fr_api_${"a1".repeat(24)}`, brand: "CloudAgent", version: "87.0.0", usage: ok(PRO), me: ok({ account: "acme", person: null, actor: { kind: "key", createdBy: "a@b.test" } }), service: ok({ description: "Degraded", components: [{ name: "Email", status: "degraded" }, { name: "Workers", status: "operational" }] }) };
+  const said = statusText(o);
+  assert.match(said, /Account +a@b\.test\n +Organization +acme\n +Plan +Pro\n +Key +fr_api_a1a1a… · working/);
+  assert.match(said, /Service +Degraded\n +Email: degraded\n/);
+  assert.ok(!said.includes(o.key) && !said.includes("Workers"));
+  assert.match(statusText({ ...o, usage: { ok: false, status: 401, body: { error: { message: "this key was revoked" } } }, me: null, service: null }), /refused: this key was revoked[\s\S]+could not be reached[\s\S]+\/login signs you in/);
+});
+
+test("gateway feedback --hook sends the person's words and nothing of the conversation; /bug is a bug; no words sends nothing", async () => {
+  const bodies: any[] = [];
+  const server = http.createServer(async (req, res) => {
+    let b = "";
+    for await (const c of req) b += c;
+    bodies.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(b) });
+    res.writeHead(201, { "content-type": "application/json" });
+    res.end(JSON.stringify({ id: "fb_1" }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const env = { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "fr_api_u", ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+  const typed = (command_name: string, command_args: string) => cli(["gateway", "feedback", "--hook"], { env, input: JSON.stringify({ session_id: "private-session", cwd: "/private/place", command_name, command_args }) });
+  const a = JSON.parse((await typed("feedback", "slow today; $(rm -rf x) `y`")).out);
+  assert.equal(a.decision, "block");
+  assert.match(a.reason, /Its number is fb_1/);
+  assert.equal(bodies[0].url, "/v1/feedback");
+  assert.equal(bodies[0].auth, "Bearer fr_api_u");
+  assert.equal(bodies[0].body.text, "slow today; $(rm -rf x) `y`");
+  assert.equal(bodies[0].body.kind, "feedback");
+  assert.doesNotMatch(JSON.stringify(bodies[0].body), /private/);
+  await typed("bug", "it broke");
+  assert.equal(bodies[1].body.kind, "bug");
+  assert.match(JSON.parse((await typed("bug", " ")).out).reason, /\/bug the answer stopped/);
+  assert.equal(bodies.length, 2);
+  server.close();
+  server.closeAllConnections();
+});
+
+test("the skills of commands that act never run them: with hooks off they say what to type in a terminal", async () => {
+  const { withCommands, CLAUDE_COMMANDS } = await import("../src/claude-commands.mjs");
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
+  withCommands({}, d, "koder gateway", "CloudAgent");
+  for (const c of CLAUDE_COMMANDS) {
+    const text = fs.readFileSync(path.join(d, "skills", c.name, "SKILL.md"), "utf8");
+    assert.match(text, /disable-model-invocation: true/);
+    assert.equal(text.includes("!`"), c.reads === true, c.name);
+  }
+  assert.doesNotMatch(fs.readFileSync(path.join(d, "skills", "bug", "SKILL.md"), "utf8"), /\$ARGUMENTS/);
+});
+
+test("model rows: every model we offer beside Claude's, priced in credits; a lineup of the person's own stays", async () => {
+  const { modelPicker, withModels } = await import("../src/claude-commands.mjs");
+  const price = (provider: string, model: string, i: number, o: number) => ({ provider, model, inputPerMTok: i, outputPerMTok: o });
+  const picker = modelPicker({ creditUsd: 0.01, models: { prices: [price("anthropic", "claude-opus-5-6", 4.8, 24), price("openai", "gpt-6.1-sol", 2.4, 12), price("deepseek", "deepseek-flash", 0.36, 1.44), price("x", "bad model\u001b", 1, 1)] } });
+  assert.deepEqual(picker, { options: [
+    { model: "openai/gpt-6.1-sol", label: "GPT-6.1 Sol", description: "240/1,200 credits per million tokens" },
+    { model: "deepseek/deepseek-flash", label: "DeepSeek Flash", description: "36/144 credits per million tokens" },
+  ] });
+  assert.equal(modelPicker({}), null);
+  const own = { modelPicker: { options: [{ model: "mine" }] } };
+  assert.equal(withModels(own, picker, null), own);
+  assert.equal(withModels(own, picker, picker), own, "changed by the person since we wrote it");
+  const ours = withModels({ model: "opus" }, picker, null);
+  assert.deepEqual(ours, { model: "opus", modelPicker: picker });
+  assert.equal(withModels(ours, picker, picker), ours);
+});
+
+test("status line after an update: new commands and models come by themselves; /logout takes out ours alone", async () => {
+  const price = { provider: "openai", model: "gpt-6-luna", inputPerMTok: 0.12, outputPerMTok: 0.6 };
+  const g = await fakeGateway((req) => (req.url === "/v1/pricing" ? [200, JSON.stringify({ creditUsd: 0.01, models: { prices: [price] } })] : [200, "foldrun · fine\n"]));
+  const cfg = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cc-")));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cc-home-")));
+  const file = path.join(cfg, "settings.json");
+  const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
+  const key = `fr_api_${"0".repeat(48)}`;
+  const theirs = { matcher: "deploy", hooks: [{ type: "command", command: "my-check" }] };
+  const before = { model: "opus", hooks: { UserPromptExpansion: [theirs] } };
+  fs.writeFileSync(file, JSON.stringify({ ...before, env: { FOO: "1", ANTHROPIC_BASE_URL: g.url, ANTHROPIC_AUTH_TOKEN: key }, statusLine: { type: "command", command: "koder gateway status-line" } }));
+  fs.mkdirSync(path.join(cfg, "skills", "bug"), { recursive: true });
+  fs.writeFileSync(path.join(cfg, "skills", "bug", "SKILL.md"), "mine");
+  const { writeOwnership } = await import("../src/claude-route.mjs");
+  const env = { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_BASE_URL: g.url, CLAUDE_CONFIG_DIR: cfg, FOLDRUN_HOME: home };
+  const draw = () => cli(["gateway", "status-line"], { env, input: "" });
+  await draw();
+  assert.equal(read().modelPicker, undefined, "no record that koder wrote them: left alone");
+  writeOwnership(home, { file, baseUrl: g.url, key });
+  await draw();
+  const now = read();
+  assert.deepEqual(now.hooks.UserPromptExpansion, [theirs, ...OURS.filter(([n]) => n !== "bug").map(hookOf)]);
+  assert.equal(now.modelPicker.options[0].model, "openai/gpt-6-luna");
+  const asked = () => g.seen.filter((r) => r.url === "/v1/pricing").length;
+  const [n, stat] = [asked(), fs.statSync(file).mtimeMs];
+  await draw();
+  assert.equal(asked(), n, "asked once a day");
+  assert.equal(fs.statSync(file).mtimeMs, stat);
+
+  const out = JSON.parse((await cli(["gateway", "logout", "--hook"], { env, input: "{}" })).out);
+  assert.match(out.reason, /is out of Claude Code on this computer/);
+  assert.deepEqual(read(), { ...before, env: { FOO: "1" } });
+  assert.equal(fs.readFileSync(path.join(cfg, "skills", "bug", "SKILL.md"), "utf8"), "mine");
+  assert.deepEqual(fs.readdirSync(path.join(cfg, "skills")), ["bug"]);
+  await draw();
+  assert.deepEqual(read(), { ...before, env: { FOO: "1" } }, "a session still open puts nothing back");
+  assert.match(JSON.parse((await cli(["gateway", "logout", "--hook"], { env, input: "{}" })).out).reason, /nothing was changed/);
+  g.close();
 });

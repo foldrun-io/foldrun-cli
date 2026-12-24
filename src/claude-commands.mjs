@@ -1,0 +1,283 @@
+// Claude Code's own commands about the account, answered by our platform (owner, 24 Dec 2026: "so those commands
+// work with our platform instead of anthropic"). On our gateway Claude Code's `/upgrade`, `/login`, `/feedback` …
+// speak of an Anthropic account the person does not have. A skill of the same name takes a built-in's place in
+// Claude Code, and a UserPromptExpansion hook on it answers with our text: no model is called, so it costs nothing
+// and still answers when nothing is left. Measured in the interactive terminal (2.1.357): aliases (`/bug`,
+// `/usage-credits`) are taken the same way. `/cost` is left as Claude Code's own.
+//
+// They are in place only while Claude Code runs on our gateway: `/logout` takes them out with the key.
+// `/model` is a setting, not a command: every model we offer is listed beside Claude's, whatever the plan.
+
+import fs from "node:fs";
+import path from "node:path";
+import { plain, num } from "./claude-usage.mjs";
+
+/**
+ * One command in Claude Code. `run` is the `koder gateway <run>` that answers it from the hook; `reads`: that command
+ * changes nothing, so with Claude Code's hooks turned off the skill may run it itself (one that acts must never run
+ * from loading a skill). A command that needs Claude has no `run` and a `body` of its own: the skill's text.
+ * @typedef {{ name: string, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string }} ClaudeCommand
+ */
+/** @type {readonly ClaudeCommand[]} */
+export const CLAUDE_COMMANDS = Object.freeze([
+  { name: "usage", description: (b) => `Your ${b} usage and credits`, run: "usage", reads: true },
+  { name: "status", description: (b) => `Your ${b} key, plan and whether the service is up`, run: "status", reads: true },
+  { name: "upgrade", description: (b) => `${b} plans and top-up`, run: "upgrade", reads: true },
+  { name: "usage-credits", description: (b) => `Top up your ${b} credits`, run: "upgrade", reads: true },
+  { name: "feedback", description: (b) => `Send ${b} a report`, hint: "<what happened>", run: "feedback" },
+  { name: "bug", description: (b) => `Report a problem to ${b}`, hint: "<what happened>", run: "feedback" },
+  { name: "login", description: (b) => `Sign in to ${b} again, or with another account`, run: "login", timeout: 30 },
+  { name: "logout", description: (b) => `Take ${b} out of Claude Code on this computer`, run: "logout" },
+]);
+
+/** In every skill koder writes, so a person's own is never taken for it. */
+export const SKILL_MARK = "<!-- written by koder: its setup may replace this file -->";
+const OURS = /^(?:koder|foldrun) gateway [a-z-]+ --hook$/;
+const ourHook = (/** @type {any} */ h) => typeof h?.command === "string" && OURS.test(h.command);
+const plainObject = (/** @type {any} */ v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const there = (/** @type {string} */ f) => { try { fs.lstatSync(f); return true; } catch { return false; } };
+const skillFile = (/** @type {string} */ dir, /** @type {string} */ name) => path.join(dir, "skills", name, "SKILL.md");
+
+/** Whose skill of that name is there: "none", "ours", or "theirs" (their command file counts too). */
+function whose(/** @type {string} */ dir, /** @type {string} */ name) {
+  const file = skillFile(dir, name);
+  let had = "";
+  // An empty file is a write cut short, not anybody's skill; a link that leads nowhere is theirs.
+  try { had = fs.readFileSync(file, "utf8"); } catch { had = there(file) ? "?" : ""; }
+  if ((had.trim() !== "" && !had.includes(SKILL_MARK)) || there(path.join(dir, "commands", `${name}.md`))) return "theirs";
+  return had.trim() ? "ours" : "none";
+}
+
+/** @param {ClaudeCommand} cmd @param {string} exe "koder gateway" @param {string} brand */
+function skillText(cmd, exe, brand) {
+  const command = cmd.run ? `${exe} ${cmd.run}` : "";
+  const head = ["---", `name: ${cmd.name}`, `description: ${cmd.description(brand)}`, ...(cmd.hint ? [`argument-hint: ${JSON.stringify(cmd.hint)}`] : [])];
+  if (cmd.body) return [...head, "disable-model-invocation: true", "---", SKILL_MARK, "", cmd.body(brand, exe), ""].join("\n");
+  if (cmd.reads) return [...head, "disable-model-invocation: true", `allowed-tools: Bash(${command}), PowerShell(${command})`, "---", SKILL_MARK, "", `!\`${command}\``, "", "Show me the text above exactly as it is, in a code block. Add nothing.", ""].join("\n");
+  return [...head, "disable-model-invocation: true", "---", SKILL_MARK, "", `Claude Code's hooks are turned off here, so nothing was done. Tell me only this: run \`${command}${cmd.hint ? ` "${cmd.hint}"` : ""}\` in a terminal. Do not run it yourself.`, ""].join("\n");
+}
+
+/**
+ * Our commands in Claude Code's settings and skills folder. A person's own skill or command of a name, and hooks of
+ * a shape not known here, stay as they are. Returns the settings to write and what became of each command.
+ * @param {any} settings @param {string} dir Claude Code's folder @param {string} exe "koder gateway" @param {string} brand
+ * @param {boolean} [knows] whether the program `exe` names has these; if not, nothing is added
+ * @param {readonly ClaudeCommand[]} [list]
+ * @returns {{ settings: any, done: Record<string, "added" | "theirs" | "failed"> }}
+ */
+export function withCommands(settings, dir, exe, brand, knows = true, list = CLAUDE_COMMANDS) {
+  /** @type {Record<string, "added" | "theirs" | "failed">} */
+  const done = {};
+  const hooks = settings.hooks === undefined ? {} : settings.hooks;
+  const event = plainObject(hooks) ? hooks.UserPromptExpansion ?? [] : null;
+  if (!Array.isArray(event)) {
+    for (const c of list) done[c.name] = whose(dir, c.name) === "theirs" ? "theirs" : "failed";
+    return { settings, done };
+  }
+  /** @type {any[]} */
+  const mine = [];
+  for (const c of list) {
+    const was = whose(dir, c.name);
+    if (was === "theirs") { done[c.name] = "theirs"; continue; }
+    if (!knows) {
+      // What an earlier setup put there for it stays as it is.
+      mine.push(...event.filter((g) => g?.matcher === c.name && Array.isArray(g.hooks) && g.hooks.length > 0 && g.hooks.every(ourHook)));
+      done[c.name] = "failed";
+      continue;
+    }
+    const file = skillFile(dir, c.name);
+    try {
+      const text = skillText(c, exe, brand);
+      let had = "";
+      try { had = fs.readFileSync(file, "utf8"); } catch { /* none yet */ }
+      if (had !== text) {
+        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+        const tmp = `${file}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, text);
+        fs.renameSync(tmp, file);
+      }
+      done[c.name] = "added";
+    } catch {
+      done[c.name] = "failed";
+      continue;
+    }
+    if (c.run) mine.push({ matcher: c.name, hooks: [{ type: "command", command: `${exe} ${c.run} --hook`, timeout: c.timeout ?? 15 }] });
+  }
+  return { settings: putHooks(settings, hooks, event, mine), done };
+}
+
+/** Ours from before go, whatever else sits beside them stays, and `mine` come last. The same settings when nothing changes. */
+function putHooks(/** @type {any} */ settings, /** @type {any} */ hooks, /** @type {any[]} */ event, /** @type {any[]} */ mine) {
+  const kept = event.flatMap((g) => {
+    if (!Array.isArray(g?.hooks) || !g.hooks.some(ourHook)) return [g];
+    const rest = g.hooks.filter((/** @type {any} */ h) => !ourHook(h));
+    return rest.length ? [{ ...g, hooks: rest }] : [];
+  });
+  const next = [...kept, ...mine];
+  if (JSON.stringify(next) === JSON.stringify(event)) return settings;
+  const { UserPromptExpansion: _was, ...others } = hooks;
+  const all = next.length ? { ...others, UserPromptExpansion: next } : others;
+  if (Object.keys(all).length) return { ...settings, hooks: all };
+  const { hooks: _none, ...rest } = settings;
+  return rest;
+}
+
+/** Our hooks and skills out of Claude Code: the settings to write; the skill files are removed. */
+export function withoutCommands(/** @type {any} */ settings, /** @type {string} */ dir, list = CLAUDE_COMMANDS) {
+  for (const c of list) {
+    if (whose(dir, c.name) !== "ours") continue;
+    try {
+      fs.rmSync(skillFile(dir, c.name));
+      fs.rmdirSync(path.dirname(skillFile(dir, c.name))); // only when nothing else is in it
+    } catch { /* a file of theirs beside it, or gone already */ }
+  }
+  return plainObject(settings.hooks) && Array.isArray(settings.hooks.UserPromptExpansion) ? putHooks(settings, settings.hooks, settings.hooks.UserPromptExpansion, []) : settings;
+}
+
+// ------------------------------------------------------------------ /model
+
+const WORDS = new Map([["gpt", "GPT"], ["deepseek", "DeepSeek"]]);
+/** "gpt-6.1-sol" → "GPT-6.1 Sol". */
+export function modelTitle(/** @type {string} */ id) {
+  const [first, ...rest] = id.split("-").map((w) => WORDS.get(w) ?? w.charAt(0).toUpperCase() + w.slice(1));
+  return rest.length && /^\d/.test(rest[0]) ? [`${first}-${rest[0]}`, ...rest.slice(1)].join(" ") : [first, ...rest].join(" ");
+}
+
+/**
+ * The models we offer beside Claude's, for Claude Code's `/model` (its `modelPicker` setting), from GET /v1/pricing:
+ * every one, whatever the plan, each with its price in credits. Claude's own rows are Claude Code's.
+ * Null when the answer is not one to go by (the list then stays as it was).
+ */
+export function modelPicker(/** @type {any} */ pricing) {
+  const rows = pricing?.models?.prices;
+  const unit = num(pricing?.creditUsd);
+  if (!Array.isArray(rows) || !unit) return null;
+  const credits = (/** @type {number} */ usd) => Number((usd / unit).toFixed(1)).toLocaleString("en-US");
+  const options = rows.flatMap((/** @type {any} */ r) => {
+    const provider = typeof r?.provider === "string" ? r.provider : "";
+    const model = typeof r?.model === "string" ? r.model : "";
+    const input = num(r?.inputPerMTok);
+    const output = num(r?.outputPerMTok);
+    if (provider === "anthropic" || !/^[a-z0-9-]+$/.test(provider) || !/^[\w.:/-]{1,100}$/.test(model) || input === null || output === null) return [];
+    return [{ model: `${provider}/${model}`, label: modelTitle(model), description: `${credits(input)}/${credits(output)} credits per million tokens` }];
+  });
+  return options.length ? { options } : null;
+}
+
+/** The settings with our model rows; a lineup of the person's own stays. `was`: the one koder wrote last. */
+export function withModels(/** @type {any} */ settings, /** @type {any} */ picker, /** @type {any} */ was) {
+  const now = settings.modelPicker;
+  if (!picker || (now !== undefined && (!was || JSON.stringify(now) !== JSON.stringify(was)))) return settings;
+  return JSON.stringify(now) === JSON.stringify(picker) ? settings : { ...settings, modelPicker: picker };
+}
+
+// ------------------------------------------------------------------ what they say
+
+/** Rows of name and value, the names padded. */
+export function table(/** @type {[string, string][]} */ rows) {
+  const pad = Math.max(0, ...rows.map(([n]) => n.length));
+  return rows.map(([n, v]) => `  ${n.padEnd(pad)}  ${v}`);
+}
+const link = (/** @type {unknown} */ v) => (/^https:\/\/\S+$/.test(plain(v)) ? plain(v) : "");
+
+/** One JSON answer of the platform, or null; never an error. */
+export async function ask(/** @type {string} */ url, /** @type {{ key?: string, userAgent: string, timeout?: number }} */ o) {
+  try {
+    const res = await fetch(url, { headers: { ...(o.key ? { authorization: `Bearer ${o.key}` } : {}), accept: "application/json", "user-agent": o.userAgent }, signal: AbortSignal.timeout(o.timeout ?? 6000) });
+    const body = await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, body };
+  } catch {
+    return null;
+  }
+}
+
+/** @typedef {{ ok: boolean, status: number, body: any } | null} Answer */
+
+/**
+ * `/status`: which key and address Claude Code uses, whose it is, and whether the service is up.
+ * @param {{ base: string, key: string, brand: string, version: string, usage: Answer, me: Answer, service: Answer }} o
+ */
+export function statusText(o) {
+  const name = plain(o.usage?.body?.brand, 40) || o.brand;
+  /** @type {[string, string][]} */
+  const rows = [];
+  const who = o.me?.ok ? plain(o.me.body?.person?.email ?? o.me.body?.actor?.email ?? o.me.body?.actor?.createdBy, 100) : "";
+  const org = o.me?.ok ? plain(o.me.body?.organization ?? o.me.body?.account, 80) : "";
+  if (who) rows.push(["Account", who]);
+  if (org) rows.push(["Organization", org]);
+  const plan = o.usage?.ok ? plain(o.usage.body?.plan, 40) : "";
+  if (plan) rows.push(["Plan", plan]);
+  // What names a key in the dashboard's list, never the key.
+  rows.push(["Key", `${plain(o.key).slice(0, 12)}…${o.usage?.ok ? " · working" : o.usage?.status === 401 ? ` · refused: ${plain(o.usage.body?.error?.message, 200) || "not a live key"}` : " · could not be checked"}`]);
+  rows.push(["Address", plain(o.base)]);
+  const s = o.service?.ok ? o.service.body : null;
+  if (typeof s?.description === "string") {
+    rows.push(["Service", plain(s.description, 120)]);
+    const bad = Array.isArray(s.components) ? s.components.filter((/** @type {any} */ c) => c?.status !== "operational") : [];
+    for (const c of bad.slice(0, 5)) rows.push(["", `${plain(c?.name, 40)}: ${plain(c?.status, 40)}`]);
+  } else rows.push(["Service", o.service ? "not known now" : "could not be reached; check your connection"]);
+  rows.push(["koder", plain(o.version, 30)]);
+  const out = [name, "", ...table(rows), ""];
+  if (o.usage?.status === 401) out.push("  /login signs you in again and makes a new key.");
+  out.push("  Your credits: /usage · Claude Code's own settings: /config");
+  return out.join("\n");
+}
+
+/**
+ * `/upgrade` and `/usage-credits`: the plan now, the larger ones, and the page to pay on. Plans only where the brand
+ * sells them (GET /v1/pricing plansSold); elsewhere, top-up. With one wallet a plan's size is in credits.
+ * @param {{ brand: string, brandId: string, billing: string, usage: Answer, pricing: Answer }} o
+ */
+export function upgradeText(o) {
+  const u = o.usage?.ok ? o.usage.body : null;
+  const p = o.pricing?.ok ? o.pricing.body : null;
+  const name = plain(u?.brand, 40) || o.brand;
+  const plan = plain(u?.plan, 40);
+  const sold = p?.plansSold?.[o.brandId] === true && Array.isArray(p.subscriptions) ? p.subscriptions.filter((/** @type {any} */ s) => num(s?.priceUsd) !== null) : [];
+  const mine = sold.find((/** @type {any} */ s) => plan && [s.name, s.id].some((v) => plain(v).toLowerCase() === plan.toLowerCase()));
+  const larger = sold.filter((/** @type {any} */ s) => s.priceUsd > (mine?.priceUsd ?? 0)).sort((/** @type {any} */ a, /** @type {any} */ b) => a.priceUsd - b.priceUsd);
+  const n = (/** @type {number} */ v) => v.toLocaleString("en-US");
+  const out = [`${name}${plan ? ` · ${plan} plan` : ""}`, ""];
+  if (larger.length) {
+    out.push(plan ? "  Larger plans:" : "  Plans:", ...table(larger.map((/** @type {any} */ s) => {
+      const credits = num(s.creditsPerMonth);
+      const week = num(credits !== null ? s.creditsPerWeek : s.model?.weekUsd);
+      const month = num(s.model?.monthUsd);
+      const less = num(s.claudeDiscount);
+      const gives = credits !== null ? `${n(credits)} credits a month${week !== null ? `, up to ${n(week)} a week` : ""}${less !== null && less > 1 ? `; Claude costs ${n(less)}x less` : ""}`
+        : month !== null ? `Claude use worth $${n(month)} a month at Anthropic's prices${week !== null ? `, up to $${n(week)} a week` : ""}` : "";
+      return /** @type {[string, string]} */ ([`  ${plain(s.name, 30)}`, `$${n(s.priceUsd)} a month${gives ? ` · ${gives}` : ""}`]);
+    })), "");
+  } else if (plan && mine) out.push("  You are on the largest plan.", "");
+  const rate = num(u?.creditsPerUsd) ?? (num(p?.creditUsd) ? 1 / p.creditUsd : null);
+  out.push(`  Or top up${rate ? `: $1 is ${n(Math.round(rate))} credits` : ""}. Credits pay for every model, tools and cloud runs.`);
+  const url = link(u?.topUpUrl) || link(o.billing);
+  if (url) out.push("", `  ${larger.length ? "Upgrade or top up" : "Top up"}: ${url}`);
+  return out.join("\n");
+}
+
+/**
+ * `/feedback` and `/bug`: the words the person typed, to POST /v1/feedback. Nothing of the conversation or the
+ * project goes with it, and the answer says so.
+ * @param {{ base: string, key: string, brand: string, text: string, kind: "feedback" | "bug", version: string, os: string, runtime: string, userAgent: string }} o
+ */
+export async function sendFeedback(o) {
+  const text = o.text.trim();
+  if (!text) return `Write what happened after the command, for example: /${o.kind} the answer stopped half way\nIt goes to ${o.brand}, not to Anthropic.`;
+  if ([...text].length > 4000) return "That is longer than 4,000 characters, so it was not sent. Send a shorter report.";
+  let res;
+  try {
+    res = await fetch(`${o.base}/v1/feedback`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${o.key}`, "content-type": "application/json", accept: "application/json", "user-agent": o.userAgent },
+      body: JSON.stringify({ kind: o.kind, text, client: { name: "claude-code", version: o.version, os: o.os, runtime: o.runtime } }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    return `${o.brand} could not be reached, so your report was not sent. Try again in a minute.`;
+  }
+  const body = /** @type {any} */ (await res.json().catch(() => null));
+  if (res.ok) return `Sent to ${o.brand}. Thank you.${plain(body?.id, 60) ? ` Its number is ${plain(body.id, 60)}.` : ""}\nOnly your words went, with the versions of koder and your system: nothing of this conversation or your files.`;
+  const said = plain(typeof body?.error === "string" ? body.error : body?.error?.message, 300);
+  return `Your report was not sent (${res.status})${said ? `: ${said}` : ""}.`;
+}

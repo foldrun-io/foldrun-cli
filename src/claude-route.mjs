@@ -55,68 +55,8 @@ export const STATUS_LINE_COMMAND = "koder gateway status-line";
 export const OLD_STATUS_LINE_COMMAND = "foldrun gateway status-line";
 /** Whether a status line command is the one koder writes, now or before. */
 export const ourStatusLine = (/** @type {unknown} */ command) => command === STATUS_LINE_COMMAND || command === OLD_STATUS_LINE_COMMAND;
-/** What `/usage` in Claude Code runs (claude-usage.mjs): beside the status line's command, under the same name. */
-export const usageCommandFor = (/** @type {string} */ statusLine) => statusLine.replace(/status-line$/, "usage");
-const OUR_USAGE = new Set([STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND].map((c) => `${usageCommandFor(c)} --hook`));
-/** In the skill koder writes, so a person's own `usage` is never taken for it. */
-const USAGE_MARK = "<!-- written by koder: its setup may replace this file -->";
-const plainObject = (/** @type {any} */ v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
-
-/**
- * `/usage` in Claude Code shows the organization's plan and credits: a skill of that name (Claude Code runs it
- * in place of its own) and a hook that answers it without calling a model. With hooks turned off the skill
- * runs the same command and Claude repeats it, which is a model call. A person's own `usage` skill or command, or hooks of a shape not known here, stay as
- * they are. Returns the settings to write and what was done.
- * @param {any} settings @param {string} dir Claude Code's folder @param {string} command @param {string} brand
- * @param {boolean} [knows] whether the program that command names has it; if not, nothing is added
- * @returns {{ settings: any, usage: "added" | "theirs" | "failed" }}
- */
-export function withUsage(settings, dir, command, brand, knows = true) {
-  const file = path.join(dir, "skills", "usage", "SKILL.md");
-  const there = (/** @type {string} */ f) => { try { fs.lstatSync(f); return true; } catch { return false; } };
-  let had = "";
-  // An empty file is a write cut short, not anybody's skill; a link that leads nowhere is theirs.
-  try { had = fs.readFileSync(file, "utf8"); } catch { had = there(file) ? "?" : ""; }
-  const theirs = (had.trim() !== "" && !had.includes(USAGE_MARK)) || there(path.join(dir, "commands", "usage.md"));
-  const hooks = settings.hooks === undefined ? {} : settings.hooks;
-  const event = plainObject(hooks) ? hooks.UserPromptExpansion ?? [] : null;
-  if (!Array.isArray(event)) return { settings, usage: theirs ? "theirs" : "failed" };
-  // Ours from before goes, whatever else sits beside it stays.
-  const ours = (/** @type {any} */ h) => OUR_USAGE.has(h?.command);
-  const kept = event.flatMap((/** @type {any} */ g) => {
-    if (!Array.isArray(g?.hooks) || !g.hooks.some(ours)) return [g];
-    const rest = g.hooks.filter((/** @type {any} */ h) => !ours(h));
-    return rest.length ? [{ ...g, hooks: rest }] : [];
-  });
-  if (theirs) {
-    // A hook of ours from an earlier run would still answer in place of their own.
-    if (kept.length === event.length && kept.every((/** @type {any} */ g, /** @type {number} */ n) => g === event[n])) return { settings, usage: "theirs" };
-    const { UserPromptExpansion: _was, ...others } = hooks;
-    return { settings: { ...settings, hooks: kept.length ? { ...others, UserPromptExpansion: kept } : others }, usage: "theirs" };
-  }
-  if (!knows) return { settings, usage: "failed" };
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, `---
-name: usage
-description: Your ${brand} usage and credits
-disable-model-invocation: true
-allowed-tools: Bash(${command}), PowerShell(${command})
----
-${USAGE_MARK}
-
-!\`${command}\`
-
-Show me the text above exactly as it is, in a code block. Add nothing.
-`);
-    fs.renameSync(tmp, file);
-  } catch {
-    return { settings, usage: "failed" };
-  }
-  const mine = { matcher: "usage", hooks: [{ type: "command", command: `${command} --hook`, timeout: 15 }] };
-  return { settings: { ...settings, hooks: { ...hooks, UserPromptExpansion: [...kept, mine] } }, usage: "added" };
-}
+/** What our commands in Claude Code run (claude-commands.mjs): `koder gateway`, under the status line's own name. */
+export const gatewayExe = (/** @type {string} */ statusLine) => statusLine.replace(/ status-line$/, "");
 /** Seconds between Claude Code's runs of the status line. */
 export const REFRESH_SECONDS = 60;
 const GATEWAY_KEY = /^fr_(gw|api)_[0-9a-f]{48}$/;
@@ -148,9 +88,12 @@ const readJson = (/** @type {string} */ file) => {
   }
 };
 
-/** What `keys create --claude-code` wrote: kept so a later move knows it is ours. */
-export function writeOwnership(/** @type {string} */ dir, /** @type {{ file: string, baseUrl: string, key: string }} */ o, now = Date.now()) {
-  writePrivateJson(recordFile(dir), { settings: path.resolve(o.file), baseUrl: originOf(o.baseUrl) ?? o.baseUrl, key: keyHash(o.key), at: new Date(now).toISOString() });
+/** What `keys create --claude-code` wrote: kept so a later move knows it is ours. `extra`: what the commands' writer
+ *  keeps beside it (the model rows it wrote, the version that wrote); said by none, what was there stays. */
+export function writeOwnership(/** @type {string} */ dir, /** @type {{ file: string, baseUrl: string, key: string, extra?: Record<string, unknown> }} */ o, now = Date.now()) {
+  const was = readJson(recordFile(dir));
+  const kept = was && was.settings === path.resolve(o.file) ? { picker: was.picker, commands: was.commands, modelsAt: was.modelsAt } : {};
+  writePrivateJson(recordFile(dir), { ...kept, ...(o.extra ?? {}), settings: path.resolve(o.file), baseUrl: originOf(o.baseUrl) ?? o.baseUrl, key: keyHash(o.key), at: new Date(now).toISOString() });
 }
 
 export const readOwnership = (/** @type {string} */ dir) => readJson(recordFile(dir));
@@ -347,4 +290,51 @@ export function claudeSettingsFile(env = process.env) {
 export function noticeWords(/** @type {any} */ n, max = 120) {
   if (!n || typeof n.message !== "string") return "";
   return n.message.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff<>]/g, "").trim().slice(0, max);
+}
+
+/** The record gone: nothing of Claude Code's is ours any more. */
+export const dropOwnership = (/** @type {string} */ dir) => { fs.rmSync(recordFile(dir), { force: true }); fs.rmSync(checkFile(dir), { force: true }); };
+
+/**
+ * Change Claude Code's settings file under the lock, or not at all: read fresh, only while its address and key are
+ * ours (ownedBy) and no managed file sets them, and never over a write made meanwhile. `change` gives the settings to
+ * write, or null for no change. "written", "same" or why not.
+ * @param {{ dir: string, file: string, now?: number, managed?: string[] }} o
+ * @param {(settings: any) => any} change
+ * @returns {"written" | "same" | "busy" | "not-ours"}
+ */
+export function editOurSettings(o, change) {
+  if (managedSetsBase(o.managed ?? managedSettingsFiles())) return "not-ours";
+  const release = takeLock(o.file, o.now);
+  if (!release) return "busy";
+  try {
+    let text;
+    /** @type {any} */
+    let settings;
+    try {
+      text = fs.readFileSync(o.file, "utf8");
+      settings = JSON.parse(text);
+    } catch {
+      return "not-ours";
+    }
+    if (!settings || typeof settings !== "object" || Array.isArray(settings) || !ownedBy(o.dir, o.file, settings)) return "not-ours";
+    const next = change(settings);
+    if (!next || next === settings) return "same";
+    const tmp = `${o.file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    try {
+      if (fs.readFileSync(o.file, "utf8") !== text) {
+        fs.rmSync(tmp, { force: true });
+        return "busy";
+      }
+      fs.renameSync(tmp, o.file);
+    } catch {
+      fs.rmSync(tmp, { force: true });
+      return "busy";
+    }
+    try { fs.chmodSync(o.file, 0o600); } catch { /* Windows: no modes */ }
+    return "written";
+  } finally {
+    release();
+  }
 }
