@@ -1196,6 +1196,27 @@ test("a command the project has under the same name: nothing is sent or done, an
   assert.equal(projectsOwn(undefined, undefined, "bug"), "");
   assert.equal(g.seen.length, 0);
   assert.match(await hook("feedback", "feedback", sub), /Sent to/);
+
+  // The person's own, under a folder of another name: never replaced; made later, ours steps aside.
+  const { withCommands, withoutHooks, SKILL_MARK } = await import("../src/claude-commands.mjs");
+  const cfg = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cc-")));
+  const first = withCommands({}, cfg, "koder gateway", "CloudAgent");
+  assert.equal(first.done.bug, "added");
+  const mine = path.join(cfg, "skills", "my-bug", "SKILL.md");
+  fs.mkdirSync(path.dirname(mine), { recursive: true });
+  fs.writeFileSync(mine, "---\nname: bug\n---\nMine");
+  const sent = g.seen.length;
+  const typed = () => cli(["gateway", "feedback", "--hook"], { env: { ...env, CLAUDE_CONFIG_DIR: cfg }, input: JSON.stringify({ command_name: "bug", command_args: "secret", cwd: away }) });
+  fs.rmSync(path.join(away, ".claude"), { recursive: true });
+  assert.match(JSON.parse((await typed()).out).reason, /a \/bug of your own[\s\S]*nothing was done or sent/);
+  assert.equal(fs.existsSync(path.join(cfg, "skills", "bug")), false);
+  assert.equal((await typed()).out.trim(), "", "theirs goes through");
+  assert.equal(g.seen.length, sent);
+  const second = withCommands(first.settings, cfg, "koder gateway", "CloudAgent");
+  assert.equal(second.done.bug, "theirs");
+  assert.ok(!second.settings.hooks.UserPromptExpansion.some((h: any) => h.matcher === "bug"));
+  assert.deepEqual(withoutHooks(second.settings), {});
+  assert.ok(!fs.readFileSync(mine, "utf8").includes(SKILL_MARK));
   g.close();
 });
 

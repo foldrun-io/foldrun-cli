@@ -38,20 +38,34 @@ const plainObject = (/** @type {any} */ v) => Boolean(v) && typeof v === "object
 const there = (/** @type {string} */ f) => { try { fs.lstatSync(f); return true; } catch { return false; } };
 const skillFile = (/** @type {string} */ dir, /** @type {string} */ name) => path.join(dir, "skills", name, "SKILL.md");
 
-/** Whose skill of that name is there: "none", "ours", or "theirs" (their command file counts too). */
-function whose(/** @type {string} */ dir, /** @type {string} */ name) {
+/** Whose skill of that name is there: "none", "ours", or "theirs" (their command file counts too, and a skill of
+ *  another folder that names itself so). */
+export function whose(/** @type {string} */ dir, /** @type {string} */ name) {
   const file = skillFile(dir, name);
   let had = "";
   // An empty file is a write cut short, not anybody's skill; a link that leads nowhere is theirs.
   try { had = fs.readFileSync(file, "utf8"); } catch { had = there(file) ? "?" : ""; }
-  if ((had.trim() !== "" && !had.includes(SKILL_MARK)) || there(path.join(dir, "commands", `${name}.md`))) return "theirs";
+  if ((had.trim() !== "" && !had.includes(SKILL_MARK)) || there(path.join(dir, "commands", `${name}.md`)) || skillNamed(dir, name)) return "theirs";
   return had.trim() ? "ours" : "none";
 }
 
-/** Still there as koder put it (its skill, and its hook where it has one): one a person took out is not. */
+/** Our skill of that name removed, whatever else has the name. True when there was one. */
+export function dropOurs(/** @type {string} */ dir, /** @type {string} */ name) {
+  const file = skillFile(dir, name);
+  try {
+    if (!fs.readFileSync(file, "utf8").includes(SKILL_MARK)) return false;
+    fs.rmSync(file);
+  } catch { return false; }
+  try { fs.rmdirSync(path.dirname(file)); } catch { /* a file of theirs beside it */ }
+  return true;
+}
+
+/** Still there as koder put it (its skill, and its hook where it has one), or the person's own in its place: one a
+ *  person took out is not. */
 export function stillThere(/** @type {any} */ settings, /** @type {string} */ dir, /** @type {ClaudeCommand} */ c) {
   const event = settings?.hooks?.UserPromptExpansion;
-  return whose(dir, c.name) === "ours" && (!c.run || (Array.isArray(event) && event.some((g) => g?.matcher === c.name && Array.isArray(g.hooks) && g.hooks.some(ourHook))));
+  const w = whose(dir, c.name);
+  return w === "theirs" || w === "ours" && (!c.run || (Array.isArray(event) && event.some((g) => g?.matcher === c.name && Array.isArray(g.hooks) && g.hooks.some(ourHook))));
 }
 
 /** The skill in this `.claude` folder that answers to the name, by its folder or its own `name:`; not one koder wrote. */
@@ -61,7 +75,7 @@ function skillNamed(/** @type {string} */ claude, /** @type {string} */ name) {
   for (const f of folders) {
     let text = "";
     try { text = fs.readFileSync(skillFile(claude, f), "utf8"); } catch { continue; }
-    if (text.includes(SKILL_MARK)) continue;
+    if (!text.trim() || text.includes(SKILL_MARK)) continue;
     const own = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1].match(/^name:[ \t]*["']?([^"'\r\n]*?)["']?[ \t]*$/m)?.[1];
     if (f === name || own === name) return skillFile(claude, f);
   }
@@ -124,7 +138,7 @@ export function withCommands(settings, dir, exe, brand, knows = true, list = CLA
   const mine = [];
   for (const c of list) {
     const was = whose(dir, c.name);
-    if (was === "theirs") { done[c.name] = "theirs"; continue; }
+    if (was === "theirs") { dropOurs(dir, c.name); done[c.name] = "theirs"; continue; }
     if (!knows) {
       // What an earlier setup put there for it stays as it is.
       mine.push(...event.filter((g) => g?.matcher === c.name && Array.isArray(g.hooks) && g.hooks.length > 0 && g.hooks.every(ourHook)));
@@ -175,13 +189,7 @@ export function withoutHooks(/** @type {any} */ settings) {
 
 /** Our skill files out of Claude Code's folder. */
 export function removeSkills(/** @type {string} */ dir, list = CLAUDE_COMMANDS) {
-  for (const c of list) {
-    if (whose(dir, c.name) !== "ours") continue;
-    try {
-      fs.rmSync(skillFile(dir, c.name));
-      fs.rmdirSync(path.dirname(skillFile(dir, c.name))); // only when nothing else is in it
-    } catch { /* a file of theirs beside it, or gone already */ }
-  }
+  for (const c of list) dropOurs(dir, c.name);
 }
 
 // ------------------------------------------------------------------ /model

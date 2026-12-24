@@ -9650,7 +9650,11 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   const typed = hook ? await statusLineSession() : null;
   if (typed) {
     const name = typeof typed.command_name === "string" && /^[a-z-]{1,40}$/.test(typed.command_name) ? typed.command_name : what;
-    const { projectsOwn } = await import("./claude-commands.mjs");
+    const { projectsOwn, whose, dropOurs } = await import("./claude-commands.mjs");
+    // A command of the person's own, made since ours was put there: ours goes, and theirs answers from now on (no
+    // answer from a hook lets it through; the next refresh takes the hook out).
+    const dir = path.dirname(claudeSettingsPath(process.env));
+    if (whose(dir, name) === "theirs") return dropOurs(dir, name) ? say(`You have a /${name} of your own, so ${wordsBrand().name}'s is gone from Claude Code and nothing was done or sent. Type it again; if yours does not answer, start Claude Code again.`) : 0;
     const own = projectsOwn(typed.cwd, process.env.CLAUDE_PROJECT_DIR, name);
     if (own) return say(`This project has a /${name} of its own (${plainText(own)}), and ${wordsBrand().name}'s takes its place in Claude Code. Nothing was done or sent.\n\n  The project's: type @${plainText(own)} and what you want of it\n  ${wordsBrand().name}'s: ${shownCommand(gatewayExe(statusLineCommand()))} ${what} in a terminal`);
   }
