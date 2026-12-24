@@ -710,7 +710,7 @@ addresses may be reached:
 
 The connection is charged for the time it is open, at the platform's price
 per connection-hour (`pricing.trigger_socket_hour` in the operator console),
-from the plan credit, then the wallet. **A platform with no price set does
+from the organization's credits. **A platform with no price set does
 not sell it**: `foldrun check` and `foldrun deploy` warn
 [config/socket-not-priced](checks#config-socket-not-priced), and no
 connection is opened. An organization that cannot pay is refused the same way
@@ -917,6 +917,16 @@ only when it succeeds; its failure is a test, not a verdict. A run someone
 stopped is not a failure of the flow either, so bulk-stopping runs after a
 bad deploy never switches flows off.
 
+A flow that has **never completed a run** has two rules of its own. Its
+trigger does not start it while [a secret it needs is not
+set](secrets#before-a-flows-first-run). And without a `disable_after:`, three
+automatic runs in a row that fail at the same step with the same error
+(ids, temporary paths and numbers aside) switch it off, the same way and
+with the same notice: fix it and run it once by hand. A failure on foldrun's
+side, or an empty balance, does not count. Once a run completes, only
+`disable_after:` applies. A flow whose older runs are no longer kept counts
+as one that has completed a run.
+
 `sla: 20m` is an expectation, not a limit. A run still going well past it is
 reported once and **left running**: the platform sets no clock of its own,
 and a slow run may still be doing the work. What to do about it is yours.
@@ -970,7 +980,8 @@ the run **pauses and asks** a person before that group's agents start,
 instead of failing. An agent already started always finishes: the run's
 budget never stops an agent mid-turn and is never split between agents.
 
-What counts as spent: every agent's model tokens at the list price, whoever
+What counts as spent: every agent's model tokens at the list price, before the
+margin (so the credits charged for them can be more), whoever
 pays for them (the plan, the wallet or the organization's own key), the second
 model's, and on the platform the sandbox seconds and traffic behind them.
 Tools the gateway charges on their own (`web_browse`, `docs_read`) and an
@@ -1016,9 +1027,8 @@ asks at the terminal and stops at the gate if nobody can answer. Inside a
 `[[flow:…]]` line the parent run’s budget is the one that counts.
 
 
-The budget is your own cap, beside the money path: a plan's credit, then
-the wallet, still pay for every call, and an empty wallet still offers an
-upgrade or a top-up. The project's and the organization's caps over time still
+The budget is your own cap, beside the money path: your credits still pay for
+every call, and with none left you are still offered a way to add some. The project's and the organization's caps over time still
 apply on top.
 
 An agent's own `budget:` — the most it may spend in one run — still stops

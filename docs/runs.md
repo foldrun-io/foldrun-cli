@@ -1019,7 +1019,8 @@ code `customer_required`).
 
 ## What a run costs, and what stops it
 
-Every agent records what it cost. A flow's `budget:` (or the start's
+Every agent records what it cost: its models at the list price, before the
+margin, so the credits charged for them can be more. A flow's `budget:` (or the start's
 `budget`) is checked before each group: once the run has spent it, the run
 pauses at a budget gate and asks a person to continue once, continue with
 more, or stop ([a run's budget](flows#a-runs-budget)); a stop fails the run,

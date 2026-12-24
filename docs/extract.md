@@ -76,9 +76,8 @@ reading. One organization's texts are never shared with, or visible to, another.
 ## What it costs
 
 Extraction is charged for what it read, at the prices on the Usage page's
-**Rates** tab (`/v1/pricing`, `tools`), from the plan's credit first, then
-the wallet (where a plan's credit pays Claude models only, from top-ups
-alone, as every platform tool):
+**Rates** tab (`/v1/pricing`, `tools`), from the
+organization's credits, as every platform tool:
 
 | What was read | Price |
 |---|---|

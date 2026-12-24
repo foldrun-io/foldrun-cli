@@ -40,6 +40,13 @@ by nothing at all, while the sandbox billed by the second. The platform sets
 no clock of its own by design, so the cap is the only backstop there is, and
 it counts everything.
 
+**A model's cost in an agent's and a run's `budget:` is its list price, before
+the margin**, whoever pays. It is each agent's `costUsd` in the run's
+record; a model with no price in the list is estimated, and says so
+(`costEstimated`). Credits are charged with the margin added, so the credits a
+run takes for its model use can be more than its budget counted. The two caps
+over time count what was charged, margin included.
+
 The organization's cap and a project's are checked separately and both apply:
 the project one stops that desk, the organization one stops everything.
 
@@ -231,11 +238,11 @@ changing your email or verifying the same address again won’t renew it. You ca
 your first flow without topping up.
 
 Welcome credits pay for models, compute, tools, storage and network traffic.
-They’re spent before top-ups and expire **30 days after the grant**. Check
-**Billing → Balance** or run `foldrun billing` to see how much of the gift
-is left and when it expires. The gift is already included in your balance.
-If it runs out or expires and you have no other credits, top up to start
-another run. Top-ups never expire.
+They end **30 days after the grant**, and the credits that end soonest are
+spent first. Check **Billing → Balance** or run `foldrun billing` to see how
+much of the gift is left and when it ends. The gift is already included in
+your balance. If it runs out or ends and you have no other credits, top up to
+start another run.
 
 The gift doesn’t count toward the payment requirement for Established status.
 
@@ -243,7 +250,12 @@ The gift doesn’t count toward the payment requirement for Established status.
 
 Every credit is worth $0.01. Top up under Billing → Balance or with
 `foldrun billing top-up <usd>`. Credits pay for every model call, platform
-tool, cloud run, stored file and network transfer. Top-ups never expire.
+tool, cloud run, stored file and network transfer.
+
+A top-up lasts **12 months**. A top-up sold without an end date never ends.
+`foldrun billing` lists what ends and when. The credits that end soonest are
+spent first.
+
 If a request needs more credits than are available, it stops before the
 work starts. The [HTTP 402 response](api#errors) says how many credits
 remain and links to the organization's billing page.
@@ -357,9 +369,10 @@ An agent may wait for a machine to start on. It is free while it waits.
 
 **How credits are spent.** The Usage page and `GET /v1/organization/usage` show
 the credits available for cloud runs, tools, models, compute, storage and
-network traffic. The credits that expire soonest are spent first. Top-ups
-never expire on the hosted service. A self-hosted installation can set a
-lifetime with `FOLDRUN_CREDIT_TTL_MONTHS`.
+network traffic. The credits that end soonest are spent first. On the hosted
+service a top-up lasts 12 months (`billing.topup_months` in the operator
+console); a self-hosted installation can set a lifetime with
+`FOLDRUN_CREDIT_TTL_MONTHS`.
 
 **Seats are unlimited** on every plan: agents work, people supervise, and a
 per-seat fee would tax the approver the safety story depends on.
@@ -563,7 +576,7 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
   gateway reserves its estimate against the cap, so twenty calls at once
   cannot all pass it; one past it is refused until the next day.
 - **The wallet pays for it.** A call starts only while the organization's
-  available credits cover the hold. Included monthly credits are spent before top-ups.
+  available credits cover the hold.
 - **A run that has started finishes.** A run already using foldrun's models
   may go a little past a zero balance to end (up to
   `models.supply.finish_grace_usd`, $1 a run by default); a new run, or a new
@@ -573,7 +586,7 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
 
 ### Models paid from credits
 
-OpenAI and Amazon Bedrock calls use credits, including the welcome gift. The available credits must
+OpenAI and Amazon Bedrock calls are paid from credits, including the welcome gift. The available credits must
 cover the call's upper bound, including the requested output. A smaller
 `max_tokens` can reduce the amount held. You pay for actual usage.
 If the balance cannot cover the hold, the call returns `402 credits_empty`.
@@ -693,7 +706,7 @@ avatar, with eight tabs:
 | tab | what it is |
 |---|---|
 | **Balance** | the number, large, with how long it lasts in words, thirty days of spend as a sparkline, what is held against runs in flight, and Add credit with the amount that covers a month already chosen |
-| **Plan** | the subscription you are on, how much of its allowance is used and when it resets, and the sizes you could move to |
+| **Plan** | the subscription you are on, its credits, this week's limit and when each resets, and the sizes you could move to |
 | **Usage** | what was consumed, from the run records, and what each flow and agent cost by week from the ledger |
 | **Statement** | the ledger as a statement: grouped by day, human labels, month-to-date, filters, and a CSV for the month |
 | **Invoices** | a tax invoice for every card payment — each top-up, and the old platform plans' fees — hosted by Stripe, and a statement for every month; `foldrun billing invoices` lists the invoices and receipts in a terminal |

@@ -20,6 +20,7 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { hostOf, noteWorked, switchAfterStall } from "./routes.mjs";
+import { topUpNoticeOf } from "./one-wallet.mjs";
 import { modelInBody, RELAY_IDLE_STOP, RELAY_LOCAL, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 
 const MODEL_ROUTES = new Set(["POST /v1/messages", "POST /v1/messages/count_tokens", "GET /v1/models"]);
@@ -46,6 +47,9 @@ export function startRelay(o) {
    *  was charged is read from GET /v1/organization/usage/calls, so the status line shows the platform's own figure. */
   /** @type {string[]} */
   let callIds = [];
+  /** The gateway's word that top-ups pay now, from the last answer that carried one (one-wallet.mjs). */
+  /** @type {{ id: string, text: string } | null} */
+  let topUpNotice = null;
   /** When an idle summary's request last left for the model: its cache read, so the cache lives from then. */
   let idleSentAt = 0;
 
@@ -138,6 +142,7 @@ export function startRelay(o) {
       // An idle summary's call is not a turn's: never kept, even when its reply lands after a turn began (Codex).
       // Only an answered call, as the turn's meter counts them: a refusal's id would never match its count.
       if (!idle && up.ok && /^[A-Za-z0-9_-]{6,64}$/.test(callId) && callIds.length < 1000) callIds.push(callId);
+      topUpNotice = topUpNoticeOf(up.headers) ?? topUpNotice;
       /** @type {Record<string, string>} */
       const out = {};
       up.headers.forEach((v, k) => {
@@ -213,6 +218,12 @@ export function startRelay(o) {
           const ids = callIds;
           callIds = [];
           return ids;
+        },
+        /** The top-up notice since it was read, once. */
+        takeTopUpNotice() {
+          const n = topUpNotice;
+          topUpNotice = null;
+          return n;
         },
         text: relayStallText,
         close: () => server.close(),

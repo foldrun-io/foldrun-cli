@@ -73,6 +73,19 @@ single-agent run (`adhoc:<agent>`) completing sends nothing: the person who
 started it is watching it, and a desk that emailed every test would bury
 its weekly verdict. A test that fails, or parks at a gate, still sends.
 
+## With no `notify:` at all
+
+When a project's `notify:` would tell nobody about a failure, foldrun mails
+the flow's owner: its `owner:` when that is an email address, else the
+project's, else the organization's, else the organization owner's sign-in
+address. One mail comes at the first automatic run that fails since the flow
+last worked, and one more if a flow that has never completed is switched off
+or is waiting for a secret. It names the step, says why in one line and links
+to the run, never one mail per run. It is `run-alerts` mail, so its
+unsubscribe link and your [mail preferences](#choosing-what-mail-you-get) stop it. A
+`notify:` whose `events:` leave out `failed` tells nobody about failures, so
+this mail still comes.
+
 ## `blocked` — a run that finished but did nothing
 
 Every desk's last agent ends on a verdict word: `GOOD`, `BAD`, `QUIET` or
@@ -98,7 +111,7 @@ which is the class of failure that otherwise reaches nobody:
 
 | event | sent when |
 |---|---|
-| `quarantined` | a flow's `disable_after:` tripped and it has stopped firing |
+| `quarantined` | a flow has stopped firing: its `disable_after:` tripped, or it has never completed and keeps failing the same way or lacks a secret |
 | `sla` | a run has passed its flow's `sla:` and is still going |
 | `budget` | a project has spent 80%, then 95%, of its `budget:` for the window — today, this week or this month |
 | `security` | the daily rescan found a security finding that was not there before — see [Checks](checks#online-checks-and-the-daily-rescan) |
@@ -535,7 +548,7 @@ sending, so it holds for every mail, from every part of the platform.
 | `invites` | an invitation to join an organization | no |
 | `billing` | a payment failed, and the grace before runs stop | no |
 | `account` | a notification webhook switched off after days of failures; a close request; an API route the organization still calls that is being switched off | no |
-| `run-alerts` | a project's `notify:` email: failed, completed, blocked, quarantined, `sla`, `budget` | yes — per project |
+| `run-alerts` | a project's `notify:` email: failed, completed, blocked, quarantined, `sla`, `budget`; and the mail to a flow's owner when no `notify:` would tell anyone | yes — per project |
 | `approvals` | a run waiting for you, with approve and reject links | yes — per project |
 | `low-balance` | credits below the warning level | yes |
 | `product-updates` | what changed in foldrun | yes |
