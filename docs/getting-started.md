@@ -118,8 +118,14 @@ written into the project, so a project is always safe to commit.
 
 ## The checklist on the dashboard
 
-The first time you open an organization that has no project, the dashboard
-starts you in the **welcome flow** (`/dashboard/welcome`): add your model key
+The first time you open an organization with nothing made in it yet, the
+dashboard asks **What do you want done?** (`/dashboard/welcome`). Take a
+ready-made job such as [News to Telegram](news-to-telegram), or write what you
+want in your own words: the assistant makes a project for it if there is none
+and builds it with you. The empty home page asks the same. With no credits, it
+says so there, before you fill anything in.
+
+**For developers** on that page opens the **welcome flow**: add your model key
 (on a hosted platform, where the organization brings its own — every run is
 refused until it has one), choose what to start with — the demo pipeline, a
 blank project, an imported .zip, the CLI, or connecting your AI app over

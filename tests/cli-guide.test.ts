@@ -255,3 +255,25 @@ test("guide --home refuses --check and --print before writing anything", async (
   assert.equal(fs.existsSync(path.join(home, ".claude", "skills")), false);
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test("guide --prompt prints the start prompt for the dashboard it will sign in to, and writes nothing", async () => {
+  const dir = tmp();
+  const run = (args: string[], env = {}) => cli(["guide", "--prompt", ...args], { cwd: dir, env: { HOME: dir, FOLDRUN_HOME: path.join(dir, "fr"), KODER_SITE: "foldrun.io", ...env } });
+  const f = await run([]);
+  assert.equal(f.code, 0, f.out);
+  assert.match(f.out, /^Build me an agent on foldrun/);
+  assert.match(f.out, /`foldrun login --url https:\/\/dash\.foldrun\.io`/);
+  assert.match(f.out, /https:\/\/dash\.foldrun\.io\/dashboard\/NAME\/settings\?tab=secrets/);
+  const at = await run(["--url", "http://localhost:3977"]);
+  assert.match(at.out, /`foldrun login --url http:\/\/localhost:3977`/);
+  assert.doesNotMatch(at.out, /dash\.foldrun\.io/);
+  // An API address: its dashboard, where the pages are.
+  assert.match((await run(["--url", "https://api.foldrun.dev"])).out, /login --url https:\/\/dash\.foldrun\.dev`/);
+  const k = await run([], { KODER_SITE: "cloudagent.ir" });
+  assert.match(k.out, /^Build me an agent on CloudAgent/);
+  assert.match(k.out, /`koder login --url https:\/\/dash\.cloudagent\.ir`/);
+  assert.match(k.out, /https:\/\/docs\.cloudagent\.ir\/en\/coding-agents/);
+  assert.doesNotMatch(k.out, /foldrun|%/i);
+  assert.equal(fs.existsSync(path.join(dir, "AGENTS.md")), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

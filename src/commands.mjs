@@ -12,7 +12,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
+import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, onlyInitTemplate, startPrompt, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput, windowFor, letGoWindow, clientBadge } from "./browser.mjs";
 import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, cloudWeb, cloudWebBody, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
@@ -38,7 +38,7 @@ import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, withoutPasteControls, isImagePasteKey, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
-import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
+import { DASHBOARDS, routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount, projectRequestFor } from "./api-shapes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS, usageCommandFor, withUsage } from "./claude-route.mjs";
 
@@ -10395,6 +10395,15 @@ async function deployAccountAgentsMd(url, flags, content, dry) {
     return 0;
   }
   const replaces = there.exists && !onlyAgentRules(String(there.content ?? "")) && String(there.content ?? "").trim() !== "";
+  // `init`'s own words, untouched: every new folder has them, so its first
+  // deploy asked for --yes, which would have put them over the real context.
+  if (replaces) {
+    const { accountFiles } = await core();
+    if (onlyInitTemplate(content, (name) => accountFiles(name).find((/** @type {{ path: string }} */ f) => f.path === "AGENTS.md")?.content ?? "")) {
+      console.log(`  ${c.amber("·")} AGENTS.md ${c.dim("(organization) not sent — this folder's AGENTS.md is still the one `foldrun init` made, and the organization has its own")}`);
+      return 0;
+    }
+  }
   if (dry) {
     console.log(`  ${c.dim("~")} AGENTS.md ${c.dim(`(organization) would be updated${replaces ? " — it differs from the organization's own, and a deploy asks first (or --yes)" : ""}`)}`);
     return 0;
@@ -12000,12 +12009,25 @@ async function rerunCmd(runId, flags, layout) {
 
 // ----------------------------------------------------------------- guide
 
+/** The dashboard a new sign-in goes to: --url, else where this computer is signed in, else the brand's own. */
+function promptApp(/** @type {any} */ flags) {
+  const url = typeof flags.url === "string" ? flags.url : env("FOLDRUN_URL");
+  /** @type {any} */
+  let p = null;
+  try {
+    if (!url) p = chosenProfile(flags);
+  } catch {}
+  const at = url ? normaliseUrl(url) : p ? normaliseUrl(p.app ?? p.url) : wordsBrand().dashboard;
+  return Object.keys(DASHBOARDS).find((d) => DASHBOARDS[d] === at) ?? at;
+}
+
 /**
  * `foldrun guide` — the coding-agent rules, as Next.js writes them: a short
  * managed block in AGENTS.md telling a coding agent to read the docs that
  * ship with this CLI, and CLAUDE.md importing it. Rewrites the block in
  * place, keeps everything around it. `--check` exits 1 when the block is
- * missing or old (for CI); `--print` writes the block to stdout.
+ * missing or old (for CI); `--print` writes the block to stdout, `--prompt` the
+ * prompt that has a coding agent build the first flow from nothing.
  */
 async function guideCmd(flags, layout) {
   // This computer's coding agents (FOL-495): the skill that tells each how to talk to koder sessions.
@@ -12023,6 +12045,11 @@ async function guideCmd(flags, layout) {
   }
   if (flags.print === true) {
     process.stdout.write(`${agentRulesBlock()}\n`);
+    return 0;
+  }
+  // "Build it with your own coding agent": the prompt to paste into one.
+  if (flags.prompt === true) {
+    process.stdout.write(`${startPrompt(promptApp(flags))}\n`);
     return 0;
   }
   // An account folder or a flat workspace has an account root; a bare

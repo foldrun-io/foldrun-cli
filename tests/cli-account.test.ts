@@ -657,6 +657,34 @@ test("deploy never replaces the account's own AGENTS.md unasked: a folder holdin
   }
 });
 
+// A coding agent's first deploy of a new folder has no terminal: it failed, and
+// said --yes, which would have put `init`'s own words over the real context.
+test("a new folder's untouched AGENTS.md never asks to replace the organization's own; one a person wrote in still does", async () => {
+  const mine = "# Ours\n\nAnswer in Persian.\n";
+  const p = await fakePlatform();
+  p.accountMd.route = true;
+  p.accountMd.content = mine;
+  try {
+    const root = path.join(tmp(), "news-desk");
+    foldrun("init", root, "--project", "news");
+    const a = await foldrunAsync(root, "deploy", "news", "--url", p.url, "--token", "k");
+    assert.equal(a.status, 0, a.stdout + a.stderr);
+    assert.match(a.stdout, /AGENTS\.md \(organization\) not sent — this folder's AGENTS\.md is still the one/);
+    assert.doesNotMatch(a.stdout, /--yes/);
+    assert.equal(p.accountMd.content, mine);
+    // Moved to another folder name, still untouched.
+    fs.renameSync(root, `${root}-2`);
+    assert.equal((await foldrunAsync(`${root}-2`, "deploy", "news", "--url", p.url, "--token", "k")).status, 0);
+    fs.appendFileSync(path.join(`${root}-2`, "AGENTS.md"), "\nWrite in English.\n");
+    const b = await foldrunAsync(`${root}-2`, "deploy", "news", "--url", p.url, "--token", "k");
+    assert.notEqual(b.status, 0);
+    assert.match(b.stdout, /pass --yes to replace it/);
+    assert.equal(p.accountMd.puts.length, 0);
+  } finally {
+    p.close();
+  }
+});
+
 test("frontmatter with no blank line, or several, before the prose: a second pull is not a clash (Codex)", async () => {
   for (const remote of ["---\ntimezone: UTC\n---\nNo gap.\n", "---\ntimezone: UTC\n---\n\n\n\nThree gaps.\n"]) {
     const root = path.join(tmp(), "acme");

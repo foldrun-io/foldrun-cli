@@ -14,6 +14,32 @@ refreshes it; `foldrun docs <page>` prints any page of these docs, from the
 copy that ships with your CLI, so a coding agent always reads the version it
 is working against.
 
+## One prompt to start with
+
+Copy this into Claude Code, Codex, Cursor or koder. It takes you from
+sign-in to a running flow: the coding agent asks what you want, writes the
+files, checks them, waits for your yes before anything goes live, and tests
+the result. You approve the sign-in in your browser and type any password or
+token into the dashboard yourself.
+
+```text
+Build me an agent on foldrun and put it live. Follow these steps in order, in my language.
+
+1. First ask me two things: a name for the project (offer one: lowercase, with dashes), and what it should do, when it runs and where the result goes. NAME below is that name.
+2. Install the CLI, or bring an old one up to date: `npm i -g foldrun` (if that fails, read https://docs.foldrun.io/koder). Then run `foldrun login --url https://dash.foldrun.io` in the background. It prints an address and a short code and waits ten minutes: show me both and wait until I approve in the browser. It stores the key itself: never ask me for one, print one or write one into a file.
+3. Run `foldrun init NAME --project NAME` and work in that folder. Before writing anything, read `foldrun docs coding-agents` and the pages you need (also at https://docs.foldrun.io/coding-agents). Replace the example agents and flow with mine.
+4. Run `foldrun check` and fix what it says until no error is left (a warning about a file the run itself will make is fine).
+5. Tell me briefly what it will do on its own: when it runs, what it sends and to whom. Wait for my yes, then run `foldrun deploy NAME`. Never add `--yes`: if it stops because something would be deleted or replaced, show me what and ask.
+6. If it needs a password or token, tell me its name and send me to https://dash.foldrun.io/dashboard/NAME/settings?tab=secrets to type it in myself. Never take it in this chat.
+7. Test it with `foldrun invoke FLOW --to NAME --test --wait`, which sends nothing. Read the result, fix, check, deploy and test again, at most three times. Then ask me before one real run: the same command without `--test`.
+8. Give me https://dash.foldrun.io/dashboard/NAME and say how I can change it later. Say plainly if something does not work.
+```
+
+The dashboard has the same prompt with your own words, project and address
+filled in: on the first screen, under **New project**, and on a project with
+no flow yet (**Build it with your own coding agent**). `foldrun guide
+--prompt` prints it too.
+
 ## The loop
 
 ```sh

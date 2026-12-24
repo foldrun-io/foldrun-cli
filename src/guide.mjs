@@ -18,6 +18,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { brandWords } from "./brand-words.mjs";
 import { wordsBrand } from "./site.mjs";
 
 export const AGENT_RULES_START = "<!-- BEGIN:foldrun-agent-rules -->";
@@ -99,6 +100,16 @@ function blockIn(text) {
 export function onlyAgentRules(text) {
   const block = blockIn(text);
   return block !== null && text.replace(block, "").trim() === "";
+}
+
+/** The organization AGENTS.md exactly as `foldrun init` makes it, whatever the
+ *  folder is called: nobody's own context yet. `template(name)` is core's.
+ *  @param {string} text @param {(name: string) => string} template */
+export function onlyInitTemplate(text, template) {
+  const bare = (/** @type {string} */ t) => t.replace(blockIn(t) ?? "", "").replace(/\s+/g, " ").trim();
+  const own = bare(text);
+  const name = /^# (.+)$/m.exec(text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").replace(blockIn(text) ?? "", ""))?.[1]?.trim();
+  return name !== undefined && own === bare(template(name));
 }
 
 const eol = (text) => (text.includes("\r\n") ? "\r\n" : "\n");
@@ -328,4 +339,17 @@ export function docPages() {
 export function docPage(slug) {
   const file = path.join(docsDir(), `${slug.replace(/\.md$/, "")}.md`);
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+}
+
+/** "Build it with your own coding agent": the prompt a person pastes into
+ *  Claude Code, Codex, Cursor or koder. Its text is the one on the bundled
+ *  coding-agents page, which foldrun-web's tests hold to the dashboard's. */
+export function startPrompt(/** @type {string} */ app, brand = wordsBrand()) {
+  const page = docPage("coding-agents");
+  const text = page && /^## One prompt to start with\n[\s\S]*?^```text\n([\s\S]*?)\n```$/m.exec(page)?.[1];
+  if (!text) throw new Error("this install of the CLI has no bundled prompt — reinstall it");
+  // The pages on CloudAgent's docs site are Persian at the root; this text is English.
+  const docs = brand.id === "cloudagent" ? `${brand.docs}/en` : brand.docs;
+  // The addresses last: they are the platform's own, never words to translate.
+  return brandWords(text.replaceAll("https://dash.foldrun.io", "%APP%").replaceAll("https://docs.foldrun.io", "%DOCS%"), brand).replaceAll("%APP%", app).replaceAll("%DOCS%", docs);
 }

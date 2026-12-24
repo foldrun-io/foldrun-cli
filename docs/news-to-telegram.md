@@ -6,8 +6,9 @@ no code. It takes about five minutes.
 
 ## 1. Start it
 
-Open the assistant with **Ask AI** and choose **News to Telegram**. The same
-choice is in the **New project** and **New flow** windows.
+On the first screen, **What do you want done?**, press **Open the form** under
+**News to Telegram**. Later you find the same choice in the assistant (**Ask
+AI**) and in the **New project** and **New flow** windows.
 
 ## 2. Fill in the form
 
@@ -19,7 +20,10 @@ choice is in the **New project** and **New flow** windows.
 | Timezone | Yours is already chosen |
 | Telegram bot token | Leave it empty if you do not have one yet |
 
-Press **Create**. From now on it runs by itself at those times.
+Press **Create and preview** to see a digest straight away, or **Create** to
+leave that for later. From now on it runs by itself at those times. If the
+organization has no credits, the form says so at the top, and keeps what you
+typed, except the token, while you add some.
 
 ### Using a Google Sheet
 
@@ -44,10 +48,17 @@ tab: copy it while the right tab is showing.
 You do not need a chat id: on its first run the agent finds the person who
 pressed Start, and keeps it for the next runs.
 
-## 4. Test run
+## 4. Preview, then run it for real
 
-Press **Test run**. It reads the sites and sends you a real message. If it
-fails, the card says why, and **Find out why** asks the assistant to look.
+**Preview** reads the sites, writes the digest and shows it in the panel.
+Nothing is sent, and it works before you have a bot token. While it runs you
+see which part it is at: reading the sources, writing the text, the last
+check. You can close the panel and come back. A Preview uses a model, so it
+costs credits as any run does; the cost is shown once it is known.
+
+When the token is set, **Run it for real** does the same and sends you the
+message. If either fails, the card says why in one line, and **Ask the
+assistant** has it look into that run.
 
 | It says | Do this |
 |---|---|

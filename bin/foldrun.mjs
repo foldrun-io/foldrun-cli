@@ -460,7 +460,7 @@ const HELP = `foldrun — agents are just folders
   foldrun usage budget      spend against each cap — the organization's and each project's budget:, what is spent in its window (today, this week, this month) and how close it is (--to <project> for one, --json)
   foldrun schedule          every flow that fires on a clock, its cron line and the next times (--to <project>)
   foldrun schedule tick     fire whatever is due now — Settings' "Run scheduler now"
-  foldrun guide             write the coding-agent rules: a block in AGENTS.md and CLAUDE.md importing it (--check, --print; --home the skill that tells this computer's coding agents how to message koder sessions, --home --off takes it out)
+  foldrun guide             write the coding-agent rules: a block in AGENTS.md and CLAUDE.md importing it (--check, --print; --prompt a prompt to paste into your own coding agent, from sign-in to a live flow; --home the skill that tells this computer's coding agents how to message koder sessions, --home --off takes it out)
   foldrun docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   foldrun triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <project>, --json)
   foldrun storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>

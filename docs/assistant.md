@@ -113,10 +113,18 @@ a key into the chat. Open the conversation again from History and the card
 comes back, showing what is set and what is not. Setting a value needs
 `secrets:write`.
 
-**Test run** starts the flow once, for real, as soon as the files are saved
-and every value is set. The card says when it is running, done or failed, and
-links to the run. After a failure, **Find out why** asks the assistant about
-that run; nothing is asked, or charged, until you press it.
+Under it are two buttons, once the files are saved:
+
+- **Preview** runs the flow as a [test run](runs#test-runs) and shows the text
+  it wrote. Nothing is sent, and a sending key that is not set yet does not
+  stop it. The text is what the last agent before the sending one produced.
+- **Run it for real** runs the flow once with everything it does, when every
+  value is set, and shows the text and that it was sent.
+
+The card follows a run in plain words, and picks up one already going when
+you open the panel again. After a failure it gives the reason, and **Ask the
+assistant** asks about that run; nothing is asked, or charged, until you
+press it. The cost appears when the run is settled, never as an estimate.
 
 The card shows each secret's own name. If a secret of that name already exists
 as another type, or is limited to certain sites, the card names it and asks
