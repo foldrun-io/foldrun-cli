@@ -31,8 +31,8 @@ export const CLAUDE_COMMANDS = Object.freeze([
   { name: "login", description: (b) => `Sign in to ${b} again, or with another account`, run: "login", timeout: 30 },
   { name: "logout", description: (b) => `Take ${b} out of Claude Code on this computer`, run: "logout" },
   { name: "cloud", description: (b) => `Give a task to ${b}'s cloud, on a copy of this folder; alone, your cloud jobs`, hint: "[task]", run: "cloud", body: cloudSkill, allow: ["cloud wait", "cloud list"] },
-  { name: "teleport", description: (b) => `Bring a ${b} cloud job's changes into this folder`, hint: "[job id]", body: teleportSkill, allow: ["cloud wait", "cloud list"] },
-  { name: "schedule", description: (b) => `Run a task in ${b}'s cloud at set times`, hint: "[what, and when]", body: scheduleSkill, allow: ["cloud list"] },
+  { name: "teleport", description: (b) => `Bring a ${b} cloud job's changes into this folder`, hint: "[job id]", run: "cloud", body: teleportSkill, allow: ["cloud wait", "cloud list"] },
+  { name: "schedule", description: (b) => `Run a task in ${b}'s cloud at set times`, hint: "[what, and when]", run: "cloud", body: scheduleSkill, allow: ["cloud list"] },
 ]);
 
 /** In every skill koder writes, so a person's own is never taken for it. */

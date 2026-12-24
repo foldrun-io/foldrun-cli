@@ -38,7 +38,7 @@ import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, withoutPasteControls, isImagePasteKey, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
-import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
+import { BRAND_APIS, apiOf, routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount, projectRequestFor } from "./api-shapes.mjs";
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS, gatewayExe, editOurSettings, readOwnership, dropOwnership, ownedBy, realFile, refreshDue, noteLogin, lastLogin } from "./claude-route.mjs";
 
@@ -9661,7 +9661,7 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   if (what === "cloud") {
     if (!hook) return gatewayCloud(words, flags);
     // With a task Claude has to do it: no answer from the hook lets the skill through.
-    if (String(typed?.command_args ?? "").trim()) return 0;
+    if ((typed?.command_name ?? "cloud") !== "cloud" || String(typed?.command_args ?? "").trim()) return 0;
     try { return say(await cloudList(flags)); } catch (e) { return say(`The cloud jobs could not be listed: ${plainText(String(/** @type {any} */ (e)?.message ?? e)).slice(0, 400)}`); }
   }
   const at = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
@@ -9708,6 +9708,16 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
 }
 
 /** The project Claude Code's cloud jobs run in. */
+/** The platform `/cloud` works with: the one signed in to, and the same Claude Code runs on, or another account pays. */
+function cloudPlatform(/** @type {any} */ flags) {
+  const url = remoteUrl(flags);
+  if (!url) throw new Error("this computer is not signed in: `foldrun login`, or /login in Claude Code");
+  const main = (/** @type {string} */ u) => { const m = groupOf(apiOf(u))?.main ?? originOfUrl(u); return Object.values(BRAND_APIS).some((l) => m !== null && l.includes(m)) ? "hosted" : m; };
+  const claude = loginAddress((process.env.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""));
+  if (claude && main(claude) !== main(url)) throw new Error(`Claude Code runs on ${plainText(claude)} and this computer is signed in to ${plainText(url)}, so another account would pay: /login signs in to the one Claude Code runs on`);
+  return url;
+}
+
 async function cloudProject(/** @type {any} */ flags) {
   if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("--to needs a project name, e.g. --to my-project");
   return flags.to ?? (await import("./claude-cloud.mjs")).CLOUD_PROJECT;
@@ -9715,7 +9725,7 @@ async function cloudProject(/** @type {any} */ flags) {
 
 async function cloudList(/** @type {any} */ flags) {
   const { listText, readJobs } = await import("./claude-cloud.mjs");
-  const url = platformFor(flags, "gateway cloud");
+  const url = cloudPlatform(flags);
   const ws = await cloudProject(flags);
   let runs = [];
   try {
@@ -9750,12 +9760,12 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   if ((what === "list" && rest.length) || (what === "wait" && rest.length !== 1)) throw new Error(what === "list" ? "foldrun gateway cloud list takes nothing more" : "which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
   if (what === "list") { console.log(await cloudList(flags)); return 0; }
   const { endedText, startedText, noteJob, readJobs } = await import("./claude-cloud.mjs");
-  const url = platformFor(flags, "gateway cloud");
+  const url = cloudPlatform(flags);
   // "koder gateway", as Claude Code's settings name it; its other commands are beside `gateway`, not under it.
   const exe = shownCommand(gatewayExe(statusLineCommand()));
   const koder = exe.replace(/ gateway$/, "");
   if (what === "start") {
-    const task = (rest.join(" ") || (process.stdin.isTTY ? "" : await readAllStdin())).trim();
+    const task = (rest.join(" ") || (process.stdin.isTTY ? "" : await readAllStdin())).replace(/^\uFEFF/, "").trim();
     if (!task) throw new Error('what should be done? `foldrun gateway cloud start "<task>"`, or the task on stdin');
     const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
     if (top.status !== 0) throw new Error(`${process.cwd()} is not in a git repository, and the cloud needs one to send a copy and bring the changes back: \`git init\` makes it one`);
@@ -9776,7 +9786,7 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   if (what === "schedule" || what === "unschedule") return cloudSchedule(url, flags, what, rest, exe);
   if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list | schedule <name> \"<cron>\" <time zone> | unschedule <name>");
   const id = rest[0];
-  if (!id || !/^[A-Za-z0-9_.-]{1,80}$/.test(id)) throw new Error("which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
+  if (!id || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id)) throw new Error("which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
   const ws = typeof flags.to === "string" ? flags.to : readJobs(credentialsDir()).find((j) => j.id === id)?.ws ?? (await cloudProject(flags));
   const at = `/v1/projects/${enc(ws)}/runs/${enc(id)}`;
   let lost = 0;
@@ -9809,7 +9819,9 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
     const p = await runPatch(url, flags, ws, run, undefined);
     patch = { status: p.status, reason: p.reason, files: p.status === "changed" ? patchSummaryLines(p.meta).map((l) => plainText(l).trim()) : [] };
   } catch (err) { patch = { status: "unavailable", reason: String(/** @type {any} */ (err)?.message ?? err), files: [] }; }
-  console.log(endedText({ run, result: last?.result || last?.error || run.error || "", ws, koder, patch }));
+  // The patch is of the whole repository, so it goes in from the top, wherever this was typed.
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  console.log(endedText({ run, result: last?.result || last?.error || run.error || "", ws, koder, patch, dir: top.status === 0 ? top.stdout.replace(/\r?\n$/, "") : null }));
   return run.status === "completed" ? 0 : 1;
 }
 
@@ -9838,7 +9850,7 @@ async function cloudSchedule(/** @type {string} */ url, /** @type {any} */ flags
   if (bad) throw new Error(`${plainText(cron)}: ${bad}`);
   try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { throw new Error(`${plainText(timezone)} is not a time zone; one is written as Europe/London`); }
   if (!/^[A-Za-z][A-Za-z0-9_+/-]{0,60}$/.test(timezone)) throw new Error("the time zone is a name such as Europe/London");
-  const task = (process.stdin.isTTY ? "" : await readAllStdin()).trim();
+  const task = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
   if (!task) throw new Error("what should it do? The task goes on stdin");
   if (task.length > 8000) throw new Error("the task is too long for a schedule: 8,000 characters at most");
   await ensureCodeAgent(url, flags, ws, "coder", await ensureCodeProject(url, flags, ws, "coder", true));
@@ -20637,6 +20649,7 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
   // Not answered: the preview could not name them, so nothing goes (Codex).
   if (others.error || others.status !== 0) throw new Error(`could not list the files git does not track yet in ${dir}, so the folder is not sent (${gitWhy(others)})`);
   const notTracked = new Set(others.stdout.toString("utf8").split("\0").filter(Boolean));
+  const { filtered, hidden } = await gitHides(dir, git.stdout);
   const entries = [];
   const left = [];
   let total = 0;
@@ -20650,6 +20663,10 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
     const abs = path.join(dir, rel);
     if (own.some((d) => inOwnFolder(d, abs))) {
       left.push(`${rel} (foldrun's own folder)`);
+      continue;
+    }
+    if (filtered.has(rel)) {
+      left.push(`${rel} (git changes it before a commit, as an encrypted file)`);
       continue;
     }
     let st;
@@ -20724,6 +20741,11 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
       budget.files -= 1;
       if (budget.bytes < 0 || budget.files < 0) throw new Error(`the repositories together are past ${SNAPSHOT_LIMITS.maxTotalBytes} bytes or ${SNAPSHOT_LIMITS.maxFiles} files — send fewer side by side, or leave out build output and dependencies (.gitignore)`);
     }
+    const oid = hidden.get(rel);
+    if (oid && crypto.createHash(oid.length === 64 ? "sha256" : "sha1").update(`blob ${content.length}\0`).update(content).digest("hex") !== oid) {
+      left.push(`${rel} (changed here, and git was told not to look at it)`);
+      continue;
+    }
     entries.push({ path: rel, mode: Number(st.mode) & 0o111 ? 0o755 : 0o644, content });
   }
   if (!entries.length) throw new Error(`nothing to send — git sees no files in ${dir}`);
@@ -20759,9 +20781,9 @@ function gitWhy(r) {
  * @param {string} dir @param {string[]} args
  * @returns {Promise<{ status: number | null, stdout: Buffer, stderr: Buffer | undefined, error?: Error }>}
  */
-function gitListing(dir, args) {
+function gitListing(dir, args, /** @type {Buffer | null} */ input = null) {
   return new Promise((resolve) => {
-    execFile("git", ["-C", dir, ...args], { encoding: "buffer", maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile("git", ["-C", dir, ...args], { encoding: "buffer", maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = /** @type {any} */ (err)?.code;
       const said = Buffer.from(stderr ?? "");
       // As spawnSync answers: an exit with a status is git's own answer, its stderr the reason; one that could not
@@ -20771,7 +20793,36 @@ function gitListing(dir, args) {
       const out = { status: err ? (started ? code : null) : 0, stdout: Buffer.from(stdout ?? ""), stderr: said.length || started || !err ? said : undefined };
       resolve(err && !started ? { ...out, error: err } : out);
     });
+    if (input) { child.stdin?.on("error", () => {}); child.stdin?.end(input); }
   });
+}
+
+/** The files whose bytes on disk are not what a commit holds, though `git status` says nothing: `filtered`, those a
+ *  clean filter rewrites (git-crypt and the like: the disk has the plain text; Git LFS is only storage), and `hidden`,
+ *  those git was told not to look at (skip-worktree, assume-unchanged), with the blob git has. Sent as they are on
+ *  disk, a secret would leave that no commit shows. @param {string} dir @param {Buffer} names NUL-separated */
+async function gitHides(dir, names) {
+  const filtered = new Set();
+  const hidden = new Map();
+  const cannot = (/** @type {any} */ r) => new Error(`git could not say which files in ${dir} it keeps in another form, so the folder is not sent (${gitWhy(r)})`);
+  const drivers = await gitListing(dir, ["config", "-z", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|process)$"]);
+  // 1: none is set.
+  if (drivers.error || (drivers.status !== 0 && drivers.status !== 1)) throw cannot(drivers);
+  const active = new Set(drivers.stdout.toString("utf8").split("\0").filter(Boolean).map((/** @type {string} */ k) => k.slice("filter.".length, k.lastIndexOf("."))));
+  active.delete("lfs");
+  if (active.size) {
+    const got = await gitListing(dir, ["check-attr", "-z", "--stdin", "filter"], names);
+    if (got.error || got.status !== 0) throw cannot(got);
+    const f = got.stdout.toString("utf8").split("\0");
+    for (let i = 0; i + 2 < f.length; i += 3) if (active.has(f[i + 2])) filtered.add(f[i]);
+  }
+  const listed = await gitListing(dir, ["ls-files", "-v", "-s", "-z"]);
+  if (listed.error || listed.status !== 0) throw cannot(listed);
+  for (const line of listed.stdout.toString("utf8").split("\0")) {
+    const m = /^([Sa-z]) \d+ ([0-9a-f]+) \d\t([\s\S]+)$/.exec(line);
+    if (m) hidden.set(m[3], m[2]);
+  }
+  return { filtered, hidden };
 }
 
 /** Throws away what is waiting in the terminal: keys pressed before a
