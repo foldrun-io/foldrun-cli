@@ -231,8 +231,11 @@ shape, so Claude Code and the Anthropic SDKs wait and retry by themselves:
   "request_id": "req_fr_…" }
 ```
 
-The refusal also carries `anthropic-ratelimit-requests-limit`,
-`anthropic-ratelimit-requests-remaining` and `anthropic-ratelimit-requests-reset`.
+Every answer to a model call carries `anthropic-ratelimit-requests-limit`,
+`anthropic-ratelimit-requests-remaining` and `anthropic-ratelimit-requests-reset`
+(an RFC 3339 time): your key's own requests a minute, or the organization's when
+fewer of those are left. They are never the model provider's numbers. How many
+calls may be open at once is not in them.
 
 The organization also has a limit on **model calls open at once** across all
 its keys: 24 (the operator's setting; on a self-hosted install
@@ -475,6 +478,40 @@ own) goes on; one that would run, store or bill something on the provider's
 side (files, MCP servers, the provider's web search, managed agents, the
 advisor tool), or that names the caller, is left out, and the call goes on
 without it. The gateway sends the fast mode beta only for a fast call.
+
+When a beta of the Anthropic SDKs is left out because it is not turned on here,
+the answer names it: `foldrun-dropped-betas: compact-2026-09-04`. A beta foldrun
+serves itself (files, code execution, MCP servers, the advisor, batches) is not
+named: nothing was lost.
+
+### Headers: what comes back
+
+The answer's headers are foldrun's too. A provider's own headers do not pass,
+except the content type.
+
+| Header | |
+|---|---|
+| `request-id` | foldrun's id for the call (`req_fr_…`), on every answer, streams and refusals included; `request_id` in an error's body is the same. Quote it when you ask about a call |
+| `retry-after`, `x-should-retry` | how long to wait, and whether trying again can help. The Anthropic SDKs follow both |
+| `anthropic-ratelimit-requests-*` | your key's or organization's requests a minute ([above](#rate-limits)) |
+| `foldrun-dropped-betas` | the betas left out of this call |
+| `foldrun-call-id` | the metered call's id: what it cost is at `GET /v1/organization/usage/calls?ids=` |
+
+Send a W3C `traceparent` header and its trace id is kept with the call. `GET
+/v1/organization/diagnostics/calls` shows it as `traceId`, beside `requestId`.
+
+An error says what is wrong in foldrun's words. A mistake in the request (a
+prompt too long, a field the model does not take) keeps the model provider's
+explanation. A fault of foldrun's own at the provider is a `503`, never a `401`
+or a `402`: those two are always about your key and your credits.
+
+### Anthropic SDK routes that are not served
+
+These answer `404` with the code `route_not_offered` and what to use instead:
+one model by id (`models.retrieve`; list them with `GET /v1/models`), Text
+Completions, token exchange (`/v1/oauth/token`), Managed Agents and its
+sessions, environments, vaults and memory stores, MCP tunnels, user profiles,
+and the Admin API.
 
 ### Claude Code on the gateway
 
