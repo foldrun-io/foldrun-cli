@@ -27,7 +27,7 @@ import { trace, traceProcess, turnTrace, plainUrl, atEnd, otherListeners, endNow
 import * as feedback from "./code-feedback.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
-import { oneWalletOf, walletStateOf, walletRows, whoPays, claudePriceSaid, changeSaid, creditsSaid, topUpPays, walletBars, firstTime } from "./one-wallet.mjs";
+import { oneWalletOf, walletStateOf, walletRows, whoPays, claudePriceSaid, changeSaid, creditsSaid, endsSaid, topUpPays, walletBars, firstTime } from "./one-wallet.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD, boxLayout, boxWidth, planField, BOX_MIN_COLS } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix, sourceName, ownerRoot, semverNewer, bundleHeldBack } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
@@ -4547,7 +4547,7 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
 export function billingRefusalHint(body) {
   const given = body?.error?.code ?? body?.code ?? body?.error?.type ?? body?.errorType ?? body?.type;
   // One wallet (24 Dec 2026): there is no separate subscription credit to wait for; the sentence names the limit.
-  const code = given === "subscription_credit_used" && oneWalletOf(body?.error?.wallet ?? body?.wallet) ? "credits_empty" : given;
+  const code = given === "subscription_credit_used" && (oneWalletOf(body?.error?.wallet ?? body?.wallet) || walletStateOf(body?.error?.walletState ?? body?.walletState)) ? "credits_empty" : given;
   const hints = {
     credits_empty: "add credits with `foldrun billing top-up <usd>`",
     subscription_credit_used: "add credits with `foldrun billing top-up <usd>` or wait for your next monthly subscription credit",
@@ -12543,7 +12543,8 @@ async function billingCmd(flags) {
   if (state) printWallet(body, state, account?.plan);
   else {
     console.log(`\n  ${credits > 0 ? c.green("✓") : c.red("✗")} credits ${c.bold(usd(credits))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
-    for (const line of welcomeCreditLines(body.welcomeCredits, rate)) console.log(`    ${line}`);
+    const ends = endsSaid(body.topUps);
+    for (const line of ends.length ? ends : welcomeCreditLines(body.welcomeCredits, rate)) console.log(`    ${line}`);
   }
   const change = changeSaid(body.walletChange);
   if (change) console.log(`    ${c.dim(change)}`);
@@ -38620,14 +38621,15 @@ async function billingVerbCmd(positional, flags) {
       const s = w.summary ?? {};
       const state = walletStateOf(w.walletState);
       if (state) {
-        // One wallet (24 Dec 2026), then what it spends, in the same credits (the answer carries no rate of its own).
-        const [plan, prices] = await Promise.all([remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null), remoteCall(url, flags, "/v1/pricing").catch(() => null)]);
+        // One wallet (24 Dec 2026), then what it spends, in the same credits (an older platform's answer has no rate of its own).
+        const [plan, prices] = await Promise.all([remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null), w.creditsPerUsd > 0 ? null : remoteCall(url, flags, "/v1/pricing").catch(() => null)]);
         printWallet(w, state, plan?.plan);
-        const per = Number(prices?.creditUsd) > 0 ? 1 / Number(prices.creditUsd) : null;
+        const per = w.creditsPerUsd > 0 ? w.creditsPerUsd : Number(prices?.creditUsd) > 0 ? 1 / Number(prices.creditUsd) : null;
         usd = (n) => moneyAt(Number(n ?? 0), per);
       } else {
         console.log(`\n  ${c.bold("credits")}  ${usd(s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
-        for (const line of welcomeCreditLines(s.welcomeCredits, w.creditsPerUsd)) console.log(`  ${line}`);
+        const ends = endsSaid(w.topUps);
+        for (const line of ends.length ? ends : welcomeCreditLines(s.welcomeCredits, w.creditsPerUsd)) console.log(`  ${line}`);
       }
       const change = changeSaid(w.walletChange);
       if (change) console.log(`  ${c.dim(change)}`);

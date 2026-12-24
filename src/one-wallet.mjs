@@ -46,16 +46,27 @@ export function walletRows(w, o = {}) {
   if (w.subscription) rows.push([o.plan ? `${o.plan} plan` : "plan", `${figure(w.subscription.leftCredits)} of ${figure(w.subscription.ofCredits)} left · ends ${at(w.subscription.endsAt)}`]);
   if (w.week) rows.push(["this week", `${figure(w.week.leftCredits)} of ${figure(w.week.ofCredits)} left to use · resets ${at(w.week.resetsAt)}`]);
   const owed = w.topUp.leftCredits < 0;
-  const ends = Array.isArray(o.topUps?.ends) ? o.topUps.ends.filter((/** @type {any} */ e) => num(e?.credits) && typeof e?.endsAt === "string") : [];
-  const never = num(o.topUps?.neverEndsCredits) ? o.topUps.neverEndsCredits : 0;
+  const ends = endsSaid(o.topUps);
   // With no plan the top-ups are the whole wallet, said above: only their ends are worth a line.
   if (w.subscription || owed) rows.push(["top-ups", owed ? `you owe ${creditsSaid(-w.topUp.leftCredits)}; your next top-up pays it first` : `${figure(w.topUp.leftCredits)} left${w.topUp.leftCredits > 0 ? " · used when a plan limit is reached" : ""}`]);
-  if (ends.length) {
-    for (const e of ends.slice(0, 5)) rows.push(["", `${creditsSaid(e.credits)}${e.kind === "gift" ? " from your welcome gift" : ""} end ${day(e.endsAt)}`]);
-    if (ends.length > 5) rows.push(["", `and ${ends.length - 5} later — --json has every one`]);
-    if (never > 0) rows.push(["", `${creditsSaid(never)} never end`]);
-  } else if (!o.topUps && w.topUp.nextEndsAt && num(w.topUp.nextEndsCredits)) rows.push(["", `${creditsSaid(/** @type {number} */ (w.topUp.nextEndsCredits))} end ${day(w.topUp.nextEndsAt)}`]);
+  if (ends.length) for (const e of ends) rows.push(["", e]);
+  else if (!o.topUps && w.topUp.nextEndsAt && num(w.topUp.nextEndsCredits)) rows.push(["", `${creditsSaid(/** @type {number} */ (w.topUp.nextEndsCredits))} end ${day(w.topUp.nextEndsAt)}`]);
   return rows;
+}
+
+/**
+ * What of the top-ups ends when, soonest first; [] when nothing ends. A plan on the older terms has it too.
+ * @param {any} topUps
+ */
+export function endsSaid(topUps) {
+  const ends = Array.isArray(topUps?.ends) ? topUps.ends.filter((/** @type {any} */ e) => num(e?.credits) && typeof e?.endsAt === "string") : [];
+  if (!ends.length) return [];
+  const never = num(topUps.neverEndsCredits) ? topUps.neverEndsCredits : 0;
+  return [
+    ...ends.slice(0, 5).map((/** @type {any} */ e) => `${creditsSaid(e.credits)}${e.kind === "gift" ? " from your welcome gift" : ""} end ${day(e.endsAt)}`),
+    ...(ends.length > 5 ? [`and ${ends.length - 5} later — --json has every one`] : []),
+    ...(never > 0 ? [`${creditsSaid(never)} never end`] : []),
+  ];
 }
 
 /**

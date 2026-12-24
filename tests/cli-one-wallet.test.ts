@@ -114,6 +114,24 @@ test("old terms: the same lines as before, and one that says what the renewal ch
   assert.equal(after.out.replace(line, "").replaceAll(t.url, s.url), before.out);
 });
 
+test("old terms with a top-up that ends: when it ends, in both places", async () => {
+  const body = { enabled: true, balanceUsd: 5, entries: [], notices: [], creditsPerUsd: 100, summary: { balanceUsd: 5 }, topUps: TOPUPS, walletChange: CHANGE };
+  const s = await serve({ "/v1/billing": () => body, "/v1/billing/wallet": () => body });
+  for (const args of [["billing"], ["billing", "wallet"]]) {
+    const r = await at(s.url, ...args);
+    assert.match(r.out, /300 credits end 2027-12-24[\s\S]*50 credits from your welcome gift end 2027-12-30[\s\S]*150 credits never end/);
+    assert.match(r.out, /From 2027-01-20, your Pro plan gives/);
+  }
+  s.close();
+});
+
+test("billing wallet: the wallet's own rate, with no price list to ask", async () => {
+  const s = await serve({ "/v1/billing/wallet": () => ({ enabled: true, creditsPerUsd: 100, summary: { balanceUsd: 5, burnPerDayUsd: 1.5, daily: [] }, wallet: WALLET, topUps: TOPUPS, walletState: STATE }), "/v1/billing/coding-plan": () => sub(), "/v1/pricing": () => failing(503, { error: "no" }) });
+  const r = await at(s.url, "billing", "wallet");
+  s.close();
+  assert.match(r.out, /burn 150 credits/);
+});
+
 test("billing wallet: the wallet, then what it spends in the same credits", async () => {
   const summary = { balanceUsd: 5, spendableUsd: 21.4, burnPerDayUsd: 1.5, spend7dUsd: 10, spend30dUsd: 40, monthToDateUsd: 30, daysLeft: 14, daily: [] };
   const s = await serve({ "/v1/billing/wallet": () => ({ enabled: true, summary, wallet: WALLET, topUps: TOPUPS, walletState: STATE }), "/v1/billing/coding-plan": () => sub(), "/v1/pricing": () => PRICING });
@@ -196,6 +214,7 @@ test("a refusal on one wallet never says to wait for a monthly subscription cred
   const old = billingRefusalHint({ error: { type: "subscription_credit_used" } });
   assert.match(old, /subscription credit/);
   assert.doesNotMatch(billingRefusalHint({ error: { type: "subscription_credit_used", wallet: EMPTY } }), /subscription credit/);
+  assert.doesNotMatch(billingRefusalHint({ error: { type: "subscription_credit_used", walletState: { ...STATE, paidFrom: "none" } } }), /subscription credit/, "a key of some projects is sent no wallet");
 });
 
 test("the top-up notice: read from the header, said once per id on a computer; the operator's own is not it", () => {

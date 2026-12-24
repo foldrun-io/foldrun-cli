@@ -267,8 +267,8 @@ agents, flows and foldrun code. You pay as you go at the list prices for
 models, compute and tools.
 
 - **Monthly spending limit.** Without a plan the limit resets at the start
-  of each UTC calendar month. A new wallet starts with the operator’s default.
-  If a plan ends, its limit carries over. Set a limit in Billing → Plans or
+  of each UTC calendar month. There is none until you set one: top-ups have no
+  weekly or monthly limit of their own. If a plan ends, its limit carries over. Set a limit in Billing → Plans or
   with `foldrun billing limit <usd>`. Use `foldrun billing limit none` to
   remove the limit and spend up to the wallet balance.
 - **Prepaid only.** Work is admitted only while the wallet holds enough for
