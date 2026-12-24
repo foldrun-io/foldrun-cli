@@ -55,7 +55,10 @@ browser into a PNG or a PDF. Keep the HTML: a change is an edit of it.
 - Everything is inside the page or beside it: a picture in the same folder by
   its name (`<img src="logo.png">`), no address on the internet, no script. A
   chart or an icon is SVG you write.
-- Fonts that are there: FONT_LIST. Any other font must be a file beside the page.
+- Fonts that are there, by these names. For Persian: Vazirmatn (seven weights),
+  Lalezar (one heavy display weight), Markazi Text (a book face). For Latin:
+  Manrope, Archivo, Archivo Black, IBM Plex Sans, IBM Plex Mono, Spectral (a
+  serif). Any other font must be a file beside the page.
 - Set a fixed size on the artboard and let nothing run out of it.
 - For print: 5 mm of safe margin inside, real black text, pictures large
   enough (300 dots an inch), and 3 mm more on every side when the printer asks

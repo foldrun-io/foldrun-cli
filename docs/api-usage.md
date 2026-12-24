@@ -379,6 +379,7 @@ its calls for end customers.
 | `POST /v1/browse` | one page in a cloud browser, no model: [below](#server-tool-a-page-in-a-cloud-browser) |
 | `POST /v1/review` | a code review by another provider's model, no conversation: [below](#server-tool-a-code-review-from-another-providers-model) |
 | `POST /v1/docs` | a library's current documentation, no model: [below](#server-tool-a-librarys-current-docs) |
+| `POST /v1/generate` | one file made from a spec, a page or Markdown and sent back, no model and no project: [Generate files](generate#files-on-your-computer) |
 | `POST /v1/code`, `GET /v1/code/{id}` | a command in a fresh cloud sandbox, no model: [below](#server-tool-code-in-a-cloud-sandbox) |
 | `POST /v1/search`, `GET /v1/search/{id}` | a web search, no model: [below](#tool-routes-search-fetch-and-debate-without-a-model) |
 | `POST /v1/fetch`, `GET /v1/fetch/{id}` | one web page's text, no model: [below](#tool-routes-search-fetch-and-debate-without-a-model) |
