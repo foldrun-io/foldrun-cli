@@ -8,8 +8,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { REVIEW_FILE, reviewSkill, reviewTask, autofixSkill, cloudSkill, endedText, jobState, listText, noteEnv, noteJob, readEnv, readJobs, scheduleFlow, scheduleSkill, shellWord, teleportSkill } from "../src/claude-cloud.mjs";
+import { REVIEW_FILE, reviewSkill, reviewTask, autofixSkill, cloudSkill, endedText, jobState, listText, madeBySchedule, SCHEDULED_AGENT, noteEnv, noteJob, readEnv, readJobs, scheduleFlow, scheduleSkill, shellWord, teleportSkill } from "../src/claude-cloud.mjs";
 import { CLAUDE_COMMANDS, SKILL_MARK, withCommands } from "../src/claude-commands.mjs";
+import { writeOwnership } from "../src/claude-route.mjs";
 import { packFolder } from "../src/commands.mjs";
 import { serve, cli, failing } from "./fake-platform.ts";
 
@@ -32,11 +33,11 @@ test("jobs asked for on this computer are kept, newest first, fifty at most, for
 });
 
 test("the list says each job in a word, with what was asked and where", () => {
-  const text = listText({ brand: "CloudAgent", project: "claude-code", dashboard: "https://d", runs: [run("running"), { ...run("failed"), id: "run-c2", outcome: "stopped", summary: "sum\x1b[31mmary" }], jobs: [{ id: "run-c1", ws: "claude-code", task: "fix the login", dir: "/home/a/app", at: 1 }] });
+  const text = listText({ brand: "CloudAgent", project: "claude-code", dashboard: "https://d", exe: "koder gateway", runs: [run("running"), { ...run("failed"), id: "run-c2", outcome: "stopped", summary: "sum\x1b[31mmary" }], jobs: [{ id: "run-c1", ws: "claude-code", task: "fix the login", dir: "/home/a/app", at: 1 }] });
   assert.match(text, /run-c1\s+running\s+fix the login\n\s+in \/home\/a\/app/);
   assert.match(text, /run-c2\s+stopped\s+sum/);
   assert.doesNotMatch(text, /\x1b|foldrun/);
-  assert.match(listText({ brand: "B", project: "p", dashboard: "d", runs: [], jobs: [] }), /No cloud jobs on B yet/);
+  assert.match(listText({ brand: "B", project: "p", dashboard: "d", exe: "koder gateway", runs: [], jobs: [] }), /No cloud jobs on B yet/);
   assert.equal(jobState({ status: "new-one" }), "unknown");
 });
 
@@ -147,10 +148,11 @@ test("what Claude may run unasked takes a job id and a project, nothing else: no
 test("schedule makes one new flow at those times for an agent of its own, says when it runs next, and never writes over one", async () => {
   const wrote: Record<string, any> = {};
   let taken = false;
+  let agent = SCHEDULED_AGENT;
   const s = await serve({
     [`GET ${P}`]: () => ({ name: "claude-code" }),
     [`GET ${P}/agents`]: () => ({ agents: [{ name: "coder" }] }),
-    [`GET ${P}/source`]: () => ({ content: "mine", sha256: "x" }),
+    [`GET ${P}/source`]: () => ({ content: agent, sha256: "x" }),
     [`PUT ${P}/source`]: (body: any) => { const b = JSON.parse(body); if (taken) return failing(409, { error: "there" }); wrote[b.path] = b; return { ok: true }; },
     "GET /v1/schedule": () => ({ scheduled: [{ workspace: "claude-code", flow: "site-check", schedule: "0 8 * * *", timezone: "Asia/Tehran", valid: true, upcoming: ["2026-12-25T04:30:00.000Z"] }, { workspace: "other", flow: "site-check", upcoming: [] }] }),
     [`GET ${P}/runs`]: () => ({ runs: [] }),
@@ -166,11 +168,22 @@ test("schedule makes one new flow at those times for an agent of its own, says w
   assert.equal(flow.match(/\[\[/g).length, 1);
   assert.equal(flow.split("\n---\n")[1].trim().split("\n").length, 1);
   assert.match(r.out, /It runs next: \S/);
-  assert.match(r.out, /^Stop it: {2}\S.* gateway cloud unschedule site-check$/m);
-  assert.match((await signed(s.url, ["list"])).out, /On a schedule:\n\n {2}site-check {2}0 8 \* \* \* \(Asia\/Tehran\) {2}next /);
+  assert.match(r.out, /^Stop it: {2}\S.* gateway cloud unschedule site-check --to claude-code$/m);
+  // Every project's, or one left behind by /remote-env runs on unseen.
+  const list = (await signed(s.url, ["list"])).out;
+  assert.match(list, /On a schedule, in all your projects:\n\n {2}site-check {2}in claude-code {2}0 8 \* \* \* \(Asia\/Tehran\) {2}next /);
+  assert.match(list, /^ {2}site-check {2}in other /m);
+  assert.match(list, /cloud unschedule <name> --to <project>$/m);
+  // An agent of the person's own under that name, with its tools and secrets, is never what runs unwatched.
+  agent = SCHEDULED_AGENT.replace("tools: [web, write, code]", "tools: [web, write, code]\nsecrets: [SHOP_KEY]");
+  const had = Object.keys(wrote).length;
+  delete wrote["flows/site-check.md"];
+  assert.match((await signed(s.url, args, undefined, "x")).out, /agent called scheduled that is not the one \/schedule makes, so nothing was scheduled/);
+  assert.equal(Object.keys(wrote).length, had - 1);
+  agent = SCHEDULED_AGENT;
   taken = true;
   const again = await signed(s.url, args, undefined, "x");
-  assert.notEqual(again.code, 0);
+  assert.match(again.out, /site-check is there already in claude-code/);
   const before = s.seen.length;
   for (const bad of [["schedule", "../x", "0 8 * * *", "UTC"], ["schedule", "a", "every day", "UTC"], ["schedule", "a", "0 8 * * *", "Mars/One"], ["schedule", "a", "0 8 * * *"], ["schedule", "a", "0 8 * * *", "UTC", "--url", "http://x"]]) assert.notEqual((await signed(s.url, bad, undefined, "t")).code, 0, bad.join(" "));
   assert.notEqual((await signed(s.url, args)).code, 0, "no task");
@@ -189,6 +202,68 @@ test("unschedule takes off what /schedule made, and leaves a flow of the person'
   assert.notEqual(r.code, 0);
   assert.match(r.out, /not made by \/schedule/);
   assert.equal(gone.length, 1);
+  s.close();
+  // One that was added to is the person's now.
+  const ours = scheduleFlow({ name: "a", cron: "0 8 * * *", timezone: "UTC", task: "t" });
+  assert.ok(madeBySchedule(ours) && madeBySchedule(ours.replaceAll("\n", "\r\n")));
+  for (const theirs of [`${ours}2. [[writer]] — and more\n`, `${ours}   retry: 2\n`, `${ours}\nA note of mine.\n`, ours.replace("overlap: skip", "overlap: skip\nnotify: me"), ours.replace("trigger: schedule", "trigger: manual"), ours.replace("[[scheduled]]", "[[writer]]"), ours.replace("1. ", "1!. ")]) assert.equal(madeBySchedule(theirs), false, theirs);
+});
+
+test("unschedule --to reaches a job in another project", async () => {
+  const gone: string[] = [];
+  const s = await serve({
+    "GET /v1/projects/shop/source": () => ({ content: scheduleFlow({ name: "a", cron: "0 8 * * *", timezone: "UTC", task: "t" }), sha256: "x" }),
+    "DELETE /v1/projects/shop/source": (_b: any, query: any) => { gone.push(query.get("path")); return { ok: true }; },
+  });
+  assert.match((await signed(s.url, ["unschedule", "a"])).out, /nothing called a is on a schedule in the project claude-code[^]*--to <project>/);
+  assert.equal((await signed(s.url, ["unschedule", "a", "--to", "shop"])).code, 0);
+  assert.deepEqual(gone, ["flows/a.md"]);
+  s.close();
+});
+
+test("a task names no agent however its brackets stand", () => {
+  for (const t of ["[[writer]]", "[[[writer]]", "[[[[writer]]]]"]) assert.equal(scheduleFlow({ name: "a", cron: "0 8 * * *", timezone: "UTC", task: t }).match(/\[\[/g)!.length, 1, t);
+});
+
+test("the list has what scheduled jobs answered, by their names", async () => {
+  const s = await serve({ [`GET ${P}/runs`]: (_b: any, q: any) => ({ runs: q.get("agent") === "scheduled" ? [{ ...run("completed"), id: "run-s1", flow: "site-check", summary: "The site is up." }] : [] }) });
+  assert.match((await signed(s.url, ["list"])).out, /run-s1 {2}done\s+site-check: The site is up\./);
+  s.close();
+});
+
+test("a chosen project that is gone is not made again, and no job starts", async () => {
+  const dir = tmp();
+  git(dir, "init", "-q");
+  fs.writeFileSync(path.join(dir, "a.js"), "1\n");
+  const s = await serve({ "GET /v1/me": () => ({ organization: "acme" }) });
+  const home = tmp();
+  noteEnv(home, { ws: "shop", url: s.url, org: "acme" });
+  const env = { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: home };
+  for (const args of [["start", "x"], ["schedule", "a", "0 8 * * *", "UTC"]]) {
+    const r = await cli(["gateway", "cloud", ...args], { cwd: dir, env, input: "x" });
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, /there is no project shop in this organization now[^]*\/remote-env/);
+  }
+  assert.ok(s.seen.every((x: any) => x.method === "GET"));
+  s.close();
+});
+
+test("a job started in another folder is said to be, and the apply command names a folder outside a repository too", async () => {
+  const s = await serve({
+    [`GET ${P}/runs/run-c1`]: () => run("completed", { snapshot: { id: "a".repeat(64) } }),
+    [`GET ${P}/runs/run-c1/archive`]: () => ({ status: "changed", modified: ["a.js"], added: [], deleted: [] }),
+  });
+  const [home, repo, from] = [tmp(), tmp(), tmp()];
+  git(repo, "init", "-q");
+  noteJob(home, { id: "run-c1", ws: "claude-code", task: "t", dir: from, at: 1 });
+  const wait = async (cwd: string, at = home) => (await cli(["gateway", "cloud", "wait", "run-c1"], { cwd, env: { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: at } })).out;
+  const there = await wait(repo);
+  assert.ok(there.includes(`It was started in another folder: ${from}`), there);
+  assert.ok(there.includes(`--apply --yes --dir ${repo}`), there);
+  assert.ok((await wait(tmp())).includes(`--apply --yes --dir ${from}`));
+  assert.match(await wait(tmp(), tmp()), /--apply --yes --dir FOLDER\n +\(in place of FOLDER/);
+  noteJob(home, { id: "run-c1", ws: "claude-code", task: "t", dir: repo, at: 1 });
+  assert.doesNotMatch(await wait(repo), /another folder/);
   s.close();
 });
 
@@ -225,6 +300,50 @@ test("what git keeps in another form, or was told not to look at, is left out an
   assert.equal(got.packed.files, 4, "a.js, .gitattributes, the LFS file and the one that is as git has it");
 });
 
+test("a clean filter leaves a file out only when it changes it; nothing left to send is said as that", async () => {
+  const dir = tmp();
+  git(dir, "init", "-q");
+  const set = (k: string, v: string) => git(dir, "config", `filter.${k}`, v);
+  set("same.clean", "cat"); set("none.clean", ""); set("strip.clean", "sed s/output/none/"); set("strip.required", "true");
+  fs.mkdirSync(path.join(dir, "sub"));
+  // The same name at the top, with other bytes: git hashes from the top whatever folder it is run in.
+  const files: Record<string, string> = { ".gitattributes": "*.js filter=same text\n*.md filter=none\n*.ipynb filter=strip\n", "a.js": "a\r\n", "b.md": "b", "run.ipynb": "clean", "sub/run.ipynb": "output", "sub/clean.ipynb": "code", "gone.ipynb": "x" };
+  if (process.platform !== "win32") files['"odd.ipynb'] = "code";
+  for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), t);
+  git(dir, "add", "-A");
+  fs.rmSync(path.join(dir, "gone.ipynb"));
+  const whole = await packFolder(dir);
+  assert.deepEqual(whole.left, ["sub/run.ipynb (git keeps it in another form than it is here: encrypted, or with parts taken out)"]);
+  assert.equal(whole.packed.files, Object.keys(files).length - 2);
+  assert.deepEqual((await packFolder(path.join(dir, "sub"))).left.map((l: string) => l.split(" ")[0]), ["run.ipynb"]);
+  for (const f of fs.readdirSync(path.join(dir, "sub"))) if (f !== "run.ipynb") fs.rmSync(path.join(dir, "sub", f));
+  await assert.rejects(packFolder(path.join(dir, "sub")), /nothing to send — every file in .* was left out: run\.ipynb \(git keeps it/);
+  // A filter that must run and cannot: left out, as nobody can tell what git would keep.
+  set("strip.clean", "false");
+  assert.ok((await packFolder(dir)).left.some((l: string) => l.startsWith("sub/run.ipynb ")));
+});
+
+test("Claude Code in one organization and the sign-in in another: refused before anything is started", async () => {
+  const dir = tmp();
+  git(dir, "init", "-q");
+  fs.writeFileSync(path.join(dir, "a.js"), "1\n");
+  let theirs: any = { organization: "acme" };
+  const s = await serve({ "GET /v1/me": (_b: any, _q: any, h: any) => (h.authorization === "Bearer claude" ? theirs : { organization: "home" }), [`GET ${P}/runs`]: () => ({ runs: [] }) });
+  const [home, config] = [tmp(), tmp()];
+  writeOwnership(home, { file: path.join(config, "settings.json"), baseUrl: s.url, key: "claude" });
+  const go = (args: string[], key = "claude") => cli(["gateway", "cloud", ...args], { cwd: dir, input: "x", env: { ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_API_KEY: "", CLAUDE_CONFIG_DIR: config, FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: home } });
+  for (const args of [["start", "x"], ["schedule", "a", "0 8 * * *", "UTC"], ["list"]]) assert.match((await go(args)).out, /works for the organization acme and this computer is signed in to home, so home would pay/, args[0]);
+  // The key only in Claude Code's settings.
+  fs.writeFileSync(path.join(config, "settings.json"), JSON.stringify({ env: { ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "claude" } }));
+  assert.match((await go(["list"], "")).out, /home would pay/);
+  theirs = failing(503, { error: "busy" });
+  assert.match((await go(["start", "x"])).out, /could not be checked/);
+  assert.ok(s.seen.every((x: any) => x.url === "/v1/me"));
+  theirs = { organization: "home" };
+  assert.equal((await go(["list"])).code, 0);
+  s.close();
+});
+
 test("Claude Code on one platform and the sign-in on another: refused, and nothing is sent", async () => {
   const s = await serve({ [`GET ${P}/runs`]: () => ({ runs: [] }) });
   const on = (base: string) => cli(["gateway", "cloud", "list"], { env: { ANTHROPIC_BASE_URL: base, FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: tmp() } });
@@ -239,7 +358,9 @@ test("Claude Code on one platform and the sign-in on another: refused, and nothi
 test("/remote-env and /web-setup are answered by the hook: the project is kept for this platform, and only one that is there", async () => {
   const home = tmp();
   const seen: string[] = [];
+  let org = "acme";
   const s = await serve({
+    "GET /v1/me": () => ({ organization: org }),
     "GET /v1/projects": () => ({ projects: [{ name: "shop" }, { name: "claude-code" }] }),
     "GET /v1/projects/shop/runs": () => { seen.push("shop"); return { runs: [] }; },
     [`GET ${P}/runs`]: () => { seen.push("claude-code"); return { runs: [] }; },
@@ -258,6 +379,10 @@ test("/remote-env and /web-setup are answered by the hook: the project is kept f
   assert.match(await typed("remote-env"), /● shop/);
   await cli(["gateway", "cloud", "list"], { env });
   assert.deepEqual([...new Set(seen)], ["shop"]);
+  // Signed in to another organization there: its shop is another project.
+  org = "home";
+  assert.match(await typed("remote-env"), /● claude-code/);
+  org = "acme";
   assert.match(await typed("web-setup"), /connected to \S+: acme[\s\S]*installations\/new\?state=s/);
   assert.match(await typed("install-github-app"), /installations\/new\?state=s/);
   // Claude's to do: the hook lets them through.
@@ -267,9 +392,9 @@ test("/remote-env and /web-setup are answered by the hook: the project is kept f
 
 test("a job noted keeps the chosen project, and the project is not used on another platform", async () => {
   const dir = tmp();
-  noteEnv(dir, { ws: "shop", url: "https://a.example" });
+  noteEnv(dir, { ws: "shop", url: "https://a.example", org: "acme" });
   noteJob(dir, { id: "r1", ws: "shop", task: "t", dir: "/x", at: 1 } as never);
-  assert.deepEqual(readEnv(dir), { ws: "shop", url: "https://a.example" });
+  assert.deepEqual(readEnv(dir), { ws: "shop", url: "https://a.example", org: "acme" });
   assert.equal(readJobs(dir).length, 1);
 });
 

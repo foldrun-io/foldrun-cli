@@ -609,7 +609,7 @@ Signing in
   foldrun gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
   foldrun gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
   foldrun gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
-  foldrun gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name>  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  foldrun gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
   foldrun gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   foldrun gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   foldrun generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.

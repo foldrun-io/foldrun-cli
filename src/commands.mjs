@@ -9724,17 +9724,19 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
 async function cloudEnv(/** @type {any} */ flags, /** @type {string | undefined} */ name) {
   const { CLOUD_PROJECT, envText, noteEnv } = await import("./claude-cloud.mjs");
   const url = cloudPlatform(flags);
+  await sameOrganization(url, flags);
   const projects = await remoteWorkspaceNames(url, flags);
   const brand = wordsBrand().name;
   if (!name) return envText({ brand, now: await cloudProject(flags), projects });
   if (name !== CLOUD_PROJECT && !projects.includes(name)) throw new Error(`there is no project ${plainText(name).slice(0, 128)} in this organization; /remote-env shows them`);
-  noteEnv(credentialsDir(), { ws: name, url });
-  return `${brand} cloud jobs run in ${name} from now on.`;
+  noteEnv(credentialsDir(), { ws: name, url, org: await signedInOrganization(url, flags) });
+  return `${brand} cloud jobs run in ${name} from now on. Jobs already on a schedule stay in their project: /cloud shows them.`;
 }
 
 /** `/web-setup`: what GitHub is connected, and the address that connects it. The person opens it, signed in as themselves. */
 async function cloudGithub(/** @type {any} */ flags) {
   const url = cloudPlatform(flags);
+  await sameOrganization(url, flags);
   const brand = wordsBrand().name;
   const { connections = [], offered = {} } = await remoteCall(url, flags, "/v1/repos/connections");
   const on = connections.filter((/** @type {any} */ x) => x.provider === "github" && !x.suspendedAt).map((/** @type {any} */ x) => plainText(String(x.account ?? x.externalId)));
@@ -9754,20 +9756,58 @@ function cloudPlatform(/** @type {any} */ flags) {
   return url;
 }
 
+const organizationOf = (/** @type {any} */ me) => String(me?.organization ?? me?.account ?? "");
+const signedInOrganization = async (/** @type {string} */ url, /** @type {any} */ flags) => organizationOf(await remoteCall(url, flags, "/v1/me"));
+
+/** Refuses when Claude Code's key is another organization's than the sign-in: that one would pay. A key that may not
+ *  say whose it is cannot be compared. Outside Claude Code there is nothing to compare. */
+async function sameOrganization(/** @type {string} */ url, /** @type {any} */ flags) {
+  const on = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
+  let { base, key } = on(process.env);
+  if (!base || !loginAddress(base)) return;
+  // Claude Code may keep its key from the commands it runs; its settings have it, beside the same address.
+  if (!key) try { const kept = on(JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")).env); if (kept.base === base) key = kept.key; } catch { /* none, or not ours to read */ }
+  if (!key) return;
+  const { ask } = await import("./claude-commands.mjs");
+  const [claude, mine] = await Promise.all([ask(`${base}/v1/me`, { key, userAgent: USER_AGENT }), signedInOrganization(url, flags)]);
+  if (!claude || claude.status >= 500) throw new Error("it could not be checked which organization Claude Code works for, so nothing was done: try again in a minute");
+  const theirs = claude.ok ? organizationOf(claude.body) : "";
+  if (theirs && mine && theirs !== mine) throw new Error(`Claude Code works for the organization ${plainText(theirs)} and this computer is signed in to ${plainText(mine)}, so ${plainText(mine)} would pay: /login in Claude Code makes them the same`);
+}
+
+/** The project a paid job goes to, with its coder. Only the usual one is made when it is not there: one the person
+ *  chose, and that is gone, is never made again under the same name. */
+async function readyCloudProject(/** @type {string} */ url, /** @type {any} */ flags) {
+  const { CLOUD_PROJECT } = await import("./claude-cloud.mjs");
+  const ws = await cloudProject(flags);
+  const usual = ws === CLOUD_PROJECT;
+  if (!usual) {
+    try { await remoteCall(url, flags, `/v1/projects/${enc(ws)}`); } catch (err) {
+      if (err instanceof HttpError && err.status === 404) throw new Error(`there is no project ${ws} in this organization now, so nothing was started: /remote-env shows the projects and chooses another`);
+      throw err;
+    }
+  }
+  await ensureCodeAgent(url, flags, ws, "coder", usual && await ensureCodeProject(url, flags, ws, "coder", true));
+  return ws;
+}
+
 async function cloudProject(/** @type {any} */ flags) {
   if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("--to needs a project name, e.g. --to my-project");
   const { CLOUD_PROJECT, readEnv } = await import("./claude-cloud.mjs");
+  if (flags.to) return flags.to;
   const chosen = readEnv(credentialsDir());
-  return flags.to ?? (chosen && chosen.url === remoteUrl(flags) ? chosen.ws : CLOUD_PROJECT);
+  const url = remoteUrl(flags);
+  return chosen && chosen.url === url && chosen.org === (await signedInOrganization(url, flags)) ? chosen.ws : CLOUD_PROJECT;
 }
 
 async function cloudList(/** @type {any} */ flags) {
   const { REVIEW_NAME, listText, readJobs } = await import("./claude-cloud.mjs");
   const url = cloudPlatform(flags);
+  await sameOrganization(url, flags);
   const ws = await cloudProject(flags);
   let runs = [];
   try {
-    const got = await Promise.all(["coder", REVIEW_NAME].map((a) => remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs?agent=${a}&limit=15`)));
+    const got = await Promise.all([["coder", 15], [REVIEW_NAME, 15], ["scheduled", 5]].map(([a, n]) => remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs?agent=${a}&limit=${n}`)));
     runs = [...new Map(got.flatMap((g) => (Array.isArray(g?.runs) ? g.runs : [])).map((r) => [r.id, r])).values()].sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")));
   } catch (err) {
     // No project yet is no job yet.
@@ -9776,10 +9816,10 @@ async function cloudList(/** @type {any} */ flags) {
   let scheduled = [];
   try {
     const got = await remoteCall(url, flags, "/v1/schedule");
-    scheduled = (Array.isArray(got?.scheduled) ? got.scheduled : []).filter((/** @type {any} */ f) => (f.project ?? f.workspace) === ws);
+    scheduled = Array.isArray(got?.scheduled) ? got.scheduled : [];
   } catch { /* the jobs are still worth showing */ }
   const brand = wordsBrand();
-  return listText({ brand: brand.name, project: ws, dashboard: `${brand.dashboard}/dashboard`, runs, scheduled, jobs: readJobs(credentialsDir()) });
+  return listText({ brand: brand.name, project: ws, dashboard: `${brand.dashboard}/dashboard`, exe: shownCommand(gatewayExe(statusLineCommand())), runs, scheduled, jobs: readJobs(credentialsDir()) });
 }
 
 /**
@@ -9809,6 +9849,7 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   }
   const { endedText, startedText, noteJob, readJobs } = await import("./claude-cloud.mjs");
   const url = cloudPlatform(flags);
+  if (what !== "wait") await sameOrganization(url, flags);
   // "koder gateway", as Claude Code's settings name it; its other commands are beside `gateway`, not under it.
   const exe = shownCommand(gatewayExe(statusLineCommand()));
   const koder = exe.replace(/ gateway$/, "");
@@ -9820,8 +9861,7 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
     const dir = top.stdout.replace(/\r?\n$/, "");
     // Packed first: a folder that cannot go (a key in it, too big) makes no project.
     const { packed, left, unscanned } = await packFolder(dir);
-    const ws = await cloudProject(flags);
-    await ensureCodeAgent(url, flags, ws, "coder", await ensureCodeProject(url, flags, ws, "coder", true));
+    const ws = await readyCloudProject(url, flags);
     const sent = await pushPacked(url, flags, ws, packed);
     const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/coder/run`, { method: "POST", body: JSON.stringify({ task, snapshot: String(sent.snapshotId) }) });
     if (!body?.runId) throw new Error("the platform started no run");
@@ -9836,7 +9876,8 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list | review [base] | schedule <name> \"<cron>\" <time zone> | unschedule <name> | projects | project <name> | github");
   const id = rest[0];
   if (!id || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id)) throw new Error("which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
-  const ws = typeof flags.to === "string" ? flags.to : readJobs(credentialsDir()).find((j) => j.id === id)?.ws ?? (await cloudProject(flags));
+  const noted = readJobs(credentialsDir()).find((j) => j.id === id);
+  const ws = typeof flags.to === "string" ? flags.to : noted?.ws ?? (await cloudProject(flags));
   const at = `/v1/projects/${enc(ws)}/runs/${enc(id)}`;
   let lost = 0;
   let lostAt = 0;
@@ -9870,7 +9911,7 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   } catch (err) { patch = { status: "unavailable", reason: String(/** @type {any} */ (err)?.message ?? err), files: [] }; }
   // The patch is of the whole repository, so it goes in from the top, wherever this was typed.
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
-  console.log(endedText({ run, result: last?.result || last?.error || run.error || "", ws, koder, patch, dir: top.status === 0 ? top.stdout.replace(/\r?\n$/, "") : null }));
+  console.log(endedText({ run, result: last?.result || last?.error || run.error || "", ws, koder, patch, dir: top.status === 0 ? top.stdout.replace(/\r?\n$/, "") : null, from: noted?.dir }));
   return run.status === "completed" ? 0 : 1;
 }
 
@@ -9897,8 +9938,7 @@ async function cloudReview(/** @type {string} */ url, /** @type {any} */ flags, 
   });
   // Said once, with why, whichever of the two left it out.
   const missing = [...left, ...kept.filter((k) => !left.includes(k))];
-  const ws = await cloudProject(flags);
-  await ensureCodeAgent(url, flags, ws, "coder", await ensureCodeProject(url, flags, ws, "coder", true));
+  const ws = await readyCloudProject(url, flags);
   await ensureCloudAgent(url, flags, ws, REVIEW_NAME, REVIEW_AGENT, "/ultrareview");
   const sent = await pushPacked(url, flags, ws, packed);
   const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/${REVIEW_NAME}/run`, { method: "POST", body: JSON.stringify({ task: reviewTask({ base, note, untracked, left: missing }), snapshot: String(sent.snapshotId) }) });
@@ -10015,17 +10055,17 @@ async function ensureCloudAgent(/** @type {string} */ url, /** @type {any} */ fl
 /** `gateway cloud schedule <name> "<cron>" <time zone>`, the task on stdin: a flow of one step in that project, made
  *  new (never over one that is there). `unschedule <name>` removes one, and only one that this made or that is like it. */
 async function cloudSchedule(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string} */ what, /** @type {string[]} */ rest, /** @type {string} */ exe) {
-  const { SCHEDULE_NAME, SCHEDULED_AGENT, scheduleFlow, scheduledText } = await import("./claude-cloud.mjs");
-  const ws = await cloudProject(flags);
+  const { SCHEDULE_NAME, SCHEDULED_AGENT, madeBySchedule, scheduleFlow, scheduledText } = await import("./claude-cloud.mjs");
   const [name, cron, timezone, ...more] = rest;
   if (!name || !SCHEDULE_NAME.test(name)) throw new Error("a scheduled job's name is lowercase letters, digits and dashes, 48 at most");
   const file = `flows/${name}.md`;
-  const at = `/v1/projects/${enc(ws)}/source`;
   if (what === "unschedule") {
-    if (rest.length !== 1) throw new Error("foldrun gateway cloud unschedule <name>");
+    if (rest.length !== 1) throw new Error("foldrun gateway cloud unschedule <name> [--to <project>]");
+    const ws = await cloudProject(flags);
+    const at = `/v1/projects/${enc(ws)}/source`;
     const got = await remoteCall(url, flags, `${at}?path=${enc(file)}`).catch((/** @type {any} */ err) => { if (err instanceof HttpError && err.status === 404) return null; throw err; });
-    if (!got) throw new Error(`nothing called ${name} is on a schedule in ${ws}; \`foldrun gateway cloud list\` shows what is`);
-    if (!/^1\. \[\[scheduled\]\] — [^\n]*\n?$/m.test(String(got.content)) || !/^trigger: schedule$/m.test(String(got.content))) throw new Error(`${name} was not made by /schedule, so it is left as it is: change it in the dashboard`);
+    if (!got) throw new Error(`nothing called ${name} is on a schedule in the project ${ws}; \`${exe} cloud list\` shows what is and where, and --to <project> names another project`);
+    if (!madeBySchedule(String(got.content))) throw new Error(`${name} was not made by /schedule, or was changed since, so it is left as it is: change it in the dashboard`);
     await remoteCall(url, flags, `${at}?path=${enc(file)}`, { method: "DELETE" });
     console.log(`${name} is off the schedule. What it did before stays in the dashboard.`);
     return 0;
@@ -10039,18 +10079,21 @@ async function cloudSchedule(/** @type {string} */ url, /** @type {any} */ flags
   const task = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
   if (!task) throw new Error("what should it do? The task goes on stdin");
   if (task.length > 8000) throw new Error("the task is too long for a schedule: 8,000 characters at most");
-  await ensureCodeAgent(url, flags, ws, "coder", await ensureCodeProject(url, flags, ws, "coder", true));
-  const put = async (/** @type {string} */ path, /** @type {string} */ content) => {
-    try {
-      await remoteCall(url, flags, at, { method: "PUT", body: JSON.stringify({ path, content, message: "Claude Code: /schedule", ifMatch: null }) });
-      return true;
-    } catch (err) { if (err instanceof HttpError && err.status === 409) return false; throw err; }
-  };
+  const ws = await readyCloudProject(url, flags);
+  const at = `/v1/projects/${enc(ws)}/source`;
   await ensureCloudAgent(url, flags, ws, "scheduled", SCHEDULED_AGENT, "/schedule");
-  if (!(await put(file, scheduleFlow({ name, cron, timezone, task })))) throw new Error(`${name} is there already in ${ws}: choose another name, or take that one off first with \`${exe} cloud unschedule ${name}\``);
+  // It runs unwatched, so only with the tools it was made with: one of the person's own may hold secrets.
+  const agent = await remoteCall(url, flags, `${at}?path=${enc("agents/scheduled/agent.md")}`).catch((/** @type {any} */ err) => { if (err instanceof HttpError && err.status === 404) return null; throw err; });
+  if (String(agent?.content ?? "").replace(/\r\n/g, "\n").trim() !== SCHEDULED_AGENT.trim()) throw new Error(`the project ${ws} has an agent called scheduled that is not the one /schedule makes, so nothing was scheduled: rename or delete that agent in the dashboard, or choose another project with /remote-env`);
+  try {
+    await remoteCall(url, flags, at, { method: "PUT", body: JSON.stringify({ path: file, content: scheduleFlow({ name, cron, timezone, task }), message: "Claude Code: /schedule", ifMatch: null }) });
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 409) throw new Error(`${name} is there already in ${ws}: choose another name, or take that one off first with \`${exe} cloud unschedule ${name} --to ${ws}\``);
+    throw err;
+  }
   const got = await remoteCall(url, flags, "/v1/schedule").catch(() => null);
   const flow = (got?.scheduled ?? []).find((/** @type {any} */ f) => (f.project ?? f.workspace) === ws && f.flow === name);
-  console.log(scheduledText({ brand: wordsBrand().name, name, flow, exe, page: `${appFor(url)}/dashboard/${enc(ws)}/runs` }));
+  console.log(scheduledText({ brand: wordsBrand().name, name, ws, flow, exe, page: `${appFor(url)}/dashboard/${enc(ws)}/runs` }));
   return 0;
 }
 
@@ -20853,7 +20896,7 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
       continue;
     }
     if (filtered.has(rel)) {
-      left.push(`${rel} (git changes it before a commit, as an encrypted file)`);
+      left.push(`${rel} (git keeps it in another form than it is here: encrypted, or with parts taken out)`);
       continue;
     }
     let st;
@@ -20935,6 +20978,7 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
     }
     entries.push({ path: rel, mode: Number(st.mode) & 0o111 ? 0o755 : 0o644, content });
   }
+  if (!entries.length && left.length) throw new Error(`nothing to send — every file in ${dir} was left out: ${left.slice(0, 5).map(oneLine).join(", ")}${left.length > 5 ? `, and ${left.length - 5} more` : ""}`);
   if (!entries.length) throw new Error(`nothing to send — git sees no files in ${dir}`);
   // A frame drawn before the scan and the packing, which run as one block each.
   await new Promise((r) => setImmediate(r));
@@ -20992,16 +21036,19 @@ async function gitHides(dir, names) {
   const filtered = new Set();
   const hidden = new Map();
   const cannot = (/** @type {any} */ r) => new Error(`git could not say which files in ${dir} it keeps in another form, so the folder is not sent (${gitWhy(r)})`);
-  const drivers = await gitListing(dir, ["config", "-z", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|process)$"]);
+  const drivers = await gitListing(dir, ["config", "-z", "--get-regexp", "^filter\\..*\\.(clean|process)$"]);
   // 1: none is set.
   if (drivers.error || (drivers.status !== 0 && drivers.status !== 1)) throw cannot(drivers);
-  const active = new Set(drivers.stdout.toString("utf8").split("\0").filter(Boolean).map((/** @type {string} */ k) => k.slice("filter.".length, k.lastIndexOf("."))));
+  // "<key>\n<value>" each; an empty value is no filter.
+  const active = new Set(drivers.stdout.toString("utf8").split("\0").filter((x) => /\n[^]/.test(x)).map((x) => x.slice(0, x.indexOf("\n"))).map((k) => k.slice("filter.".length, k.lastIndexOf("."))));
   active.delete("lfs");
   if (active.size) {
     const got = await gitListing(dir, ["check-attr", "-z", "--stdin", "filter"], names);
     if (got.error || got.status !== 0) throw cannot(got);
     const f = got.stdout.toString("utf8").split("\0");
-    for (let i = 0; i + 2 < f.length; i += 3) if (active.has(f[i + 2])) filtered.add(f[i]);
+    const some = [];
+    for (let i = 0; i + 2 < f.length; i += 3) if (active.has(f[i + 2])) some.push(f[i]);
+    for (const x of await rewritten(dir, some, active)) filtered.add(x);
   }
   const listed = await gitListing(dir, ["ls-files", "-v", "-s", "-z"]);
   if (listed.error || listed.status !== 0) throw cannot(listed);
@@ -21010,6 +21057,28 @@ async function gitHides(dir, names) {
     if (m) hidden.set(m[3], m[2]);
   }
   return { filtered, hidden };
+}
+
+/** Of these files, the ones a clean filter really changes: git's hash of each with the filters and without, line
+ *  endings the same in both. All of them when git cannot tell. */
+async function rewritten(/** @type {string} */ dir, /** @type {string[]} */ names, /** @type {Set<string>} */ drivers) {
+  const files = names.filter((f) => { try { return fs.lstatSync(path.join(dir, f)).isFile(); } catch { return false; } });
+  if (!files.length) return files;
+  // `-c` cannot name a filter with "=" in it.
+  if ([...drivers].some((d) => d.includes("="))) return files;
+  // hash-object reads its paths from the top of the repository, one a line.
+  const prefix = await gitListing(dir, ["rev-parse", "--show-prefix"]);
+  if (prefix.error || prefix.status !== 0) return files;
+  const under = prefix.stdout.toString("utf8").replace(/\n$/, "");
+  // One that starts with a quote is written as git quotes it.
+  const line = (/** @type {string} */ f) => (f.startsWith('"') ? `"${f.replace(/[\\"]/g, "\\$&")}"` : f);
+  const input = Buffer.from(files.map((f) => `${line(under + f)}\n`).join(""));
+  const off = [...drivers].flatMap((d) => ["-c", `filter.${d}.clean=`, "-c", `filter.${d}.process=`, "-c", `filter.${d}.required=false`]);
+  const [on, without] = await Promise.all([[], off].map(async (more) => {
+    const r = await gitListing(dir, [...more, "hash-object", "--stdin-paths"], input);
+    return r.error || r.status !== 0 ? [] : r.stdout.toString("utf8").trim().split("\n");
+  }));
+  return on.length === files.length && without.length === files.length ? files.filter((_, i) => on[i] !== without[i]) : files;
 }
 
 /** Throws away what is waiting in the terminal: keys pressed before a
