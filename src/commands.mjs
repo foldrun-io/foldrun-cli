@@ -9604,8 +9604,8 @@ async function gatewayBatches([action, arg, ...extra], flags) {
 async function gatewayCmd(positional, flags) {
   const sub = positional[0];
   if (sub === "batches") return gatewayBatches(positional.slice(1), flags);
-  if (["usage", "status", "upgrade", "feedback", "login", "logout"].includes(sub)) return gatewayAccount(sub, positional.slice(1), flags);
-  if (sub !== "status-line") throw new Error("foldrun gateway status-line | usage | status | upgrade | feedback | login | logout | batches — see foldrun gateway --help");
+  if (["usage", "status", "upgrade", "feedback", "login", "logout", "cloud"].includes(sub)) return gatewayAccount(sub, positional.slice(1), flags);
+  if (sub !== "status-line") throw new Error("foldrun gateway status-line | usage | status | upgrade | feedback | login | logout | cloud | batches — see foldrun gateway --help");
   if (gatewayJob === "refresh") { await refreshClaudeCommands().catch(() => {}); return 0; }
   // Claude Code sends the session as JSON on stdin: with it, the whole panel (src/claude-panel.mjs); without it
   // (the setup scripts' check, a terminal), the gateway's one line as before.
@@ -9658,6 +9658,12 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
     const own = projectsOwn(typed.cwd, process.env.CLAUDE_PROJECT_DIR, name);
     if (own) return say(`This project has a /${name} of its own (${plainText(own)}), and ${wordsBrand().name}'s takes its place in Claude Code. Nothing was done or sent.\n\n  The project's: type @${plainText(own)} and what you want of it\n  ${wordsBrand().name}'s: ${shownCommand(gatewayExe(statusLineCommand()))} ${what} in a terminal`);
   }
+  if (what === "cloud") {
+    if (!hook) return gatewayCloud(words, flags);
+    // With a task Claude has to do it: no answer from the hook lets the skill through.
+    if (String(typed?.command_args ?? "").trim()) return 0;
+    try { return say(await cloudList(flags)); } catch (e) { return say(`The cloud jobs could not be listed: ${plainText(String(/** @type {any} */ (e)?.message ?? e)).slice(0, 400)}`); }
+  }
   const at = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
   // In a terminal the key is in Claude Code's settings. An address and a key are taken together from one place,
   // so a key is never sent to an address it was not written beside.
@@ -9699,6 +9705,98 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   }
   const text = hook ? String(typed?.command_args ?? "") : words.join(" ");
   return say(await sendFeedback({ ...on, brand: brand.name, text, kind: typed?.command_name === "bug" ? "bug" : "feedback", version: CLI_VERSION, os: `${process.platform} ${os.release()}`.slice(0, 60), runtime: `node ${process.versions.node}`, userAgent: USER_AGENT }));
+}
+
+/** The project Claude Code's cloud jobs run in. */
+async function cloudProject(/** @type {any} */ flags) {
+  if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("--to needs a project name, e.g. --to my-project");
+  return flags.to ?? (await import("./claude-cloud.mjs")).CLOUD_PROJECT;
+}
+
+async function cloudList(/** @type {any} */ flags) {
+  const { listText, readJobs } = await import("./claude-cloud.mjs");
+  const url = platformFor(flags, "gateway cloud");
+  const ws = await cloudProject(flags);
+  let runs = [];
+  try {
+    const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs?agent=coder&limit=15`);
+    runs = Array.isArray(got?.runs) ? got.runs : [];
+  } catch (err) {
+    // No project yet is no job yet.
+    if (!(err instanceof HttpError && err.status === 404)) throw err;
+  }
+  const brand = wordsBrand();
+  return listText({ brand: brand.name, project: ws, dashboard: `${brand.dashboard}/dashboard`, runs, jobs: readJobs(credentialsDir()) });
+}
+
+/**
+ * `foldrun gateway cloud start | wait <id> | list`: what Claude runs for `/cloud` and `/teleport` (claude-cloud.mjs).
+ * start: the task on stdin (or as words), a copy of the repository this folder is in; answers at once with the run.
+ * wait: until the run ends, through a lost connection, then what it answered and which files it changed. Neither
+ * touches a file here: applying is `foldrun report <id> patch --apply`, after the person's yes.
+ */
+async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ flags) {
+  const [what, ...rest] = words;
+  if (what === "list") { console.log(await cloudList(flags)); return 0; }
+  const { endedText, startedText, noteJob, readJobs } = await import("./claude-cloud.mjs");
+  const url = platformFor(flags, "gateway cloud");
+  const exe = shownCommand(gatewayExe(statusLineCommand()));
+  if (what === "start") {
+    const task = (rest.join(" ") || (process.stdin.isTTY ? "" : await readAllStdin())).trim();
+    if (!task) throw new Error('what should be done? `foldrun gateway cloud start "<task>"`, or the task on stdin');
+    const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+    if (top.status !== 0) throw new Error(`${process.cwd()} is not in a git repository, and the cloud needs one to send a copy and bring the changes back: \`git init\` makes it one`);
+    const dir = top.stdout.replace(/\r?\n$/, "");
+    // Packed first: a folder that cannot go (a key in it, too big) makes no project.
+    const { packed, left, unscanned } = await packFolder(dir);
+    const ws = await cloudProject(flags);
+    await ensureCodeAgent(url, flags, ws, "coder", await ensureCodeProject(url, flags, ws, "coder", true));
+    const sent = await pushPacked(url, flags, ws, packed);
+    const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/coder/run`, { method: "POST", body: JSON.stringify({ task, snapshot: String(sent.snapshotId) }) });
+    if (!body?.runId) throw new Error("the platform started no run");
+    // Only a memory of what was asked: a job that started is never said to have failed for it.
+    try { noteJob(credentialsDir(), { id: body.runId, ws, task: task.slice(0, 300), dir, at: Date.now() }); } catch { /* the list then has no title for it */ }
+    sentNotes(left, unscanned);
+    console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `${packed.files} files of ${plainText(dir)}`, exe: `${exe} gateway`, page: `${appFor(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}` }));
+    return 0;
+  }
+  if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list");
+  const id = rest[0];
+  if (!id || !/^[A-Za-z0-9_.-]{1,80}$/.test(id)) throw new Error("which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
+  const ws = typeof flags.to === "string" ? flags.to : readJobs(credentialsDir()).find((j) => j.id === id)?.ws ?? (await cloudProject(flags));
+  const at = `/v1/projects/${enc(ws)}/runs/${enc(id)}`;
+  let lost = 0;
+  let lostAt = 0;
+  let run;
+  for (;;) {
+    try {
+      const began = Date.now();
+      run = await remoteCall(url, flags, `${at}?wait=true&timeout=25`);
+      if (!isCloudRunRecord(run, id)) throw new Error("no answer about this job");
+      lost = 0;
+      if (run.status === "awaiting-approval") {
+        console.log(`Cloud job ${id} waits for a person: ${appFor(url)}/dashboard/${enc(ws)}/runs/${enc(id)}`);
+        return 0;
+      }
+      if (!isLive(run)) { run = await remoteCall(url, flags, at); break; }
+      if (Date.now() - began < 1000) await sleep(2000);
+    } catch (err) {
+      const d = cloudReadDecision(err);
+      if (!lost) lostAt = Date.now();
+      if (!d.retry || Date.now() - lostAt > CLOUD_SIGHT_BUDGET_MS) throw new Error(cloudUnseenNote(id, ws, d.why));
+      await sleep(cloudReadDelayMs(++lost));
+    }
+  }
+  const steps = agentsOf(run).filter((/** @type {any} */ s) => !s.subagentOf);
+  const last = steps.at(-1);
+  /** @type {{ status: string, reason?: string | null, files: string[] }} */
+  let patch;
+  try {
+    const p = await runPatch(url, flags, ws, run, undefined);
+    patch = { status: p.status, reason: p.reason, files: p.status === "changed" ? patchSummaryLines(p.meta).map((l) => plainText(l).trim()) : [] };
+  } catch (err) { patch = { status: "unavailable", reason: String(/** @type {any} */ (err)?.message ?? err), files: [] }; }
+  console.log(endedText({ run, result: last?.result || last?.error || run.error || "", ws, koder: exe, patch }));
+  return run.status === "completed" ? 0 : 1;
 }
 
 /** Where to sign in for the gateway Claude Code is on: its API's main address, or the address itself where koder wrote

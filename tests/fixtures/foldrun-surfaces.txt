@@ -5330,7 +5330,7 @@ Options:
 
 === koder gateway (wrong word) (exit 1)
 
-  foldrun gateway status-line | usage | status | upgrade | feedback | login | logout | batches — see foldrun gateway --help
+  foldrun gateway status-line | usage | status | upgrade | feedback | login | logout | cloud | batches — see foldrun gateway --help
 
 
 === koder keys (not signed in) (exit 1)

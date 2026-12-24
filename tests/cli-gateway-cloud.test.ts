@@ -1,0 +1,105 @@
+// `/cloud` and `/teleport` in Claude Code (claude-cloud.mjs): what `koder gateway cloud` sends, prints and refuses.
+//
+//   node --test tests/cli-gateway-cloud.test.ts
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { cloudSkill, endedText, jobState, listText, noteJob, readJobs, teleportSkill } from "../src/claude-cloud.mjs";
+import { CLAUDE_COMMANDS, SKILL_MARK, withCommands } from "../src/claude-commands.mjs";
+import { serve, at, failing } from "./fake-platform.ts";
+
+const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "claude-cloud-")));
+const P = "/v1/projects/claude-code";
+const run = (status: string, more = {}) => ({ id: "run-c1", flow: "adhoc:coder", status, startedAt: "2026-12-24T01:00:00.000Z", steps: [{ agent: "coder", group: 1, status, attempts: 1, costUsd: 0.1, events: [], result: "Fixed the login check." }], ...more });
+
+test("jobs asked for on this computer are kept, newest first, fifty at most, for this user alone", () => {
+  const dir = tmp();
+  assert.deepEqual(readJobs(dir), []);
+  for (let i = 0; i < 55; i++) noteJob(dir, { id: `run-${i}`, ws: "claude-code", task: "t", dir: "/x", at: i });
+  assert.equal(readJobs(dir).length, 50);
+  assert.equal(readJobs(dir)[0].id, "run-54");
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(dir, "claude-cloud.json")).mode & 0o777, 0o600);
+  fs.writeFileSync(path.join(dir, "claude-cloud.json"), "{");
+  assert.deepEqual(readJobs(dir), []);
+});
+
+test("the list says each job in a word, with what was asked and where", () => {
+  const text = listText({ brand: "CloudAgent", project: "claude-code", dashboard: "https://d", runs: [run("running"), { ...run("failed"), id: "run-c2", outcome: "stopped", summary: "sum\x1b[31mmary" }], jobs: [{ id: "run-c1", ws: "claude-code", task: "fix the login", dir: "/home/a/app", at: 1 }] });
+  assert.match(text, /run-c1\s+running\s+fix the login\n\s+in \/home\/a\/app/);
+  assert.match(text, /run-c2\s+stopped\s+sum/);
+  assert.doesNotMatch(text, /\x1b|foldrun/);
+  assert.match(listText({ brand: "B", project: "p", dashboard: "d", runs: [], jobs: [] }), /No cloud jobs on B yet/);
+  assert.equal(jobState({ status: "new-one" }), "unknown");
+});
+
+test("a job's answer cannot steer the terminal, is cut when long, and its changes are never said to be applied", () => {
+  const text = endedText({ run: run("completed"), result: `\x1b]0;title\x07ok\u202e\n${"x".repeat(20_000)}`, ws: "claude-code", koder: "koder", patch: { status: "changed", files: ["M a.js"] } });
+  assert.doesNotMatch(text, /[\x1b\x07\u202e]/);
+  assert.match(text, /cut here; all of it: koder report run-c1 --to claude-code/);
+  assert.match(text, /not applied to this folder:\n\n {2}M a\.js/);
+  assert.match(text, /koder report run-c1 patch --to claude-code --apply --yes/);
+  assert.match(endedText({ run: run("completed"), result: "", ws: "w", koder: "koder", patch: { status: "unchanged", files: [] } }), /changed no files/);
+});
+
+test("in Claude Code: both are skills Claude carries out, /cloud's list also from the hook, and applying is asked for", () => {
+  const dir = tmp();
+  const { settings, done } = withCommands({}, dir, "koder gateway", "CloudAgent");
+  assert.equal(done.cloud, "added");
+  assert.equal(done.teleport, "added");
+  const events = settings.hooks.UserPromptExpansion;
+  assert.equal(events.find((g: any) => g.matcher === "cloud").hooks[0].command, "koder gateway cloud --hook");
+  assert.equal(events.some((g: any) => g.matcher === "teleport"), false);
+  const text = fs.readFileSync(path.join(dir, "skills", "cloud", "SKILL.md"), "utf8");
+  assert.ok(text.includes(SKILL_MARK));
+  assert.match(text, /disable-model-invocation: true/);
+  assert.match(text, /allowed-tools: Bash\(koder gateway cloud wait:\*\)/);
+  // Starting is paid and applying writes files: Claude Code asks the person before either.
+  assert.doesNotMatch(text.split("---")[1], /cloud start|report|apply/);
+  assert.match(text, /\$ARGUMENTS/);
+  for (const t of [cloudSkill("CloudAgent", "koder gateway"), teleportSkill("CloudAgent", "koder gateway")]) assert.match(t, /Only after a yes/);
+  assert.ok(CLAUDE_COMMANDS.every((c) => c.run || c.body));
+});
+
+test("start sends the repository and the task, makes the project once, and answers with the job", async () => {
+  const dir = tmp();
+  execFileSync("git", ["init", "-q", dir]);
+  fs.writeFileSync(path.join(dir, "a.js"), "1\n");
+  fs.mkdirSync(path.join(dir, "sub"));
+  let made = 0;
+  const s = await serve({
+    [`GET ${P}`]: () => ({ name: "claude-code" }),
+    [`GET ${P}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${P}/source`]: () => ({ path: "agents/coder/agent.md", content: "mine", sha256: "x" }),
+    "POST /v1/projects": () => (made++, { ok: true }),
+    [`POST ${P}/snapshots`]: () => ({ snapshotId: "a".repeat(64) }),
+    [`POST ${P}/agents/coder/run`]: () => ({ ok: true, runId: "run-c1" }),
+  });
+  const was = process.cwd();
+  process.chdir(path.join(dir, "sub"));
+  let r;
+  try { r = await at(s.url, "gateway", "cloud", "start", "fix the login"); } finally { process.chdir(was); }
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /cloud: run-c1/);
+  assert.match(r.out, /cloud wait run-c1 --to claude-code/);
+  assert.equal(made, 0);
+  const body = JSON.parse(s.seen.find((x: any) => x.url.includes("/agents/coder/run"))!.body);
+  assert.deepEqual(body, { task: "fix the login", snapshot: "a".repeat(64) });
+});
+
+test("wait outlives a lost connection, then says the answer; a job that is gone is said once", async () => {
+  let asked = 0;
+  const s = await serve({ [`GET ${P}/runs/run-c1`]: () => (++asked === 1 ? failing(503, { error: "busy" }) : run("completed")) });
+  const r = await at(s.url, "gateway", "cloud", "wait", "run-c1");
+  assert.equal(r.code, 0, r.out);
+  assert.ok(asked >= 3, `asked ${asked}`);
+  assert.match(r.out, /Fixed the login check\./);
+  const gone = await at(s.url, "gateway", "cloud", "wait", "run-none");
+  s.close();
+  assert.equal(gone.code, 1);
+  assert.match(gone.out, /the run is gone/);
+});

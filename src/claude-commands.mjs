@@ -11,12 +11,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { plain, num } from "./claude-usage.mjs";
+import { cloudSkill, teleportSkill } from "./claude-cloud.mjs";
 
 /**
  * One command in Claude Code. `run` is the `koder gateway <run>` that answers it from the hook; `reads`: that command
  * changes nothing, so with Claude Code's hooks turned off the skill may run it itself (one that acts must never run
- * from loading a skill). A command that needs Claude has no `run` and a `body` of its own: the skill's text.
- * @typedef {{ name: string, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string }} ClaudeCommand
+ * from loading a skill). A command that needs Claude has a `body` of its own, the skill's text, and `allow`: what that
+ * skill may run without asking again. With a `run` too, the hook answers what needs no thought and lets the rest through.
+ * @typedef {{ name: string, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string, allow?: readonly string[] }} ClaudeCommand
  */
 /** @type {readonly ClaudeCommand[]} */
 export const CLAUDE_COMMANDS = Object.freeze([
@@ -28,6 +30,8 @@ export const CLAUDE_COMMANDS = Object.freeze([
   { name: "bug", description: (b) => `Report a problem to ${b}`, hint: "<what happened>", run: "feedback" },
   { name: "login", description: (b) => `Sign in to ${b} again, or with another account`, run: "login", timeout: 30 },
   { name: "logout", description: (b) => `Take ${b} out of Claude Code on this computer`, run: "logout" },
+  { name: "cloud", description: (b) => `Give a task to ${b}'s cloud, on a copy of this folder; alone, your cloud jobs`, hint: "[task]", run: "cloud", body: cloudSkill, allow: ["cloud wait", "cloud list"] },
+  { name: "teleport", description: (b) => `Bring a ${b} cloud job's changes into this folder`, hint: "[job id]", body: teleportSkill, allow: ["cloud wait", "cloud list"] },
 ]);
 
 /** In every skill koder writes, so a person's own is never taken for it. */
@@ -112,7 +116,8 @@ export function projectsOwn(/** @type {unknown} */ cwd, /** @type {unknown} */ s
 function skillText(cmd, exe, brand) {
   const command = cmd.run ? `${exe} ${cmd.run}` : "";
   const head = ["---", `name: ${cmd.name}`, `description: ${cmd.description(brand)}`, ...(cmd.hint ? [`argument-hint: ${JSON.stringify(cmd.hint)}`] : [])];
-  if (cmd.body) return [...head, "disable-model-invocation: true", "---", SKILL_MARK, "", cmd.body(brand, exe), ""].join("\n");
+  const may = (cmd.allow ?? []).flatMap((a) => [`Bash(${exe} ${a}:*)`, `PowerShell(${exe} ${a}:*)`]);
+  if (cmd.body) return [...head, "disable-model-invocation: true", ...(may.length ? [`allowed-tools: ${may.join(", ")}`] : []), "---", SKILL_MARK, "", cmd.body(brand, exe), ""].join("\n");
   if (cmd.reads) return [...head, "disable-model-invocation: true", `allowed-tools: Bash(${command}), PowerShell(${command})`, "---", SKILL_MARK, "", `!\`${command}\``, "", "Show me the text above exactly as it is, in a code block. Add nothing.", ""].join("\n");
   return [...head, "disable-model-invocation: true", "---", SKILL_MARK, "", `Claude Code's hooks are turned off here, so nothing was done. Tell me only this: run \`${command}${cmd.hint ? ` "${cmd.hint}"` : ""}\` in a terminal. Do not run it yourself.`, ""].join("\n");
 }
