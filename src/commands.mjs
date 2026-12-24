@@ -9933,20 +9933,22 @@ async function cloudMotion(/** @type {string} */ url, /** @type {any} */ flags, 
   if (files.length > 20) throw new Error("20 files at most");
   const sent = files.map((f) => {
     const at = path.basename(f);
-    if (!MOTION_FILES.test(at)) throw new Error(`${plainText(at)} is not a picture, a sound, a video or a font`);
-    let bytes;
-    try { bytes = fs.readFileSync(f); } catch { throw new Error(`${plainText(f)} is not there`); }
-    if (!bytes.length) throw new Error(`${plainText(at)} is empty`);
-    return { at, bytes };
+    let real, size;
+    try { real = fs.realpathSync(f); size = fs.statSync(real).size; } catch { real = f; size = -1; }
+    // A link named logo.png may be to anything.
+    if (![at, real].every((n) => MOTION_FILES.test(n))) throw new Error(`${plainText(at)} is not a picture, a sound, a video or a font`);
+    if (size < 0) throw new Error(`${plainText(f)} is not there`);
+    if (!size) throw new Error(`${plainText(at)} is empty`);
+    return { at, real, size };
   });
   if (new Set(sent.map((s) => s.at.toLowerCase())).size !== sent.length) throw new Error("two of the files have the same name: rename one");
-  if (sent.reduce((n, s) => n + s.bytes.length, 0) > 50 * 1024 * 1024) throw new Error("the files are over 50 MB together");
+  if (sent.reduce((n, s) => n + s.size, 0) > 50 * 1024 * 1024) throw new Error("the files are over 50 MB together");
   const ws = await readyCloudProject(url, flags);
   await ensureCloudAgent(url, flags, ws, MOTION_NAME, MOTION_AGENT, "/motion");
   const folder = `motion/${name}-${crypto.randomBytes(3).toString("hex")}`;
   const file = `${name}.mp4`;
   const token = await renewedToken(url, flags);
-  for (const s of sent) await uploadToStorage(url, token, ws, `${folder}/in/${s.at}`, s.bytes);
+  for (const s of sent) await uploadToStorage(url, token, ws, `${folder}/in/${s.at}`, fs.readFileSync(s.real));
   const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/${MOTION_NAME}/run`, { method: "POST", body: JSON.stringify({ task: motionTask({ task, folder, file, sent: sent.map((s) => s.at) }) }) });
   if (!body?.runId) throw new Error("the platform started no run");
   const page = `${appFor(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}`;
@@ -9975,6 +9977,8 @@ async function bringMade(url, flags, job, run) {
   const free = [file, ...Array.from({ length: 98 }, (_, i) => file.replace(/\.mp4$/, `-${i + 2}.mp4`))].map((n) => path.join(job.dir, n)).find((f) => !fs.existsSync(f) || (fs.statSync(f).size === bytes.length && fs.readFileSync(f).equals(bytes)));
   if (!free) return { ok: false, said: `There are too many files called ${file} here, so the video stays in the project. ${kept}` };
   if (!fs.existsSync(free)) fs.writeFileSync(free, bytes, { flag: "wx" });
+  // Drafts go to the same name: what a stopped job left may not be the finished one.
+  if (run.status !== "completed") return { ok: false, said: `The job did not finish. The last video it had made, perhaps a draft, is here: ${plainText(free)} (${humanBytes(bytes.length)})\n${kept}` };
   return { ok: true, said: `The video is here: ${plainText(free)} (${humanBytes(bytes.length)})\n${kept}` };
 }
 
@@ -44474,28 +44478,49 @@ async function generateHere(format, sources, flags) {
   const out = path.resolve(flags.as ?? `${path.parse(source).name}.${format}`);
   const name = path.basename(out);
   if (!generateName(name, format)) throw new Error(`${name} is not a name for a ${format} file: letters, digits, spaces, dots and dashes, ending in .${format}`);
-  if (out === path.resolve(source)) throw new Error("that would write over the file it is made from: give another name with --as");
+  // Claude Code may run this without asking, so it reads and writes this folder alone: not a key elsewhere, not
+  // somebody's file elsewhere. By name before anything is looked at, then where its links lead.
+  const here = fs.realpathSync(process.cwd());
+  const within = (/** @type {string} */ at, /** @type {string} */ dir) => { const rel = path.relative(dir, at); return rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel); };
+  const real = (/** @type {string} */ at) => { try { return fs.realpathSync(at); } catch { return at; } };
+  const from = path.resolve(source.replace(/(\.html?)#[\w-]+$/i, "$1"));
+  for (const at of [from, out]) {
+    if (!within(at, process.cwd()) && !within(at, here)) throw new Error(`${plainText(at)} is outside this folder: --here reads and saves in the folder it runs in`);
+    const lands = at === out ? path.join(real(path.dirname(at)), path.basename(at)) : real(at);
+    if (!within(lands, here)) throw new Error(`${plainText(at)} is a link out of this folder`);
+  }
+  if (out === from) throw new Error("that would write over the file it is made from: give another name with --as");
   if (!fs.existsSync(path.dirname(out))) throw new Error(`there is no folder ${path.dirname(out)}`);
   if (flags.replace !== true && fs.existsSync(out)) throw new Error(`${name} is already there: give another name with --as, or --replace to write over it`);
   const door = claudeDoor();
   if (!door.base || !door.key) throw new Error(`Claude Code is not set up with ${wordsBrand().name} on this computer, so there is no key to make the file with`);
-  // The folder this runs in is the project; a source elsewhere may take only what is beside it.
-  const away = path.relative(process.cwd(), path.resolve(source));
-  const root = away.startsWith("..") || path.isAbsolute(away) ? path.dirname(path.resolve(source)) : process.cwd();
-  const input = { format, name, ...(flags.template === undefined ? {} : { template: flags.template }), ...generateSource(source, root) };
-  const body = JSON.stringify({ input, options: flags["dry-run"] ? { quote: true } : {} });
-  /** @type {any} */
-  let got;
-  let res;
-  try {
-    // Kept alive: the first file after a quiet time waits for the engine to start.
-    res = await fetch(`${door.base}/v1/generate`, { method: "POST", redirect: "error", headers: { "content-type": "application/json", "x-api-key": door.key, "user-agent": USER_AGENT, "foldrun-keepalive": "json" }, body, signal: AbortSignal.timeout((explicitTimeout(flags) ?? 360) * 1000) });
-    got = await res.json().catch(() => null);
-  } catch (err) {
-    throw new Error(`${name} was not made: ${explain(err)}. Try again`);
-  }
-  if (!res.ok || got?.error || !got?.result) throw new Error(`${name} was not made: ${plainText(String(got?.error?.message ?? `the service answered ${res.status}`)).slice(0, 600)}`);
-  const { usd, base64, size } = got.result;
+  const input = { format, name, ...(flags.template === undefined ? {} : { template: flags.template }), ...generateSource(source, here) };
+  const seconds = explicitTimeout(flags) ?? 360;
+  /** @param {Record<string, unknown>} options */
+  const ask = async (options) => {
+    const body = JSON.stringify({ input, options });
+    /** @type {any} */
+    let got;
+    let res;
+    try {
+      for (let tries = 0; ; tries++) {
+        // Kept alive: the first file after a quiet time waits for the engine to start.
+        res = await fetch(`${door.base}/v1/generate`, { method: "POST", redirect: "error", headers: { "content-type": "application/json", "x-api-key": door.key, "user-agent": USER_AGENT, "foldrun-keepalive": "json" }, body, signal: AbortSignal.timeout(seconds * 1000) });
+        got = await res.json().catch(() => null);
+        // Others are being made: refused before anything is charged, and it says how long to wait.
+        const wait = Number(res.headers.get("retry-after"));
+        if (tries >= 5 || ![429, 503].includes(res.status) || !(wait > 0 && wait <= 20)) break;
+        await sleep(wait * 1000);
+      }
+    } catch (err) {
+      throw new Error(`${name} was not made: ${explain(err)}. Try again`);
+    }
+    if (!res.ok || got?.error || !got?.result) throw new Error(`${name} was not made: ${plainText(String(got?.error?.message ?? `the service answered ${res.status}`)).slice(0, 600)}`);
+    return got.result;
+  };
+  // The price first, then the file at no more than it.
+  const quoted = await ask({ quote: true });
+  const { usd, base64, size } = flags["dry-run"] ? quoted : await ask({ max_usd: quoted.usd });
   const credits = await fileCredits(door.base, usd);
   if (flags["dry-run"]) {
     console.log(flags.json ? JSON.stringify({ name, usd }) : `${name} would cost ${credits}`);
@@ -44548,14 +44573,14 @@ async function generateCmd([format, ...sources], flags, layout) {
   const body = {format,name,template:flags.template};
   if (flags.from) body.path = flags.from;
   else {
-    if (sources.length > 100 || sources.reduce((n,f) => n + fs.statSync(f).size, 0) > 4*1024*1024)
+    if (sources.length > 100 || sources.reduce((n,f) => n + fs.statSync(f.replace(/(\.html?)#[\w-]+$/i, "$1")).size, 0) > 4*1024*1024)
       throw new Error("Generate accepts up to 100 files and a 4 MiB JSON request.");
     if (format === "zip") body.files = sources.map(f => ({name:path.basename(f),base64:fs.readFileSync(f,"base64")}));
     else {
-      const text = new TextDecoder("utf-8",{fatal:true}).decode(fs.readFileSync(sources[0]));
-      if (/\.json$/i.test(sources[0])) body.spec = JSON.parse(text);
-      else if (/\.svg$/i.test(sources[0])) body.spec = {svg:text};
-      else body.markdown = text;
+      const { generateSource } = await import("@foldrun/core/generate-source");
+      // A spec, a page or a drawing goes with its pictures; anything else is text.
+      if (/\.(json|svg|html?(#[\w-]+)?)$/i.test(sources[0])) Object.assign(body, generateSource(sources[0], path.dirname(path.resolve(sources[0]))));
+      else body.markdown = new TextDecoder("utf-8",{fatal:true}).decode(fs.readFileSync(sources[0]));
     }
   }
   /** @param {Record<string,unknown>} options */

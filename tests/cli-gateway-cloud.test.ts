@@ -559,7 +559,7 @@ test("motion sends the brief and the person's own files, and the video comes bac
   fs.writeFileSync(path.join(dir, "launch.mp4"), "the person's own");
   const wrote: string[] = [];
   let video: string | null = null;
-  let asked = "";
+  let asked = "", ended = "completed";
   const s = await serve({
     [`GET ${P}`]: () => ({ name: "claude-code" }),
     [`GET ${P}/agents`]: () => ({ agents: [{ name: "coder" }] }),
@@ -569,7 +569,7 @@ test("motion sends the brief and the person's own files, and the video comes bac
     [`POST ${P}/storage`]: () => ({ ok: true, wrote: "x" }),
     [`PUT ${P}/storage`]: () => ({ ok: true, wrote: "x" }),
     [`POST ${P}/agents/cloud-motion/run`]: (body: any) => { asked = JSON.parse(body).task; return { runId: "run-m1" }; },
-    [`GET ${P}/runs/run-m1`]: () => ({ ...run("completed"), id: "run-m1" }),
+    [`GET ${P}/runs/run-m1`]: () => ({ ...run(ended), id: "run-m1" }),
     [`GET ${P}/storage/download`]: () => (video === null ? failing(404, "not found") : video),
   });
   const go = (args: string[], input = "") => cli(["gateway", "cloud", ...args], { cwd: dir, input, env: { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: home } });
@@ -591,11 +591,17 @@ test("motion sends the brief and the person's own files, and the video comes bac
   assert.equal(fs.readFileSync(path.join(dir, "launch.mp4"), "utf8"), "the person's own");
   assert.match(fs.readFileSync(path.join(dir, "launch-2.mp4"), "utf8"), /MP4/);
 
+  ended = "failed";
+  const draft = await go(["wait", "run-m1"]);
+  assert.equal(draft.code, 1);
+  assert.match(draft.out, /did not finish.*perhaps a draft/);
+
   const before = s.seen.length;
   fs.writeFileSync(path.join(dir, ".env"), "K=1");
+  fs.symlinkSync(path.join(dir, ".env"), path.join(dir, "key.png"));
   for (const [args, input, why] of [
     [["motion", "Launch!"], "x", /lowercase/], [["motion", "a"], "", /what should the video show/], [["motion", "a", ".env"], "x", /not a picture/],
-    [["motion", "a", "no.png"], "x", /is not there/], [["motion", "a", "logo.png", "./logo.png"], "x", /same name/],
+    [["motion", "a", "no.png"], "x", /is not there/], [["motion", "a", "key.png"], "x", /not a picture/], [["motion", "a", "logo.png", "./logo.png"], "x", /same name/],
   ] as const) assert.match((await go([...args], input)).out, why);
   assert.ok(!s.seen.slice(before).some((x: any) => x.method !== "GET"), "nothing was started");
   await s.close();

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cli, serve, at } from "./fake-platform.ts";
+import { cli, serve, at, raw } from "./fake-platform.ts";
 
 test("generate help and input validation work offline", async () => {
   assert.match((await cli(["generate", "--help"])).out, /generate <format>.*--dry-run/);
@@ -143,6 +143,33 @@ test("--here never writes over a file unless told, and then only once the new on
   body = made("NEW");
   assert.equal((await here(s.url, dir, "pdf", "a.md", "--replace")).code, 0);
   assert.equal(fs.readFileSync(path.join(dir, "a.pdf"), "utf8"), "NEW");
+});
+
+test("--here stays in its folder, asks the price first, and waits when others are being made", async (t) => {
+  const dir = inFolder(), other = inFolder();
+  fs.writeFileSync(path.join(other, "x.json"), "{}");
+  fs.writeFileSync(path.join(other, "theirs.png"), "THEIRS");
+  fs.writeFileSync(path.join(dir, ".env"), "K=SECRET");
+  fs.writeFileSync(path.join(dir, "p.html"), "<p>");
+  fs.symlinkSync(other, path.join(dir, "away"));
+  let n = 0;
+  const asked: any[] = [];
+  const s = await serve({ "POST /v1/generate": (body: any) => {
+    if (n++ === 0) return raw(JSON.stringify({ error: { message: "busy" } }), "application/json", { "retry-after": "1" }, 503);
+    asked.push(JSON.parse(body).options);
+    return { result: { name: "p.png", usd: 0.0264, size: 3, base64: Buffer.from("PNG").toString("base64") } };
+  } });
+  t.after(() => s.close());
+  for (const [args, why] of [
+    [["png", path.join(other, "x.json")], /outside this folder/], [["png", "p.html", "--as", path.join(other, "theirs.png"), "--replace"], /outside this folder/],
+    [["png", "p.html", "--as", "away/theirs.png", "--replace"], /link out of this folder/], [["png", "away/x.json"], /link out of this folder/], [["png", ".env"], /is not a \.json/],
+  ] as const) assert.match((await here(s.url, dir, ...args)).out, why, args.join(" "));
+  assert.equal(n, 0, "nothing was sent");
+  assert.equal(fs.readFileSync(path.join(other, "theirs.png"), "utf8"), "THEIRS");
+  const made = await here(s.url, dir, "png", "p.html#a");
+  assert.equal(made.code, 0, made.out);
+  assert.deepEqual(asked, [{ quote: true }, { max_usd: 0.0264 }]);
+  assert.equal(fs.readFileSync(path.join(dir, "p.png"), "utf8"), "PNG");
 });
 
 test("--here says why nothing was made, and sends nothing it need not", async (t) => {

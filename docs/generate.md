@@ -81,7 +81,7 @@ foldrun generate pptx deck.json --here --template editorial
 foldrun generate png poster.html#front --here --as poster.png
 ```
 
-Pictures, fonts and stylesheets named in the source by a file in the same folder are sent with it. An existing file is kept unless you add `--replace`. `--dry-run` shows the price.
+It reads and saves in the folder you run it in, and nowhere else. Pictures, fonts and stylesheets the source names there are sent with it. An existing file is kept unless you add `--replace`. `--dry-run` shows the price.
 
 In Claude Code, `/slides`, `/design` and `/whiteboard` do this for you: Claude writes the source, makes the file, looks at it and corrects it. The setup adds them.
 
@@ -91,7 +91,9 @@ An app calls `POST /v1/generate` on the model host with an API key:
 {"input": {"format": "pptx", "name": "deck.pptx", "template": "dark", "spec": {"slides": []}}, "options": {"max_usd": 0.05}}
 ```
 
-The answer is `{id, tool, status, result: {name, usd, size, base64}, usage}`. `options.quote: true` returns the price alone. A refused job costs nothing. At most 20 files a minute for one key.
+The answer is `{id, tool, status, result: {name, usd, size, base64}, usage}`. `options.quote: true` returns the price alone. A refused job costs nothing. At most 20 files a minute, three at once, for one organization. A file over 12 MB is refused: use smaller pictures.
+
+The first file after a quiet time can take a minute or more to start. Without the header `Foldrun-Keepalive: json` such a call answers `503` with `Retry-After`, uncharged; send it again. With the header the reply is kept open and is always `200`, so look for `error` in its body.
 
 ## Agents and flows
 
