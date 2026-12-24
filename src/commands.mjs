@@ -9638,6 +9638,20 @@ async function gatewayCmd(positional, flags) {
   return 0;
 }
 
+/** The gateway and key Claude Code runs on; both empty when it is on none. */
+function claudeDoor() {
+  const at = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
+  // In a terminal the key is in Claude Code's settings. An address and a key are taken together from one place,
+  // so a key is never sent to an address it was not written beside.
+  let on = at(process.env);
+  if (!on.base || !on.key) {
+    try { on = at(JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")).env); } catch { on = { base: "", key: "" }; }
+  }
+  // Not on a gateway: Anthropic's own API is never asked.
+  if (on.base && /(^|\.)anthropic\.com$/.test(URL.canParse(on.base) ? new URL(on.base).hostname : "")) on = { base: "", key: "" };
+  return on;
+}
+
 /**
  * `foldrun gateway usage | status | upgrade | feedback | login | logout`: what our commands in Claude Code answer, for
  * the key Claude Code runs on (claude-commands.mjs). `--hook`: Claude Code's hook gives the typed command on stdin and
@@ -9669,15 +9683,7 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
     if ((typed?.command_name ?? "cloud") !== "cloud" || String(typed?.command_args ?? "").trim()) return 0;
     try { return say(await cloudList(flags)); } catch (e) { return say(`The cloud jobs could not be listed: ${plainText(String(/** @type {any} */ (e)?.message ?? e)).slice(0, 400)}`); }
   }
-  const at = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
-  // In a terminal the key is in Claude Code's settings. An address and a key are taken together from one place,
-  // so a key is never sent to an address it was not written beside.
-  let on = at(process.env);
-  if (!on.base || !on.key) {
-    try { on = at(JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")).env); } catch { on = { base: "", key: "" }; }
-  }
-  // Not on a gateway: Anthropic's own API is never asked.
-  if (on.base && /(^|\.)anthropic\.com$/.test(URL.canParse(on.base) ? new URL(on.base).hostname : "")) on = { base: "", key: "" };
+  const on = claudeDoor();
   const brand = wordsBrand();
   const billing = `${brand.dashboard}/dashboard/billing`;
   if (what === "usage") return say(await readUsage({ ...on, brand: brand.name, billing, userAgent: USER_AGENT }));
@@ -44320,8 +44326,83 @@ function gitStdin(args, bytes, opts) {
   }
 }
 
+/**
+ * `foldrun generate <format> <file> --here`: the file made by the platform and saved in this folder, no project
+ * named. What Claude Code's /slides and /design run, on the key it runs on. The file it is made from stays here and
+ * is what gets edited; a picture it names by path goes with it.
+ * @param {string} format @param {string[]} sources @param {Record<string,any>} flags
+ */
+async function generateHere(format, sources, flags) {
+  const [source] = sources;
+  if (!format || sources.length !== 1) throw new Error("foldrun generate <format> <file> --here [--as <file>] [--template <name>] [--replace]");
+  if (flags.to !== undefined || flags.from !== undefined) throw new Error("--here saves the file in this folder: leave out --to and --from");
+  if (format === "zip") throw new Error("a .zip of files on this computer is made here for free: use zip or tar");
+  if (flags.as !== undefined && (typeof flags.as !== "string" || !flags.as.trim())) throw new Error("--as needs a filename, e.g. --as talk.pptx");
+  const { generateName, generateSource } = await import("@foldrun/core/generate-input");
+  const out = path.resolve(flags.as ?? `${path.parse(source).name}.${format}`);
+  const name = path.basename(out);
+  if (!generateName(name, format)) throw new Error(`${name} is not a name for a ${format} file: letters, digits, spaces, dots and dashes, ending in .${format}`);
+  if (out === path.resolve(source)) throw new Error("that would write over the file it is made from: give another name with --as");
+  if (!fs.existsSync(path.dirname(out))) throw new Error(`there is no folder ${path.dirname(out)}`);
+  if (flags.replace !== true && fs.existsSync(out)) throw new Error(`${name} is already there: give another name with --as, or --replace to write over it`);
+  const door = claudeDoor();
+  if (!door.base || !door.key) throw new Error(`Claude Code is not set up with ${wordsBrand().name} on this computer, so there is no key to make the file with`);
+  // The folder this runs in is the project; a source elsewhere may take only what is beside it.
+  const away = path.relative(process.cwd(), path.resolve(source));
+  const root = away.startsWith("..") || path.isAbsolute(away) ? path.dirname(path.resolve(source)) : process.cwd();
+  const input = { format, name, ...(flags.template === undefined ? {} : { template: flags.template }), ...generateSource(source, root) };
+  const body = JSON.stringify({ input, options: flags["dry-run"] ? { quote: true } : {} });
+  /** @type {any} */
+  let got;
+  let res;
+  try {
+    // Kept alive: the first file after a quiet time waits for the engine to start.
+    res = await fetch(`${door.base}/v1/generate`, { method: "POST", redirect: "error", headers: { "content-type": "application/json", "x-api-key": door.key, "user-agent": USER_AGENT, "foldrun-keepalive": "json" }, body, signal: AbortSignal.timeout((explicitTimeout(flags) ?? 360) * 1000) });
+    got = await res.json().catch(() => null);
+  } catch (err) {
+    throw new Error(`${name} was not made: ${explain(err)}. Try again`);
+  }
+  if (!res.ok || got?.error || !got?.result) throw new Error(`${name} was not made: ${plainText(String(got?.error?.message ?? `the service answered ${res.status}`)).slice(0, 600)}`);
+  const { usd, base64, size } = got.result;
+  const credits = await fileCredits(door.base, usd);
+  if (flags["dry-run"]) {
+    console.log(flags.json ? JSON.stringify({ name, usd }) : `${name} would cost ${credits}`);
+    return 0;
+  }
+  const bytes = Buffer.from(String(base64 ?? ""), "base64");
+  if (!bytes.length || bytes.length !== size) throw new Error(`${name} did not arrive whole. Try again`);
+  const saved = saveMade(out, bytes, flags.replace === true);
+  const busy = saved === out ? "" : `${name} could not be written over (it may be open in another program), so this is a new file.\n`;
+  console.log(flags.json ? JSON.stringify({ wrote: saved, size, usd }) : `${busy}Saved ${saved} · ${Math.max(1, Math.round(size / 1024))} KB · ${credits}`);
+  return 0;
+}
+
+/** A paid file onto the disk, whole or not at all. One held open in PowerPoint on Windows cannot be written over: the
+ *  new one is kept beside it. @param {string} out @param {Buffer} bytes @param {boolean} replace */
+function saveMade(out, bytes, replace) {
+  const { dir, name, ext } = path.parse(out);
+  const beside = path.join(dir, `${name}-${Date.now().toString(36)}${ext}`);
+  fs.writeFileSync(beside, bytes, { flag: "wx" });
+  if (!replace && fs.existsSync(out)) return beside;
+  try {
+    fs.renameSync(beside, out);
+    return out;
+  } catch {
+    return beside;
+  }
+}
+
+/** A price as the person sees it: credits, at the rate the platform names. @param {string} base @param {number} usd */
+async function fileCredits(base, usd) {
+  const { ask } = await import("./claude-commands.mjs");
+  const pricing = await ask(`${base}/v1/pricing`, { userAgent: USER_AGENT });
+  const unit = Number(/** @type {any} */ (pricing?.body)?.creditUsd);
+  return unit > 0 ? `${Number((usd / unit).toFixed(2))} credits` : `$${usd}`;
+}
+
 /** @param {string[]} positional @param {Record<string,any>} flags @param {any} layout */
 async function generateCmd([format, ...sources], flags, layout) {
+  if (flags.here === true) return generateHere(format, sources, flags);
   if (!format || (flags.from !== undefined ? typeof flags.from !== "string" || sources.length : !sources.length || (format !== "zip" && sources.length !== 1)))
     throw new Error("foldrun generate <format> <file>... --to <project> (or --from <storage-path> instead of local files)");
   if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim()))
