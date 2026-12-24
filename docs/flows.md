@@ -980,7 +980,8 @@ the run **pauses and asks** a person before that group's agents start,
 instead of failing. An agent already started always finishes: the run's
 budget never stops an agent mid-turn and is never split between agents.
 
-What counts as spent: every agent's model tokens at the list price, whoever
+What counts as spent: every agent's model tokens at the list price, before the
+margin (so the credits charged for them can be more), whoever
 pays for them (the plan, the wallet or the organization's own key), the second
 model's, and on the platform the sandbox seconds and traffic behind them.
 Tools the gateway charges on their own (`web_browse`, `docs_read`) and an
