@@ -101,3 +101,28 @@ limits: {generate.pptx: 10, generate.pdf: 3}
 ```
 
 In a cloud step, call `generate` with a filename, format and inline input. The agent sees `project/storage/<name>` and the run copies it back to storage. A local agent needs a cloud run. The CLI reaches the hosted service directly. For Messages, use [file_generate](api-usage#generate-output-files).
+
+The gallery skills `slides`, `design` and `whiteboard` teach an agent to make these well. A deck every Saturday takes one agent and one flow:
+
+```markdown
+---
+name: reporter
+description: Turns the week's figures into a short deck.
+tools: [read, write, generate]
+skills: [slides]
+---
+
+You make one short deck from the figures you are given. Use only those
+figures. Look at the picture of the deck before you make the final file.
+```
+
+```markdown
+---
+trigger: schedule
+schedule: "0 8 * * 6"
+timezone: Asia/Tehran
+owner: ana@example.com
+---
+
+1. [[reporter]] — Make a deck of five slides about last week from project/storage/week.csv. Save it as weekly-<date>.pptx, with today's date in the name.
+```
