@@ -22,7 +22,7 @@ on the same project: before you change it on your computer, run `foldrun pull
 deploy that would replace something saved here stops and says so.
 
 In a project that follows a repository, saving works, but the next push to its
-branch replaces what you saved unless the change is in the repository too. The
+branch may replace what you saved unless the change is in the repository too. The
 assistant says so above **Save**.
 
 ## What it knows

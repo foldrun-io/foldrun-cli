@@ -10250,14 +10250,25 @@ function readStamps(layout) {
     return {};
   }
 }
-function writeStamp(layout, url, workspace, files, { pulled = false } = {}) {
+/** A flat folder keeps its record beside itself, where `pull` run in that parent
+ *  records projects/<name> under the same name: its own is `./<name>`. */
+const stampKey = (layout, workspace) => (layout.kind === "flat" ? `./${workspace}` : workspace);
+function stampOf(layout, url, workspace) {
+  const all = readStamps(layout)[url] ?? {};
+  const own = all[stampKey(layout, workspace)];
+  if (own || layout.kind !== "flat") return own;
+  return all[workspace]?.pulled ? undefined : all[workspace]; // from before the mark; a pulled one was never this folder's
+}
+/** kept: files the platform kept its own copy of, with what this folder last knew of each. */
+function writeStamp(layout, url, workspace, files, { pulled = false, kept = /** @type {Record<string, string>} */ ({}) } = {}) {
   const all = readStamps(layout);
   const key = url ?? "local";
   all[key] ??= {};
-  all[key][workspace] = {
+  all[key][stampKey(layout, workspace)] = {
     at: new Date().toISOString(),
     ...(pulled ? { pulled } : {}),
-    files: Object.fromEntries(files.map((f) => [f.path, digest(fileContent(f))])),
+    exact: true, // memory/ and state/ as the platform has them; a deploy before this recorded ours as sent
+    files: { ...Object.fromEntries(files.map((f) => [f.path, digest(fileContent(f))])), ...kept },
   };
   try {
     fs.mkdirSync(path.dirname(stampFile(layout)), { recursive: true });
@@ -10336,21 +10347,46 @@ function changedThere(stamp, there, here) {
   }).map(([p]) => p);
 }
 
-/** What agents write as they run: a deploy sends its own copy, as ever. */
+/** What agents write as they run: a deploy adds one, and never replaces the platform's (core keptOnDeploy). */
 const RUN_DATA = /^(?:agents\/[^/]+\/)?(?:state|memory)\//;
+
+/** The hash this folder last knew the platform to hold; undefined when nothing tells. */
+const knownThere = (/** @type {any} */ stamp, /** @type {string} */ rel) => (RUN_DATA.test(rel) && !stamp?.pulled && !stamp?.exact ? undefined : stamp?.files[rel]);
+
+/**
+ * Whether this checkout already holds the platform's version of a file: a
+ * teammate deployed it, and git brought it here. True only when HEAD's history
+ * has that very text in a commit after the one with what this folder last knew;
+ * a version put back in the browser is an older one, and is not.
+ */
+function gitHolds(/** @type {string | undefined} */ dir, /** @type {string} */ rel, /** @type {string | Buffer} */ there, /** @type {string | undefined} */ known) {
+  if (!dir || known === undefined) return false;
+  const git = (/** @type {string[]} */ args, /** @type {string | Buffer} */ input = "") => spawnSync("git", ["-C", dir, ...args], { input, maxBuffer: 64 * 1024 * 1024 });
+  const blob = git(["hash-object", "--stdin"], there).stdout?.toString().trim();
+  const log = git(["log", "-n", "200", "--format=commit %H", "--raw", "--no-abbrev", "--no-renames", "HEAD", "--", rel]);
+  if (!blob || log.status !== 0) return false;
+  const versions = [...log.stdout.toString().matchAll(/^commit (\S+)\n\n:\S+ \S+ \S+ (\S+) /gm)].map((m) => ({ commit: m[1], blob: m[2] }));
+  const theirs = versions.find((v) => v.blob === blob);
+  const ours = theirs && versions.find((v) => digest(git(["cat-file", "blob", v.blob]).stdout ?? "") === known);
+  return Boolean(theirs && ours && ours.commit !== theirs.commit && git(["merge-base", "--is-ancestor", ours.commit, theirs.commit]).status === 0);
+}
+const inGit = (/** @type {string | undefined} */ dir) => Boolean(dir) && spawnSync("git", ["-C", dir ?? "", "rev-parse", "--verify", "-q", "HEAD"], { stdio: "ignore" }).status === 0;
+/** For a teammate's deploy that git brought here and gitHolds could not tell. */
+const COMMIT_WAY = "If git already brought that version here (a teammate deployed it), there is nothing to pull: deploy with --commit $(git rev-parse HEAD)";
 
 /**
  * Of the files a deploy would change, those changed on the platform since this
  * folder's last deploy or pull. None without that stamp (a CI checkout), and
  * none with --commit: there git is the source, not this folder.
  */
-async function replacedChanges(url, flags, layout, workspace, files, updated) {
-  const stamp = readStamps(layout)[url]?.[workspace];
+async function replacedChanges(url, flags, layout, workspace, files, updated, /** @type {string | undefined} */ dir) {
+  const stamp = stampOf(layout, url, workspace);
   const asked = stamp && !flags.commit ? updated.filter((/** @type {string} */ f) => !RUN_DATA.test(f)) : [];
   const bodies = await pool(asked, READ_WIDTH, async (/** @type {string} */ f) =>
     fileContent(await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(workspace)}/source?path=${encodeURIComponent(f)}`)));
   const here = new Map(files.map((/** @type {any} */ f) => [f.path, fileContent(f)]));
-  const changed = changedThere(stamp, new Map(asked.map((/** @type {string} */ f, /** @type {number} */ i) => [f, bodies[i]])), here);
+  const there = new Map(asked.map((/** @type {string} */ f, /** @type {number} */ i) => [f, bodies[i]]));
+  const changed = changedThere(stamp, there, here).filter((f) => !gitHolds(dir, f, there.get(f) ?? "", stamp.files[f]));
   return { changed, both: changed.filter((f) => stamp.files[f] !== digest(here.get(f))) };
 }
 
@@ -10693,12 +10729,11 @@ async function confirmReplacing(url, going, flags, layout) {
   /** @type {Map<string, string[]>} */
   const agreed = new Map();
   if (going.some((g) => initLinks(g.dir))) await deployIdentity(url, flags);
-  const stamps = readStamps(layout)[url] ?? {};
   const over = [];
   const why = [];
   for (const g of going) {
     const first = unlinked(g.dir, url, g.workspace);
-    if (!first && (!stamps[g.workspace] || flags.commit)) continue;
+    if (!first && (!stampOf(layout, url, g.workspace) || flags.commit)) continue;
     const { updated } = await deployOverHttp(url, g.workspace, g.files, { ...flags, "dry-run": true });
     if (first) {
       if (!updated.length || (updated.every((/** @type {string} */ f) => f === "AGENTS.md") && (await untouchedProjectMd(url, flags, g.workspace)))) continue;
@@ -10707,15 +10742,15 @@ async function confirmReplacing(url, going, flags, layout) {
       why.push(`${g.workspace} already exists. For a new project use another name (\`foldrun deploy ${g.workspace} --to <new-name>\`); to change that one, run \`foldrun pull ${g.workspace}\` in an empty folder and work there`);
       continue;
     }
-    const { changed, both } = await replacedChanges(url, flags, layout, g.workspace, g.files, updated);
+    const { changed, both } = await replacedChanges(url, flags, layout, g.workspace, g.files, updated, g.dir);
     if (!changed.length) continue;
     over.push({ head: `${c.red(`${g.workspace} was changed on the platform`)} since this folder last deployed or pulled it ${c.dim("(in the browser, by the assistant, or from another computer)")}.`, name: g.workspace, files: changed, both });
     agreed.set(g.workspace, changed);
     // `pull` writes projects/<name>/ of this folder: right only when that is the folder being deployed.
     const pulls = Boolean(layout.workspacesDir && g.dir) && path.resolve(g.dir ?? "") === path.resolve(layout.workspacesDir, g.workspace);
     why.push(pulls
-      ? `${g.workspace} was changed on the platform (${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ", …" : ""}). Run \`foldrun pull ${g.workspace}\` here: it brings those changes and keeps the files only you changed; then deploy again`
-      : `${g.workspace} was changed on the platform (${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ", …" : ""}). Run \`foldrun pull ${g.workspace}\` in an empty folder, copy those changes into this one, then deploy with --yes`);
+      ? `${g.workspace} was changed on the platform (${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ", …" : ""}). Run \`foldrun pull ${g.workspace}\` here: it brings those changes and keeps the files only you changed; then deploy again${inGit(g.dir) ? `. ${COMMIT_WAY}` : ""}`
+      : `${g.workspace} was changed on the platform (${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ", …" : ""}). Run \`foldrun pull ${g.workspace}\` in an empty folder, put your own changes there, and deploy from there`);
   }
   if (!over.length) return agreed;
   for (const { head, files, both } of over) {
@@ -10724,7 +10759,7 @@ async function confirmReplacing(url, going, flags, layout) {
     for (const f of files.slice(0, 20)) console.log(`    ${c.red("~")} ${f}${both.includes(f) ? c.dim("  (changed here too)") : ""}`);
     if (files.length > 20) console.log(`    ${c.dim(`… and ${files.length - 20} more`)}`);
   }
-  if (flags.yes !== true && !process.stdin.isTTY) throw new Error(`nothing was deployed: ${why.join(". ")}. --yes replaces the files there`);
+  if (flags.yes !== true && !process.stdin.isTTY) throw new Error(`nothing was deployed: ${why.join(". ")}. --yes replaces the files there, and also accepts every deletion the deploy lists`);
   return (await confirmed(flags, "a deploy that replaces files on the platform", `replace these files in ${over.map((o) => o.name).join(", ")}? [y/N] `)) ? agreed : null;
 }
 
@@ -10765,13 +10800,13 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from, /**
   if (!flags["dry-run"]) {
     const preview = url ? await deployOverHttp(url, workspace, files, { ...flags, "dry-run": true }) : planDeploy(tenant, workspace, files);
     if (url) console.log(`\n  ${c.dim("deploying to")} ${c.bold(url)} ${c.dim("as")} ${await deployIdentity(url, flags)}`);
-    if (preview.removed.length && !(await confirmRemovals(workspace, preview.removed, flags, url && layout ? readStamps(layout)[url]?.[workspace] : null))) {
+    if (preview.removed.length && !(await confirmRemovals(workspace, preview.removed, flags, url && layout ? stampOf(layout, url, workspace) : null))) {
       console.log(`  ${c.amber("·")} ${workspace} not deployed — nothing was changed\n`);
       return 1;
     }
     // Looked at again: the questions, and the projects before this one, take minutes.
     if (url && layout && flags.yes !== true) {
-      const late = (await replacedChanges(url, flags, layout, workspace, files, preview.updated)).changed.filter((f) => !agreed.includes(f));
+      const late = (await replacedChanges(url, flags, layout, workspace, files, preview.updated, from)).changed.filter((f) => !agreed.includes(f));
       if (late.length) {
         console.log(`  ${c.red("✗")} ${workspace} was changed on the platform meanwhile (${late.slice(0, 5).join(", ")}) — it was not deployed. Run the deploy again\n`);
         return 1;
@@ -10853,7 +10888,14 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from, /**
   const origin = spawnSync("git", ["-C", from, "remote", "get-url", "origin"], { encoding: "utf8" });
   if (origin.status === 0 && origin.stdout.trim() === repositoryUrl(chosenProfile(flags))) console.log("    A git push to main also deploys your changes.");
   if (plan.nextPushReplaces) console.log("    The next push to the linked branch will replace this project source.");
-  if (layout) writeStamp(layout, url, workspace, files);
+  // Only what the platform took: it keeps its own memory/ and state/ over ours.
+  const differs = url ? files.filter((/** @type {any} */ f) => RUN_DATA.test(f.path) && plan.updated.includes(f.path)) : [];
+  if (layout) {
+    const before = url ? stampOf(layout, url, workspace) : undefined;
+    const kept = differs.map((/** @type {any} */ f) => [f.path, knownThere(before, f.path)]).filter((/** @type {any[]} */ [, hash]) => hash !== undefined);
+    writeStamp(layout, url, workspace, files.filter((/** @type {any} */ f) => !differs.includes(f)), { kept: Object.fromEntries(kept) });
+  }
+  if (differs.length) console.log(`    ${c.amber("!")} not replaced there: ${differs.slice(0, 5).map((/** @type {any} */ f) => f.path).join(", ")}${differs.length > 5 ? ", …" : ""} ${c.dim("(memory and state on the platform are its agents'; your copy is only here)")}`);
   if (url) noteLink(from, url, workspace);
   // The environments the agents need are built on the platform as the deploy
   // lands; wait for them here so a package that will not install is heard
@@ -11130,7 +11172,6 @@ async function statusCmd(layout, flags, only) {
   }
   const { tree } = accountTreeFrom(layout.kind === "account" ? layout.accountRoot : layout.workspaceDir, only);
   const live = new Set(liveNames);
-  const stamps = readStamps(layout)[url] ?? {};
   // Every project's files are read before the first line prints, together —
   // not one project's after another's. Failures surface in the loop below,
   // in the order the projects print, as before.
@@ -11150,7 +11191,7 @@ async function statusCmd(layout, flags, only) {
     const added = [...here.keys()].filter((p) => !there.has(p));
     const updated = [...here.keys()].filter((p) => there.has(p) && !Buffer.from(there.get(p) ?? "").equals(Buffer.from(here.get(p))));
     const removed = [...there.keys()].filter((p) => !here.has(p));
-    const stamp = stamps[ws.name];
+    const stamp = stampOf(layout, url, ws.name);
     const drifted = changedThere(stamp, there, here);
     const clean = !added.length && !updated.length && !removed.length;
     console.log(
@@ -11192,6 +11233,9 @@ async function pullCmd(layout, flags, only) {
   const { isSourcePath, LIBRARY_KINDS, accountFiles } = await core();
   const url = remoteUrl(flags);
   if (!url) throw new Error("pull brings a platform's organization down — pass --url, or `foldrun login` first");
+  if (layout.kind === "flat") {
+    throw new Error(`this folder is one project, not an organization folder, and pull would write beside it, never into it — nothing was written. Run \`foldrun pull ${only ?? layout.workspace}\` in an empty folder, put your own changes there, and work from there`);
+  }
   // A bare folder (nothing of foldrun's yet) is the account root itself, as
   // in guideCmd — core reads it as a flat workspace whose account is the
   // PARENT, and pull would write workspaces/, AGENTS.md and CLAUDE.md there.
@@ -11201,17 +11245,29 @@ async function pullCmd(layout, flags, only) {
   const names = (await remoteWorkspaceNames(url, flags)).filter((n) => (only ? n === only : true));
   if (only && !names.length) throw new Error(`no project "${only}" on ${url}`);
 
-  /** @type {{ file: string, content: string | Buffer, base?: string, same?: (before: string) => boolean, unwritten?: (before: string) => boolean }[]} */
+  /** @type {{ file: string, content: string | Buffer, base?: string, runData?: boolean, held?: () => boolean, same?: (before: string) => boolean, unwritten?: (before: string) => boolean }[]} */
   const incoming = [];
   for (const name of names) {
     if (!SAFE_NAME.test(name)) throw new Error(`the platform named a project "${name}", which is not a project name — refusing to write it`);
   }
   const fetched = await Promise.all(names.map((name) => remoteWorkspaceFiles(url, flags, name, isSourcePath)));
-  // The stamp of the same folder pull writes to: a flat folder's is another's.
   const stamps = layout.workspacesDir ? readStamps(layout)[url] ?? {} : {};
+  /** Deleted on one side since the last deploy or pull. @type {string[]} */
+  const back = [];
+  /** @type {string[]} */
+  const left = [];
   names.forEach((name, i) => {
     const base = stamps[name]?.files ?? {};
-    for (const [rel, content] of fetched[i]) incoming.push({ file: within(path.join(wsRoot, name), rel), content, base: base[rel] });
+    const dir = path.join(wsRoot, name);
+    for (const [rel, content] of fetched[i]) {
+      const file = within(dir, rel);
+      const known = knownThere(stamps[name], rel);
+      incoming.push({ file, content, base: known, runData: RUN_DATA.test(rel), held: () => gitHolds(dir, rel, content, known) });
+      if (base[rel] !== undefined && !fs.existsSync(file)) back.push(path.relative(root, file));
+    }
+    for (const rel of Object.keys(base)) {
+      if (isSourcePath(rel) && !fetched[i].has(rel) && fs.existsSync(within(dir, rel))) left.push(path.relative(root, path.join(dir, rel)));
+    }
   });
   for (const f of await remoteLibrary(url, flags, LIBRARY_KINDS)) {
     if (!LIBRARY_KINDS.includes(f.kind)) throw new Error(`the platform sent a library kind "${f.kind}" this CLI does not know — refusing to write it`);
@@ -11230,13 +11286,16 @@ async function pullCmd(layout, flags, only) {
 
   /** @type {Set<string>} changed here and not there: this folder's copy stays */
   const mine = new Set();
+  /** @type {string[]} of those, memory and state: no deploy sends them over the platform's */
+  const onlyHere = [];
   const clashes = incoming.filter((f) => {
     try {
       const before = fs.readFileSync(f.file);
       if (f.same ? f.same(before.toString("utf8")) || f.unwritten?.(before.toString("utf8")) : before.equals(Buffer.from(f.content))) return false;
       if (f.base !== undefined && f.base === digest(before)) return false; // changed only there
-      if (f.base !== undefined && f.base === digest(f.content) && flags.force !== true) {
+      if (f.base !== undefined && flags.force !== true && (f.base === digest(f.content) || f.held?.())) {
         mine.add(f.file);
+        if (f.runData) onlyHere.push(path.relative(root, f.file));
         return false;
       }
       return true;
@@ -11248,7 +11307,8 @@ async function pullCmd(layout, flags, only) {
     console.log(`\n  ${c.red("✗")} ${clashes.length} local file${clashes.length === 1 ? "" : "s"} would be overwritten\n`);
     for (const f of clashes.slice(0, 40)) console.log(`    ${c.red("~")} ${path.relative(root, f.file)}`);
     if (clashes.length > 40) console.log(`    ${c.dim(`… and ${clashes.length - 40} more`)}`);
-    console.log(`\n  ${c.dim("nothing was written. Copy yours somewhere safe (or commit them), pull with --force to take the platform's copy, then put your changes back")}\n`);
+    console.log(`\n  ${c.dim("nothing was written. Copy yours somewhere safe, pull with --force to take the platform's copy of every file, then put your changes back")}`);
+    console.log(inGit(root) ? `  ${c.dim(COMMIT_WAY)}\n` : "");
     return 1;
   }
 
@@ -11277,6 +11337,10 @@ async function pullCmd(layout, flags, only) {
   console.log(`  ${c.dim(`into ${root}`)}`);
   if (mine.size) console.log(`  ${c.green("✓")} kept ${mine.size} file${mine.size === 1 ? "" : "s"} you changed here: ${[...mine].slice(0, 5).map((f) => path.relative(root, f)).join(", ")}${mine.size > 5 ? ", …" : ""}`);
   if (clashes.length) console.log(`  ${c.amber("!")} --force replaced ${clashes.length} file${clashes.length === 1 ? "" : "s"} you had changed here: ${clashes.slice(0, 5).map((f) => path.relative(root, f.file)).join(", ")}${clashes.length > 5 ? ", …" : ""}`);
+  const some = (/** @type {string[]} */ list) => `${list.slice(0, 5).join(", ")}${list.length > 5 ? `, … and ${list.length - 5} more` : ""}`;
+  if (onlyHere.length) console.log(`  ${c.amber("!")} not on the platform: ${some(onlyHere)}. ${c.dim("A deploy keeps the platform's own memory and state, so these edits are only here")}`);
+  if (back.length) console.log(`  ${c.amber("!")} deleted here, brought back: ${some(back)}. ${c.dim("Delete them again and the next deploy asks to delete them there")}`);
+  if (left.length) console.log(`  ${c.amber("!")} deleted on the platform, still here: ${some(left)}. ${c.dim("The next deploy puts them back there; delete them here if you do not want that")}`);
   const rules = writeAgentFiles(root);
   for (const [file, what] of [["AGENTS.md", rules.agentsMd], ["CLAUDE.md", rules.claudeMd]]) {
     if (what === "created" || what === "updated") console.log(`  ${c.green("✓")} ${file} ${c.dim(`${what} — the coding-agent rules, pointing at \`foldrun docs\``)}`);
