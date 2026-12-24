@@ -107,6 +107,18 @@ test("`foldrun docs` lists the bundled pages and prints one; an unknown page sug
   const page = await cli(["docs", "coding-agents"]);
   assert.equal(page.code, 0, page.out);
   assert.match(page.out, /^# Working with a coding agent/);
+  // Its prompt is the sign-in's, as `guide --prompt` prints it: one address, one brand.
+  const dir = tmp();
+  for (const site of ["foldrun.io", "cloudagent.ir"]) {
+    const env = { HOME: dir, FOLDRUN_HOME: path.join(dir, "fr"), KODER_SITE: site };
+    const [shown, prompt] = await Promise.all([cli(["docs", "coding-agents"], { cwd: dir, env }), cli(["guide", "--prompt"], { cwd: dir, env })]);
+    assert.ok(shown.out.includes(prompt.out.trim()), site);
+    assert.equal(shown.out.includes("https://dash.foldrun.io"), site === "foldrun.io", site);
+  }
+  const local = await cli(["docs", "coding-agents"], { cwd: dir, env: { HOME: dir, FOLDRUN_HOME: path.join(dir, "fr"), KODER_SITE: "", FOLDRUN_URL: "http://localhost:3977" } });
+  assert.match(local.out, /login --url http:\/\/localhost:3977`/);
+  assert.doesNotMatch(local.out, /dash\.foldrun\.io/);
+  fs.rmSync(dir, { recursive: true, force: true });
   const miss = await cli(["docs", "flow"]);
   assert.notEqual(miss.code, 0);
   assert.match(miss.out, /did you mean .*flows/);

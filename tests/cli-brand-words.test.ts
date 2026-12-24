@@ -145,8 +145,9 @@ test("what init, new and hook new print as the next step is koder's on CloudAgen
       assert.equal(init.code, 0, init.out);
       const next = init.out.slice(init.out.indexOf("Next"));
       assert.match(next, new RegExp(`${verb} check `), next);
-      assert.match(next, new RegExp(`${verb} run publish `), next);
-      assert.doesNotMatch(next, new RegExp(`\\b${other} (check|run) `), next);
+      assert.match(next, new RegExp(`${verb} check [\\s\\S]*${verb} deploy `), next);
+      assert.doesNotMatch(next, /run publish/, "never the example flow");
+      assert.doesNotMatch(next, new RegExp(`\\b${other} (check|deploy) `), next);
     }
   } finally {
     fs.rmSync(home, { recursive: true, force: true });

@@ -343,13 +343,19 @@ export function docPage(slug) {
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
 }
 
+/** The prompt as the bundled page has it, before its addresses are filled. */
+export function startPromptText() {
+  const page = docPage("coding-agents");
+  const text = page && /^## One prompt to start with\n[\s\S]*?^```text\n([\s\S]*?)\n```$/m.exec(page)?.[1];
+  if (!text) throw new Error("this install of the CLI has no bundled prompt — reinstall it");
+  return text;
+}
+
 /** "Build it with your own coding agent": the prompt a person pastes into
  *  Claude Code, Codex, Cursor or koder. Its text is the one on the bundled
  *  coding-agents page, which foldrun-web's tests hold to the dashboard's. */
 export function startPrompt(/** @type {string} */ app, /** @type {import("./brand-words.mjs").Brand & { docs: string }} */ brand = wordsBrand()) {
-  const page = docPage("coding-agents");
-  const text = page && /^## One prompt to start with\n[\s\S]*?^```text\n([\s\S]*?)\n```$/m.exec(page)?.[1];
-  if (!text) throw new Error("this install of the CLI has no bundled prompt — reinstall it");
+  const text = startPromptText();
   // The pages on CloudAgent's docs site are Persian at the root; this text is English.
   const docs = brand.id === "cloudagent" ? `${brand.docs}/en` : brand.docs;
   // The addresses last: they are the platform's own, never words to translate.

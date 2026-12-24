@@ -12,7 +12,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, onlyInitTemplate, startPrompt, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
+import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, onlyInitTemplate, startPrompt, startPromptText, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput, windowFor, letGoWindow, clientBadge } from "./browser.mjs";
 import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, cloudWeb, cloudWebBody, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
@@ -394,7 +394,7 @@ async function init(root, from, flags = {}) {
     const rules = writeAgentFiles(path.resolve(root, ".."));
     if (rules.claudeMd === "created") written.push("../CLAUDE.md");
     await initOrganizationGit(path.resolve(root), files.map(f => f.path), chosenProfile(flags), { flat: true });
-    report(root, files.map((f) => f.path), written, root, files);
+    report(root, files.map((f) => f.path), written, files);
     return 0;
   }
 
@@ -431,14 +431,13 @@ async function init(root, from, flags = {}) {
     account,
     [...accountLevel.map((f) => f.path), "CLAUDE.md", ...files.map((f) => `projects/${name}/${f.path}`)],
     [],
-    wsDir,
     files,
   );
   return 0;
 }
 
 /** What init and new both print: the tree they wrote, then the two next moves. */
-function report(where, written, outside, wsDir, files) {
+function report(where, written, outside, files) {
   console.log(`\n  ${c.green("created")} ${where}\n`);
   for (const rel of written) console.log(`    ${c.dim(rel)}`);
   // Not part of what was asked for: say so on the line, not in a comment
@@ -455,7 +454,7 @@ function report(where, written, outside, wsDir, files) {
     foldrun check ${keepData(rel)}${" ".repeat(Math.max(1, 16 - rel.length))}${c.dim("validate it — costs nothing")}
     ${
       flow
-        ? `foldrun run ${keepData(flow)} --project ${keepData(path.relative(process.cwd(), wsDir) || ".")}   ${c.dim("run the flow")}`
+        ? `foldrun deploy ${keepData(rel)}${" ".repeat(Math.max(1, 15 - rel.length))}${c.dim("put it on the platform")}`
         : `foldrun agent import <project>/<agent>   ${c.dim("bring in an agent you already have — or `foldrun agent new <name>`")}`
     }
 `));
@@ -488,7 +487,7 @@ async function newWorkspace(name, flags, layout) {
   // neither file yet, so the folders are made for it to be found as one.
   for (const sub of ["agents", "flows"]) fs.mkdirSync(path.join(dir, sub), { recursive: true });
   syncWorkspaceBundles(dir);
-  report(dir, files.map((f) => f.path), [], dir, files);
+  report(dir, files.map((f) => f.path), [], files);
   return 0;
 }
 
@@ -12359,7 +12358,13 @@ async function docsCmd(positional, flags) {
     const near = docPages().filter((p) => p.slug.includes(slug) || p.title.toLowerCase().includes(slug.toLowerCase())).map((p) => p.slug);
     throw new Error(`no page "${slug}"${near.length ? ` — did you mean ${near.join(", ")}?` : ""} — \`foldrun docs\` lists them`);
   }
-  process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+  // Its prompt is `guide --prompt`'s: this sign-in's address and brand, not the page's own.
+  let shown = text;
+  if (slug.replace(/\.md$/, "") === "coding-agents") {
+    const { app, brand } = promptApp(flags);
+    shown = text.replace(startPromptText(), () => startPrompt(app, brand));
+  }
+  process.stdout.write(shown.endsWith("\n") ? shown : `${shown}\n`);
   return 0;
 }
 
