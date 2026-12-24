@@ -114,9 +114,8 @@ own rates. Insufficient credit returns `402`. For a temporary `503`, respect
   the provider), priority service tiers, audio, more than one completion per
   call; a document fetched by URL. An image by URL is held at a fixed
   token count. What is allowed is listed per provider; nothing else passes.
-- **A daily cap** (UTC) per organization, in what you pay, shown on the page with
-  today's spend. A call past it is refused until the next day; ask support
-  to raise it. Calls also stop when the credit balance reaches zero.
+- **No daily limit.** Today's spend is shown on the page. Calls stop when the
+  credit balance reaches zero.
 - **Never a silent fallback.** If foldrun's models are switched off,
   withdrawn for your organization, or the chosen provider is not available, every
   agent is refused with the reason — it never runs on your stored key, or on

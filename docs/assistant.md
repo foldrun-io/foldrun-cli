@@ -12,6 +12,19 @@ Inside a project it works in that project. Anywhere else, such as the
 organization home, Billing or the docs, it works in the one chosen in its header;
 your browser remembers the choice. Each project keeps its own conversation.
 
+## Ask AI or your own coding agent
+
+Use Ask AI for a first version or a small change, with nothing to install; its
+replies use credits. Use [your own coding agent](coding-agents) for bigger work
+on your computer; there only runs use credits (koder's replies too). Both work
+on the same project: before you change it on your computer, run `foldrun pull
+<project>` in an empty folder to bring what was saved here, and deploy before
+you come back. A deploy replaces what was saved here since, so pull first.
+
+In a project that follows a repository, saving works, but the next push to its
+branch may replace what you saved unless the change is in the repository too. The
+assistant says so above **Save**.
+
 ## What it knows
 
 Only three things:
@@ -102,6 +115,43 @@ result and fixes errors before it finishes:
 
 Anything still wrong after that is shown beside the file, not hidden.
 
+## Finish setup
+
+When what it wrote needs a value from you, such as a bot token or an API
+key, the panel shows a **Finish setup** card: each value's name, the steps to
+get it, and a masked field. What you type goes straight to the project's
+[secrets](secrets) as a plain value. It is never part of the chat, and no
+model sees it: the assistant learns only whether a name is set. Do not paste
+a key into the chat. Open the conversation again from History and the card
+comes back, showing what is set and what is not. Setting a value needs
+`secrets:write`.
+
+Under it are two buttons, once the files are saved:
+
+- **Preview** runs the flow as a [test run](runs#test-runs) and shows the text
+  it wrote. Sending tools are held back, and a sending key that is not set yet
+  does not stop it. The text is what the last agent before the sending one produced.
+- **Run it for real** runs the flow once with everything it does, when every
+  value is set, and shows the text and that it was sent.
+
+The card follows a run in plain words, and picks up one already going when
+you open the panel again. After a failure it gives the reason, and **Ask the
+assistant** asks about that run; nothing is asked, or charged, until you
+press it. The cost appears when the run is settled, never as an estimate.
+
+The card shows each secret's own name. If a secret of that name already exists
+as another type, or is limited to certain sites, the card names it and asks
+before it replaces it, because other flows may use it. A link in the steps
+shows the site it goes to.
+
+## News to Telegram
+
+A ready-made agent for people who do not want to write one: it reads the
+sites you choose and sends the news to your Telegram. Start it from the empty
+assistant panel, or from **New project** and **New flow**. A short form takes
+the place of the conversation, and it ends on the same Finish setup card. See
+[News to Telegram](news-to-telegram).
+
 ## Saving
 
 Nothing is written until you press **Save** on a file, or **Save all**. Each
@@ -168,7 +218,9 @@ ends. Its answer is in **History**.
 once, prints the reply, what it read and every proposed file as a diff, and
 saves on yes. With no message, in a terminal, it is a conversation.
 `foldrun assistant history` lists your kept conversations and
-`--conversation <id>` carries one on. See [CLI](cli).
+`--conversation <id>` carries one on. A value it needs from you is printed
+with its steps and the `foldrun secrets set` command that stores it. See
+[CLI](cli).
 
 The route is `POST /v1/projects/<ws>/assistant`. It writes nothing and
 returns the proposals for you to save with the source PUT. See

@@ -40,6 +40,13 @@ by nothing at all, while the sandbox billed by the second. The platform sets
 no clock of its own by design, so the cap is the only backstop there is, and
 it counts everything.
 
+**A model's cost in an agent's and a run's `budget:` is its list price, before
+the margin**, whoever pays. It is each agent's `costUsd` in the run's
+record; a model with no price in the list is estimated, and says so
+(`costEstimated`). Credits are charged with the margin added, so the credits a
+run takes for its model use can be more than its budget counted. The two caps
+over time count what was charged, margin included.
+
 The organization's cap and a project's are checked separately and both apply:
 the project one stops that desk, the organization one stops everything.
 
@@ -559,9 +566,9 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
   models: N calls (provider model, …)" — one per run, or per eval grade,
   draft or assistant conversation. The run's own charge (sandbox time,
   network) is a separate line, as before.
-- **A daily cap** per organization (UTC), in what you pay. Before each call the
-  gateway reserves its estimate against the cap, so twenty calls at once
-  cannot all pass it; one past it is refused until the next day.
+- **No daily limit.** There is no cap on what an organization spends on
+  foldrun's models in a day, unless support set one for it. A
+  [budget](#four-caps) of your own can limit a day, a week or a month.
 - **The wallet pays for it.** A call starts only while the organization's
   available credits cover the hold. Included monthly credits are spent before top-ups.
 - **A run that has started finishes.** A run already using foldrun's models
