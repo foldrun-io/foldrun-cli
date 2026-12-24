@@ -162,7 +162,7 @@ test("--here stays in its folder, asks the price first, and waits when others ar
   t.after(() => s.close());
   for (const [args, why] of [
     [["png", path.join(other, "x.json")], /outside this folder/], [["png", "p.html", "--as", path.join(other, "theirs.png"), "--replace"], /outside this folder/],
-    [["png", "p.html", "--as", "away/theirs.png", "--replace"], /link out of this folder/], [["png", "away/x.json"], /link out of this folder/], [["png", ".env"], /is not a \.json/],
+    [["png", "p.html", "--as", "away/theirs.png", "--replace"], /link out of this folder/], [["png", "away/x.json"], /link out of this folder/], [["png", ".env", "--as", "e.png"], /is not a \.json/],
   ] as const) assert.match((await here(s.url, dir, ...args)).out, why, args.join(" "));
   assert.equal(n, 0, "nothing was sent");
   assert.equal(fs.readFileSync(path.join(other, "theirs.png"), "utf8"), "THEIRS");
