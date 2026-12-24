@@ -22,7 +22,7 @@ import path from "node:path";
 }
 
 /** What `/usage` in Claude Code is set to (claude-route.mjs withUsage). */
-const OURS: [string, string][] = [["usage", "usage"], ["status", "status"], ["upgrade", "upgrade"], ["usage-credits", "upgrade"], ["feedback", "feedback"], ["bug", "feedback"], ["login", "login"], ["logout", "logout"], ["cloud", "cloud"], ["teleport", "cloud"], ["schedule", "cloud"], ["autofix-pr", "cloud"], ["remote-env", "cloud"], ["web-setup", "cloud"]];
+const OURS: [string, string][] = [["usage", "usage"], ["status", "status"], ["upgrade", "upgrade"], ["usage-credits", "upgrade"], ["rate-limit-options", "limits"], ["privacy-settings", "privacy"], ["feedback", "feedback"], ["bug", "feedback"], ["login", "login"], ["logout", "logout"], ["cloud", "cloud"], ["teleport", "cloud"], ["schedule", "cloud"], ["autofix-pr", "cloud"], ["remote-env", "cloud"], ["web-setup", "cloud"], ["install-github-app", "cloud"], ["ultrareview", "cloud"]];
 const hookOf = ([name, run]: [string, string]) => ({ matcher: name, hooks: [{ type: "command", command: `koder gateway ${run} --hook`, timeout: name === "login" ? 30 : 15 }] });
 const USAGE_HOOKS = { UserPromptExpansion: OURS.map(hookOf) };
 const NOT_USAGE = OURS.slice(1).map(hookOf);
@@ -776,6 +776,54 @@ test("usage text: the plan, the week, and the two balances as two, in this compu
     "  Top up or see your plan: https://dash.cloudagent.ir/dashboard/billing",
     "  Claude Code's own figures for this session: /cost",
   ].join("\n"));
+});
+
+test("/rate-limit-options: what is used up, when it opens, and only the ways that help", async () => {
+  const { limitsText } = await import("../src/claude-commands.mjs");
+  const { limitNow } = await import("../src/claude-usage.mjs");
+  const o = { now: NOW, timeZone: "Asia/Tehran" };
+  const at = (body: any, status = 200) => limitsText({ brand: "CloudAgent", brandId: "cloudagent", billing: "https://dash.cloudagent.ir/dashboard/billing", ...o, usage: { ok: status === 200, status, body }, pricing: { ok: true, status: 200, body: { creditUsd: 0.01, plansSold: { cloudagent: true }, subscriptions: [{ id: "pro", name: "Pro", priceUsd: 25, model: {} }, { id: "max", name: "Max", priceUsd: 50, model: {} }] } } });
+  const full = { ...PRO, room: false, leftUsd: 0, caps: [{ ...PRO.caps[0], percent: 100 }] };
+  assert.equal(at(full), [
+    "CloudAgent · Pro plan", "",
+    "  Your plan's limit is reached.", "",
+    "  Wait: it opens again Thu 24 Dec, 03:30 (in 2h 35m).", "",
+    "  Larger plans:", "    Max  $50 a month", "",
+    "  Or top up: $1 is 100 credits. Credits pay for every model, tools and cloud runs.", "",
+    "  Upgrade or top up: https://dash.cloudagent.ir/dashboard/billing",
+  ].join("\n"));
+  assert.match(at(PRO), /No limit is reached now/);
+  assert.doesNotMatch(at(PRO), /Wait:/);
+  // Credits that are held, and a key that never spends them: a top-up is not offered.
+  assert.match(at({ ...full, leftUsd: 50 }), /monthly spending limit may be reached/);
+  for (const u of [{ ...full, leftUsd: 50 }, { ...full, walletOff: true }]) assert.doesNotMatch(at(u), /top up/i);
+  // The key's own limit: neither a plan nor a top-up raises it.
+  const key = at({ metered: true, capUsd: 20, spentUsd: 20, brand: "CloudAgent" });
+  assert.match(key, /This key has used all it was allowed\./);
+  assert.doesNotMatch(key, /top up|Larger|\$50/i);
+  assert.match(at({ error: {} }, 401), /\/login/);
+  assert.match(limitsText({ brand: "B", brandId: "b", billing: "", usage: null, pricing: null }), /could not be reached/);
+  // One wallet.
+  const w = (wallet: any, more = {}) => limitNow({ wallet: { leftCredits: 0, topUp: { leftCredits: 0 }, week: { resetsAt: "2026-12-24T00:00:00.000Z" }, ...wallet }, ...more }, o);
+  assert.deepEqual(w({ paidFrom: null, limitReached: "week" }), { said: "This week's limit is reached.", opens: "Thu 24 Dec, 03:30 (in 2h 35m)", keyOnly: false, topUpHelps: true });
+  assert.match(w({ paidFrom: "top_up", limitReached: "week" }).said, /goes on from your top-ups/);
+  assert.match(w({ paidFrom: "subscription" }).said, /No limit/);
+  assert.equal(w({ paidFrom: null, limitReached: "week", topUp: { leftCredits: 500 } }).topUpHelps, false);
+  assert.equal(w({ paidFrom: null, limitReached: "week" }, { walletOff: true }).topUpHelps, false);
+});
+
+test("/privacy-settings gives each brand's own addresses and asks the platform nothing", async () => {
+  const { privacyText } = await import("../src/claude-commands.mjs");
+  const t = privacyText({ brand: "CloudAgent", home: "https://cloudagent.ir", dashboard: "https://dash.cloudagent.ir", base: "https://api.example" });
+  assert.match(t, /https:\/\/cloudagent\.ir\/privacy$/m);
+  assert.match(t, /https:\/\/dash\.cloudagent\.ir\/dashboard\/settings\?tab=members$/m);
+  assert.doesNotMatch(t, /foldrun/);
+  const s = await serve({});
+  const r = await cli(["gateway", "privacy"], { env: { ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "k" } });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /\/privacy$/m);
+  assert.equal(s.seen.length, 0);
 });
 
 test("usage text: a used-up plan says when it opens and what goes on; no plan, a key's own limits and an older gateway read right", async () => {

@@ -9604,8 +9604,8 @@ async function gatewayBatches([action, arg, ...extra], flags) {
 async function gatewayCmd(positional, flags) {
   const sub = positional[0];
   if (sub === "batches") return gatewayBatches(positional.slice(1), flags);
-  if (["usage", "status", "upgrade", "feedback", "login", "logout", "cloud"].includes(sub)) return gatewayAccount(sub, positional.slice(1), flags);
-  if (sub !== "status-line") throw new Error("foldrun gateway status-line | usage | status | upgrade | feedback | login | logout | cloud | batches — see foldrun gateway --help");
+  if (["usage", "status", "upgrade", "limits", "privacy", "feedback", "login", "logout", "cloud"].includes(sub)) return gatewayAccount(sub, positional.slice(1), flags);
+  if (sub !== "status-line") throw new Error("foldrun gateway status-line | usage | status | upgrade | limits | privacy | feedback | login | logout | cloud | batches — see foldrun gateway --help");
   if (gatewayJob === "refresh") { await refreshClaudeCommands().catch(() => {}); return 0; }
   // Claude Code sends the session as JSON on stdin: with it, the whole panel (src/claude-panel.mjs); without it
   // (the setup scripts' check, a terminal), the gateway's one line as before.
@@ -9663,8 +9663,8 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
     // With a task Claude has to do it: no answer from the hook lets the skill through.
     const typedArgs = String(typed?.command_args ?? "").trim();
     // Two that need no thought: answered here, with no model call.
-    if (typed?.command_name === "remote-env" || typed?.command_name === "web-setup") {
-      try { return say(typed.command_name === "web-setup" ? await cloudGithub(flags) : await cloudEnv(flags, typedArgs || undefined)); } catch (e) { return say(plainText(String(/** @type {any} */ (e)?.message ?? e)).slice(0, 400)); }
+    if (["remote-env", "web-setup", "install-github-app"].includes(typed?.command_name)) {
+      try { return say(typed.command_name !== "remote-env" ? await cloudGithub(flags) : await cloudEnv(flags, typedArgs || undefined)); } catch (e) { return say(plainText(String(/** @type {any} */ (e)?.message ?? e)).slice(0, 400)); }
     }
     if ((typed?.command_name ?? "cloud") !== "cloud" || String(typed?.command_args ?? "").trim()) return 0;
     try { return say(await cloudList(flags)); } catch (e) { return say(`The cloud jobs could not be listed: ${plainText(String(/** @type {any} */ (e)?.message ?? e)).slice(0, 400)}`); }
@@ -9696,17 +9696,18 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   }
   if (what === "logout") return say(await claudeLogout(brand.name));
   if (!on.base || !on.key) return say(`Claude Code is not set up with ${brand.name} on this computer.`);
-  const { ask, statusText, upgradeText, sendFeedback } = await import("./claude-commands.mjs");
+  const { ask, statusText, upgradeText, limitsText, privacyText, sendFeedback } = await import("./claude-commands.mjs");
   const mine = { key: on.key, userAgent: USER_AGENT };
   if (what === "status") {
     const [usage, me, service] = await Promise.all([ask(`${on.base}/v1/usage`, mine), ask(`${on.base}/v1/me`, mine), ask(`${on.base}/v1/status`, { userAgent: USER_AGENT })]);
     return say(statusText({ ...on, brand: brand.name, version: CLI_VERSION, usage, me, service, signIn: lastLogin(credentialsDir()) }));
   }
-  if (what === "upgrade") {
+  if (what === "privacy") return say(privacyText({ brand: brand.name, home: brand.home, dashboard: brand.dashboard, base: on.base }));
+  if (what === "upgrade" || what === "limits") {
     const [usage, pricing] = await Promise.all([ask(`${on.base}/v1/usage`, mine), ask(`${on.base}/v1/pricing`, { userAgent: USER_AGENT })]);
     // The gateway names the brand it serves; this computer's own otherwise.
     const served = Object.values(BRANDS).find((b) => b.name === /** @type {any} */ (usage?.body)?.brand) ?? brand;
-    return say(upgradeText({ brand: served.name, brandId: served.id, billing: `${served.dashboard}/dashboard/billing`, usage, pricing }));
+    return say((what === "limits" ? limitsText : upgradeText)({ brand: served.name, brandId: served.id, billing: `${served.dashboard}/dashboard/billing`, usage, pricing }));
   }
   const text = hook ? String(typed?.command_args ?? "") : words.join(" ");
   return say(await sendFeedback({ ...on, brand: brand.name, text, kind: typed?.command_name === "bug" ? "bug" : "feedback", version: CLI_VERSION, os: `${process.platform} ${os.release()}`.slice(0, 60), runtime: `node ${process.versions.node}`, userAgent: USER_AGENT }));
@@ -9755,13 +9756,13 @@ async function cloudProject(/** @type {any} */ flags) {
 }
 
 async function cloudList(/** @type {any} */ flags) {
-  const { listText, readJobs } = await import("./claude-cloud.mjs");
+  const { REVIEW_NAME, listText, readJobs } = await import("./claude-cloud.mjs");
   const url = cloudPlatform(flags);
   const ws = await cloudProject(flags);
   let runs = [];
   try {
-    const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs?agent=coder&limit=15`);
-    runs = Array.isArray(got?.runs) ? got.runs : [];
+    const got = await Promise.all(["coder", REVIEW_NAME].map((a) => remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs?agent=${a}&limit=15`)));
+    runs = [...new Map(got.flatMap((g) => (Array.isArray(g?.runs) ? g.runs : [])).map((r) => [r.id, r])).values()].sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")));
   } catch (err) {
     // No project yet is no job yet.
     if (!(err instanceof HttpError && err.status === 404)) throw err;
@@ -9824,8 +9825,9 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
     console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `${packed.files} file${packed.files === 1 ? "" : "s"} of ${plainText(dir)}`, exe, page: `${appFor(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}` }));
     return 0;
   }
+  if (what === "review") return cloudReview(url, flags, rest, exe);
   if (what === "schedule" || what === "unschedule") return cloudSchedule(url, flags, what, rest, exe);
-  if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list | schedule <name> \"<cron>\" <time zone> | unschedule <name> | projects | project <name> | github");
+  if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list | review [base] | schedule <name> \"<cron>\" <time zone> | unschedule <name> | projects | project <name> | github");
   const id = rest[0];
   if (!id || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id)) throw new Error("which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
   const ws = typeof flags.to === "string" ? flags.to : readJobs(credentialsDir()).find((j) => j.id === id)?.ws ?? (await cloudProject(flags));
@@ -9866,6 +9868,98 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   return run.status === "completed" ? 0 : 1;
 }
 
+/** `gateway cloud review [base]`, a note on stdin: the folder and its change since `base` (else the main branch), to
+ *  an agent that reviews. The change goes as a file beside the others: a snapshot has no git history. */
+async function cloudReview(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string[]} */ rest, /** @type {string} */ exe) {
+  const { REVIEW_AGENT, REVIEW_FILE, REVIEW_NAME, noteJob, reviewTask, startedText } = await import("./claude-cloud.mjs");
+  if (rest.length > 1) throw new Error("foldrun gateway cloud review [base branch or commit], with a note about the change on stdin");
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  if (top.status !== 0) throw new Error(`${process.cwd()} is not in a git repository, so there is no change to review`);
+  const dir = top.stdout.replace(/\r?\n$/, "");
+  const note = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
+  if (note.length > 8000) throw new Error("the note is too long: 8,000 characters at most");
+  const { base, diff, kept } = await reviewChange(dir, rest[0]);
+  const { packed, left, unscanned, untracked } = await packFolder(dir, null, async (got) => {
+    if (got.entries.some((/** @type {any} */ e) => e.path === REVIEW_FILE)) throw new Error(`${REVIEW_FILE} is a file of this folder, and the review needs that name: rename it first`);
+    const made = await diff(new Set(got.entries.map((/** @type {any} */ e) => e.path)));
+    if (!made.length && !got.untracked.length) throw new Error(`nothing to review: this folder is the same as ${base}`);
+    return [{ path: REVIEW_FILE, mode: 0o644, content: made }];
+  });
+  const missing = [...left, ...kept.map((f) => `${f} (its change looks like it has a secret in it)`)];
+  const ws = await cloudProject(flags);
+  await ensureCodeAgent(url, flags, ws, "coder", await ensureCodeProject(url, flags, ws, "coder", true));
+  await ensureCloudAgent(url, flags, ws, REVIEW_NAME, REVIEW_AGENT, "/ultrareview");
+  const sent = await pushPacked(url, flags, ws, packed);
+  const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/${REVIEW_NAME}/run`, { method: "POST", body: JSON.stringify({ task: reviewTask({ base, note, untracked, left: missing }), snapshot: String(sent.snapshotId) }) });
+  if (!body?.runId) throw new Error("the platform started no run");
+  try { noteJob(credentialsDir(), { id: body.runId, ws, task: `review since ${base}`, dir, at: Date.now() }); } catch { /* the list then has no title for it */ }
+  sentNotes(missing, unscanned);
+  const files = packed.files - 1;
+  console.log(`Compared with: ${plainText(base)}`);
+  console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `${files} file${files === 1 ? "" : "s"} of ${plainText(dir)} and what changed`, exe, page: `${appFor(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}` }));
+  return 0;
+}
+
+/** What a review compares with, and the change since, made once it is known which files go. `kept`: files whose change
+ *  is not in it, for a line in it that looks like a secret (often the old one, taken out by this very change).
+ *  @returns {Promise<{ base: string, kept: string[], diff: (sent: Set<string>) => Promise<Buffer> }>} */
+export async function reviewChange(/** @type {string} */ dir, /** @type {string | undefined} */ asked) {
+  const { REVIEW_MOST } = await import("./claude-cloud.mjs");
+  const git = async (/** @type {string[]} */ ...args) => { const r = await gitListing(dir, args); return r.error || r.status !== 0 ? null : r.stdout; };
+  const line = async (/** @type {string[]} */ ...args) => (await git(...args))?.toString("utf8").trim() || "";
+  const commit = (/** @type {string} */ name) => line("rev-parse", "--verify", "--quiet", "--end-of-options", `${name}^{commit}`);
+  if (!(await commit("HEAD"))) throw new Error("this repository has no commit yet, so there is nothing to compare with");
+  if (asked !== undefined && !/^[^\s\x00-\x1f-][^\s\x00-\x1f]{0,199}$/.test(asked)) throw new Error("the base is a branch or a commit, e.g. main");
+  const main = await line("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
+  const names = asked !== undefined ? [`origin/${asked}`, asked] : [main, "origin/main", "origin/master", "main", "master"].filter(Boolean);
+  let name = "";
+  let at = "";
+  for (const n of names) if ((at = await commit(n))) { name = n; break; }
+  if (!at) throw new Error(asked !== undefined ? `git knows no branch or commit ${plainText(asked)} here; \`git fetch\` first if it is new` : "this repository's main branch could not be found: name the branch or commit to compare with");
+  const from = await line("merge-base", at, "HEAD");
+  if (!from) throw new Error(`this branch shares no history with ${plainText(name)}: name another base`);
+  const base = `${name} (${from.slice(0, 10)})`;
+  /** @type {string[]} */
+  const kept = [];
+  const diff = async (/** @type {Set<string>} */ sent) => {
+    // The bytes git keeps, never what a filter or a program of the person's makes of them.
+    const how = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=all"];
+    const listed = await git(...how, "--name-only", "-z", from, "--");
+    if (!listed) throw new Error("git could not say what changed, so nothing was sent");
+    // A file that did not go is not told of through its change either. One that is gone here is only in the change.
+    const names = listed.toString("utf8").split("\0").filter((f) => f && (sent.has(f) || !fs.lstatSync(path.join(dir, f), { throwIfNoEntry: false })));
+    if (names.length > REVIEW_MOST.files) throw new Error(`${names.length} files changed since ${base}: a review takes ${REVIEW_MOST.files} at most. Name a later base`);
+    const { uploadSecretFindings } = await import("@foldrun/core/scan");
+    const parts = [];
+    let bytes = 0;
+    for (let i = 0; i < names.length; i += 8) {
+      const some = names.slice(i, i + 8);
+      const got = await Promise.all(some.map((f) => git("--literal-pathspecs", ...how, from, "--", f)));
+      for (const [j, part] of got.entries()) {
+        if (!part) throw new Error(`git could not show what changed in ${plainText(some[j])}, so nothing was sent`);
+        // As the file it is of: the marks at the start of each line would hide a secret from the scan.
+        const plain = part.toString("utf8").replace(/^[+\- ]/gm, "");
+        if (uploadSecretFindings([{ path: some[j], content: plain }]).findings.length) { kept.push(some[j]); continue; }
+        bytes += part.length;
+        if (bytes > REVIEW_MOST.bytes) throw new Error(`the change since ${base} is past ${REVIEW_MOST.bytes / 1024 / 1024} MB: name a later base`);
+        parts.push(part);
+      }
+    }
+    return Buffer.concat(parts);
+  };
+  return { base, kept, diff };
+}
+
+/** An agent of ours in that project, made when it is not there; one that is stays as the person left it. */
+async function ensureCloudAgent(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string} */ ws, /** @type {string} */ name, /** @type {string} */ content, /** @type {string} */ by) {
+  const project = `/v1/projects/${enc(ws)}`;
+  const agents = await remoteCall(url, flags, `${project}/agents`);
+  if ((agents.agents ?? []).some((/** @type {any} */ a) => a.name === name)) return;
+  try {
+    await remoteCall(url, flags, `${project}/source`, { method: "PUT", body: JSON.stringify({ path: `agents/${name}/agent.md`, content, message: `Claude Code: ${by}`, ifMatch: null }) });
+  } catch (err) { if (!(err instanceof HttpError && err.status === 409)) throw err; }
+}
+
 /** `gateway cloud schedule <name> "<cron>" <time zone>`, the task on stdin: a flow of one step in that project, made
  *  new (never over one that is there). `unschedule <name>` removes one, and only one that this made or that is like it. */
 async function cloudSchedule(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string} */ what, /** @type {string[]} */ rest, /** @type {string} */ exe) {
@@ -9875,7 +9969,6 @@ async function cloudSchedule(/** @type {string} */ url, /** @type {any} */ flags
   if (!name || !SCHEDULE_NAME.test(name)) throw new Error("a scheduled job's name is lowercase letters, digits and dashes, 48 at most");
   const file = `flows/${name}.md`;
   const at = `/v1/projects/${enc(ws)}/source`;
-  const project = `/v1/projects/${enc(ws)}`;
   if (what === "unschedule") {
     if (rest.length !== 1) throw new Error("foldrun gateway cloud unschedule <name>");
     const got = await remoteCall(url, flags, `${at}?path=${enc(file)}`).catch((/** @type {any} */ err) => { if (err instanceof HttpError && err.status === 404) return null; throw err; });
@@ -9901,8 +9994,7 @@ async function cloudSchedule(/** @type {string} */ url, /** @type {any} */ flags
       return true;
     } catch (err) { if (err instanceof HttpError && err.status === 409) return false; throw err; }
   };
-  const agents = await remoteCall(url, flags, `${project}/agents`);
-  if (!(agents.agents ?? []).some((/** @type {any} */ a) => a.name === "scheduled")) await put("agents/scheduled/agent.md", SCHEDULED_AGENT);
+  await ensureCloudAgent(url, flags, ws, "scheduled", SCHEDULED_AGENT, "/schedule");
   if (!(await put(file, scheduleFlow({ name, cron, timezone, task })))) throw new Error(`${name} is there already in ${ws}: choose another name, or take that one off first with \`${exe} cloud unschedule ${name}\``);
   const got = await remoteCall(url, flags, "/v1/schedule").catch(() => null);
   const flow = (got?.scheduled ?? []).find((/** @type {any} */ f) => (f.project ?? f.workspace) === ws && f.flow === name);
@@ -20623,8 +20715,10 @@ async function snapshotCmd(positional, flags, layout) {
  * `snapshot push`, `agent run --snapshot` and `foldrun code`, so the three
  * send exactly the same thing.
  */
-export async function packFolder(dir, /** @type {string | null} */ keep = null) {
+export async function packFolder(dir, /** @type {string | null} */ keep = null, /** @type {((got: any) => Promise<any[]>) | null} */ also = null) {
   const got = await collectFolder(dir);
+  // Files made for this one sending, already checked by who makes them.
+  if (also) got.entries.push(...(await also(got)));
   return packEntries(got.entries, got, keep);
 }
 

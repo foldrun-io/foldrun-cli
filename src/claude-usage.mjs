@@ -157,6 +157,41 @@ function walletText(u, o) {
   return out.join("\n");
 }
 
+/**
+ * What stops the key now, from the same answer as usageText, for `/rate-limit-options`. `opens`: when, in words, or "".
+ * `keyOnly`: the key's own limit. `topUpHelps`: false when credits are there and held, or the key never spends them.
+ * @param {any} u @param {{ now?: number, timeZone?: string }} [o]
+ * @returns {{ said: string, opens: string, keyOnly: boolean, topUpHelps: boolean }}
+ */
+export function limitNow(u, o = {}) {
+  const now = o.now ?? Date.now();
+  const when = (/** @type {unknown} */ at) => resetsWords(at, now, o.timeZone);
+  const topUpHelps = !u?.walletOff;
+  const over = (/** @type {unknown} */ used, /** @type {unknown} */ cap) => { const c = num(cap); return c !== null && (num(used) ?? 0) >= c; };
+  if (u?.metered === true && over(u.spentUsd, u.capUsd)) return { said: "This key has used all it was allowed.", opens: "", keyOnly: true, topUpHelps: false };
+  if (u?.metered === true && over(u.todayUsd, u.dailyUsd)) return { said: "This key has used all it was allowed today.", opens: "", keyOnly: true, topUpHelps: false };
+  const held = { said: "Your credits cannot pay now: the monthly spending limit may be reached, or running work holds them.", opens: "", keyOnly: false, topUpHelps: false };
+  const w = u?.wallet && typeof u.wallet === "object" ? u.wallet : null;
+  if (w) {
+    const full = w.limitReached === "week" ? "This week's limit is reached" : w.limitReached === "period" ? "Your plan's credits are used up" : "";
+    const opens = full ? when(w.limitReached === "week" ? w.week?.resetsAt : w.subscription?.endsAt) : "";
+    if (w.paidFrom === "subscription") return { said: "No limit is reached: Claude is paid from your plan.", opens: "", keyOnly: false, topUpHelps };
+    if (w.paidFrom === "top_up" && !u.walletOff) return { said: full ? `${full}, and work goes on from your top-ups at the normal price.` : "No limit is reached: work is paid from your credits.", opens, keyOnly: false, topUpHelps };
+    if (topUpHelps && (num(full ? w.topUp?.leftCredits : w.leftCredits) ?? 0) >= 1) return { ...held, said: full ? `${full}. ${held.said}` : held.said, opens };
+    return { said: full ? `${full}.` : u.walletOff ? "Your plan cannot pay now." : "You have no credits left.", opens, keyOnly: false, topUpHelps };
+  }
+  const left = num(u?.leftUsd);
+  const plan = plain(u?.plan, 40);
+  if (u?.room !== false) return !plan && left !== null && left < 0.01 ? { said: "You have no credits left.", opens: "", keyOnly: false, topUpHelps } : { said: "No limit is reached now.", opens: "", keyOnly: false, topUpHelps };
+  const windows = left !== null ? u?.caps : u?.limits;
+  const full = (Array.isArray(windows) ? windows : []).filter((/** @type {any} */ x) => (num(x?.percent) ?? 0) >= 100).map((/** @type {any} */ x) => x.resetsAt);
+  if (num(u?.subscriptionCredit?.leftUsd) !== null && u.subscriptionCredit.leftUsd <= 0) full.push(u.subscriptionCredit.resetsAt);
+  const opens = when(full.filter((/** @type {any} */ t) => typeof t === "string").sort().at(-1));
+  if (u.extraUsage) return { said: "Your plan is used up for now, so Claude is paid from your credits.", opens, keyOnly: false, topUpHelps };
+  if (topUpHelps && left !== null && left >= 0.01) return { ...held, said: `Your plan's limit is reached. ${held.said}`, opens };
+  return { said: plan ? "Your plan's limit is reached." : "You have no credits left.", opens, keyOnly: false, topUpHelps };
+}
+
 /** The text for this gateway and key; always words, never an error.
  *  @param {{ base: string, key: string, brand: string, billing: string, userAgent: string, now?: number, timeZone?: string }} o */
 export async function readUsage(o) {

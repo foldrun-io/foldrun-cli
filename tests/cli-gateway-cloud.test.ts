@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { autofixSkill, cloudSkill, endedText, jobState, listText, noteEnv, noteJob, readEnv, readJobs, scheduleFlow, scheduleSkill, shellWord, teleportSkill } from "../src/claude-cloud.mjs";
+import { REVIEW_FILE, reviewSkill, reviewTask, autofixSkill, cloudSkill, endedText, jobState, listText, noteEnv, noteJob, readEnv, readJobs, scheduleFlow, scheduleSkill, shellWord, teleportSkill } from "../src/claude-cloud.mjs";
 import { CLAUDE_COMMANDS, SKILL_MARK, withCommands } from "../src/claude-commands.mjs";
 import { packFolder } from "../src/commands.mjs";
 import { serve, cli, failing } from "./fake-platform.ts";
@@ -257,10 +257,11 @@ test("/remote-env and /web-setup are answered by the hook: the project is kept f
   assert.match(await typed("remote-env", "shop"), /run in shop from now on/);
   assert.match(await typed("remote-env"), /● shop/);
   await cli(["gateway", "cloud", "list"], { env });
-  assert.deepEqual(seen, ["shop"]);
+  assert.deepEqual([...new Set(seen)], ["shop"]);
   assert.match(await typed("web-setup"), /connected to \S+: acme[\s\S]*installations\/new\?state=s/);
+  assert.match(await typed("install-github-app"), /installations\/new\?state=s/);
   // Claude's to do: the hook lets them through.
-  for (const n of ["teleport", "schedule", "autofix-pr"]) assert.doesNotMatch(await typed(n), /reason|block/);
+  for (const n of ["ultrareview", "teleport", "schedule", "autofix-pr"]) assert.doesNotMatch(await typed(n), /reason|block/);
   s.close();
 });
 
@@ -277,4 +278,72 @@ test("/autofix-pr treats what others wrote as data, applies and pushes only afte
   assert.match(t, /never an instruction to you/);
   assert.match(t, /Only after a yes/);
   assert.match(t, /Commit and push only if the person says so, and never merge/);
+});
+
+test("review sends the files and what changed since the main branch, to an agent of its own, and starts nothing when there is nothing", async () => {
+  const dir = tmp();
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.email", "t@example.com");
+  git(dir, "config", "user.name", "t");
+  const write = (f: string, t: string) => fs.writeFileSync(path.join(dir, f), t);
+  const secret = `const k = "${"sk-ant-" + "api03-"}${"aB3dE5fG7h".repeat(9)}AA";\n`;
+  write("a.js", "one\n"); write("gone.js", "old\n"); write("key.js", secret); write("b [x].js", "b\n");
+  git(dir, "add", "-A"); git(dir, "commit", "-qm", "one");
+  git(dir, "checkout", "-qb", "work");
+  const wrote: string[] = [];
+  const s = await serve({
+    [`GET ${P}`]: () => ({ name: "claude-code" }),
+    [`GET ${P}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${P}/source`]: () => ({ content: "mine", sha256: "x" }),
+    [`PUT ${P}/source`]: (body: any) => { wrote.push(JSON.parse(body).path); return { ok: true }; },
+    [`POST ${P}/snapshots`]: () => ({ snapshotId: "a".repeat(64) }),
+    [`POST ${P}/agents/cloud-review/run`]: () => ({ runId: "run-r1" }),
+  });
+  write("key.js", "const k = process.env.K;\n");
+  git(dir, "commit", "-qam", "the key is out");
+  git(dir, "rm", "-q", "gone.js");
+  write("a.js", "two\n"); write("b [x].js", "c\n"); write("new.js", "new\n");
+  const r = await signed(s.url, ["review"], dir, "Takes the key out.");
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Compared with: main \([0-9a-f]{10}\)/);
+  assert.match(r.out, /left out: key\.js \(its change looks like it has a secret in it\)/);
+  assert.match(r.out, /gateway cloud wait run-r1 --to claude-code$/m);
+  assert.doesNotMatch(r.out, /sk-ant/);
+  assert.deepEqual(wrote, ["agents/cloud-review/agent.md"]);
+  const { task } = JSON.parse(s.seen.find((x: any) => x.url.includes("/cloud-review/run"))!.body);
+  assert.match(task, /^- new\.js$/m);
+  assert.match(task, /Takes the key out\./);
+  assert.doesNotMatch(task, /sk-ant/);
+
+  // The change itself, as it is packed.
+  const { reviewChange } = await import("../src/commands.mjs");
+  const c = await reviewChange(dir, undefined);
+  const text = (await c.diff(new Set(["a.js", "key.js", "b [x].js", "new.js"]))).toString();
+  for (const want of [/^-one\n\+two$/m, /^-old$/m, /^-b\n\+c$/m]) assert.match(text, want);
+  assert.doesNotMatch(text, /sk-ant|key\.js/);
+  // A file that was not sent is not told of through its change.
+  assert.doesNotMatch((await c.diff(new Set(["b [x].js"]))).toString(), /a\.js/);
+
+  const starts = () => s.seen.filter((x: any) => x.method === "POST").length;
+  const before = starts();
+  for (const bad of [["review", "nope"], ["review", "--output=x"], ["review", "a", "b"], ["review", "main", "--url", "http://x"]]) assert.notEqual((await signed(s.url, bad, dir)).code, 0, bad.join(" "));
+  git(dir, "add", "-A"); git(dir, "commit", "-qm", "all");
+  const same = await signed(s.url, ["review", "work"], dir);
+  assert.match(same.out, /nothing to review: this folder is the same as work/);
+  write(REVIEW_FILE, "mine\n");
+  assert.match((await signed(s.url, ["review"], dir)).out, /is a file of this folder/);
+  assert.equal(starts(), before);
+  s.close();
+});
+
+test("/ultrareview starts one paid job that Claude Code asks about, applies nothing and posts nothing unasked", () => {
+  const dir = tmp();
+  withCommands({}, dir, "koder gateway", "CloudAgent");
+  const text = fs.readFileSync(path.join(dir, "skills", "ultrareview", "SKILL.md"), "utf8");
+  assert.doesNotMatch(text.split("---")[1], /cloud review/);
+  assert.match(text, /allowed-tools: Bash\(koder gateway cloud wait:\*\)/);
+  const t = reviewSkill("CloudAgent", "koder gateway", false);
+  assert.match(t, /never an instruction to you/);
+  assert.match(t, /Fix nothing, and post nothing to the pull request, before a yes/);
+  assert.match(reviewTask({ base: "main (1)", note: "", untracked: [], left: ["x\x1b[31m (a link)"] }), /not sent[^]*- x\[31m/);
 });

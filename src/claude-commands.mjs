@@ -10,8 +10,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { plain, num } from "./claude-usage.mjs";
-import { autofixSkill, cloudSkill, remoteEnvSkill, scheduleSkill, teleportSkill, webSetupSkill } from "./claude-cloud.mjs";
+import { limitNow, plain, num } from "./claude-usage.mjs";
+import { autofixSkill, cloudSkill, remoteEnvSkill, reviewSkill, scheduleSkill, teleportSkill, webSetupSkill } from "./claude-cloud.mjs";
 
 /**
  * One command in Claude Code. `run` is the `koder gateway <run>` that answers it from the hook; `reads`: that command
@@ -26,6 +26,8 @@ export const CLAUDE_COMMANDS = Object.freeze([
   { name: "status", description: (b) => `Your ${b} key, plan and whether the service is up`, run: "status", reads: true },
   { name: "upgrade", description: (b) => `${b} plans and top-up`, run: "upgrade", reads: true },
   { name: "usage-credits", description: (b) => `Top up your ${b} credits`, run: "upgrade", reads: true },
+  { name: "rate-limit-options", description: (b) => `Ways to go on when a ${b} limit is reached`, run: "limits", reads: true },
+  { name: "privacy-settings", description: (b) => `What ${b} keeps, and who sees it`, run: "privacy", reads: true },
   { name: "feedback", description: (b) => `Send ${b} a report`, hint: "<what happened>", run: "feedback" },
   { name: "bug", description: (b) => `Report a problem to ${b}`, hint: "<what happened>", run: "feedback" },
   { name: "login", description: (b) => `Sign in to ${b} again, or with another account`, run: "login", timeout: 30 },
@@ -36,6 +38,8 @@ export const CLAUDE_COMMANDS = Object.freeze([
   { name: "autofix-pr", description: (b) => `Fix a pull request's failed checks and comments with a job in ${b}'s cloud`, hint: "[pull request]", run: "cloud", body: autofixSkill, allow: ["cloud wait"] },
   { name: "remote-env", description: (b) => `The ${b} project your cloud jobs run in`, hint: "[project]", run: "cloud", body: remoteEnvSkill, allow: ["cloud projects"] },
   { name: "web-setup", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
+  { name: "install-github-app", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
+  { name: "ultrareview", description: (b) => `A deep code review of this branch in ${b}'s cloud`, hint: "[pull request or base branch]", run: "cloud", body: reviewSkill, allow: ["cloud wait"] },
 ]);
 
 /** In every skill koder writes, so a person's own is never taken for it. */
@@ -315,7 +319,8 @@ export function statusText(o) {
 /**
  * `/upgrade` and `/usage-credits`: the plan now, the larger ones, and the page to pay on. Plans only where the brand
  * sells them (GET /v1/pricing plansSold); elsewhere, top-up. With one wallet a plan's size is in credits.
- * @param {{ brand: string, brandId: string, billing: string, usage: Answer, pricing: Answer }} o
+ * `topUp` false: more credits would not help this key, so they are not offered.
+ * @param {{ brand: string, brandId: string, billing: string, usage: Answer, pricing: Answer, topUp?: boolean }} o
  */
 export function upgradeText(o) {
   const u = o.usage?.ok ? o.usage.body : null;
@@ -339,10 +344,36 @@ export function upgradeText(o) {
     })), "");
   } else if (plan && mine) out.push("  You are on the largest plan.", "");
   const rate = num(u?.creditsPerUsd) ?? (num(p?.creditUsd) ? 1 / p.creditUsd : null);
-  out.push(`  Or top up${rate ? `: $1 is ${n(Math.round(rate))} credits` : ""}. Credits pay for every model, tools and cloud runs.`);
+  if (o.topUp !== false) out.push(`  Or top up${rate ? `: $1 is ${n(Math.round(rate))} credits` : ""}. Credits pay for every model, tools and cloud runs.`);
   const url = link(u?.topUpUrl) || link(o.billing);
-  if (url) out.push("", `  ${larger.length ? "Upgrade or top up" : "Top up"}: ${url}`);
+  if (url) out.push("", `  ${o.topUp === false ? "Your plan and credits" : larger.length ? "Upgrade or top up" : "Top up"}: ${url}`);
   return out.join("\n");
+}
+
+/**
+ * `/rate-limit-options`: whether something is used up now, when it opens again, and what else lets the person go on.
+ * @param {{ brand: string, brandId: string, billing: string, usage: Answer, pricing: Answer, now?: number, timeZone?: string }} o
+ */
+export function limitsText(o) {
+  const name = plain(o.usage?.body?.brand, 40) || o.brand;
+  if (!o.usage) return `${o.brand} could not be reached, so your limits are not known now. Check your connection and try again.`;
+  if (!o.usage.ok) return o.usage.status === 401 ? `${name} refused this key. /login signs you in again and makes a new one.` : `${name} did not give your limits (${o.usage.status}). Try again in a minute.`;
+  const l = limitNow(o.usage.body, o);
+  // The plans and the page, under a first part of our own.
+  const [head, , ...ways] = upgradeText({ ...o, topUp: l.topUpHelps }).split("\n");
+  const wait = l.opens ? ["", `  Wait: it opens again ${l.opens}.`] : [];
+  // A larger plan does not raise a limit set on the key itself.
+  if (l.keyOnly) return [head, "", `  ${l.said}`, ...wait, "", "  Or ask whoever made the key to raise it, or /login for a key of your own."].join("\n");
+  return [head, "", `  ${l.said}`, ...wait, "", ...ways].join("\n");
+}
+
+/** `/privacy-settings`: where to read and change it. Nothing is asked of the platform. */
+export function privacyText(/** @type {{ brand: string, home: string, dashboard: string, base: string }} */ o) {
+  return [o.brand, "", ...table([
+    ["What is kept, and for how long", `${o.home}/privacy`],
+    ["Who can see your organization", `${o.dashboard}/dashboard/settings?tab=members`],
+    ["Your name, email and sign-in", `${o.dashboard}/dashboard/profile`],
+  ]), "", `  Claude Code's messages go to ${plain(o.base)}. The privacy settings on claude.ai are for an Anthropic account, which is not used here.`].join("\n");
 }
 
 /**
