@@ -9725,8 +9725,13 @@ async function cloudList(/** @type {any} */ flags) {
     // No project yet is no job yet.
     if (!(err instanceof HttpError && err.status === 404)) throw err;
   }
+  let scheduled = [];
+  try {
+    const got = await remoteCall(url, flags, "/v1/schedule");
+    scheduled = (Array.isArray(got?.scheduled) ? got.scheduled : []).filter((/** @type {any} */ f) => (f.project ?? f.workspace) === ws);
+  } catch { /* the jobs are still worth showing */ }
   const brand = wordsBrand();
-  return listText({ brand: brand.name, project: ws, dashboard: `${brand.dashboard}/dashboard`, runs, jobs: readJobs(credentialsDir()) });
+  return listText({ brand: brand.name, project: ws, dashboard: `${brand.dashboard}/dashboard`, runs, scheduled, jobs: readJobs(credentialsDir()) });
 }
 
 /**
@@ -9768,7 +9773,8 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
     console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `${packed.files} file${packed.files === 1 ? "" : "s"} of ${plainText(dir)}`, exe, page: `${appFor(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}` }));
     return 0;
   }
-  if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list");
+  if (what === "schedule" || what === "unschedule") return cloudSchedule(url, flags, what, rest, exe);
+  if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list | schedule <name> \"<cron>\" <time zone> | unschedule <name>");
   const id = rest[0];
   if (!id || !/^[A-Za-z0-9_.-]{1,80}$/.test(id)) throw new Error("which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
   const ws = typeof flags.to === "string" ? flags.to : readJobs(credentialsDir()).find((j) => j.id === id)?.ws ?? (await cloudProject(flags));
@@ -9805,6 +9811,50 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   } catch (err) { patch = { status: "unavailable", reason: String(/** @type {any} */ (err)?.message ?? err), files: [] }; }
   console.log(endedText({ run, result: last?.result || last?.error || run.error || "", ws, koder, patch }));
   return run.status === "completed" ? 0 : 1;
+}
+
+/** `gateway cloud schedule <name> "<cron>" <time zone>`, the task on stdin: a flow of one step in that project, made
+ *  new (never over one that is there). `unschedule <name>` removes one, and only one that this made or that is like it. */
+async function cloudSchedule(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string} */ what, /** @type {string[]} */ rest, /** @type {string} */ exe) {
+  const { SCHEDULE_NAME, SCHEDULED_AGENT, scheduleFlow, scheduledText } = await import("./claude-cloud.mjs");
+  const ws = await cloudProject(flags);
+  const [name, cron, timezone, ...more] = rest;
+  if (!name || !SCHEDULE_NAME.test(name)) throw new Error("a scheduled job's name is lowercase letters, digits and dashes, 48 at most");
+  const file = `flows/${name}.md`;
+  const at = `/v1/projects/${enc(ws)}/source`;
+  const project = `/v1/projects/${enc(ws)}`;
+  if (what === "unschedule") {
+    if (rest.length !== 1) throw new Error("foldrun gateway cloud unschedule <name>");
+    const got = await remoteCall(url, flags, `${at}?path=${enc(file)}`).catch((/** @type {any} */ err) => { if (err instanceof HttpError && err.status === 404) return null; throw err; });
+    if (!got) throw new Error(`nothing called ${name} is on a schedule in ${ws}; \`foldrun gateway cloud list\` shows what is`);
+    if (!/^1\. \[\[scheduled\]\] — [^\n]*\n?$/m.test(String(got.content)) || !/^trigger: schedule$/m.test(String(got.content))) throw new Error(`${name} was not made by /schedule, so it is left as it is: change it in the dashboard`);
+    await remoteCall(url, flags, `${at}?path=${enc(file)}`, { method: "DELETE" });
+    console.log(`${name} is off the schedule. What it did before stays in the dashboard.`);
+    return 0;
+  }
+  if (!cron || !timezone || more.length) throw new Error('foldrun gateway cloud schedule <name> "<cron>" <time zone>, with the task on stdin');
+  const { cronProblem } = await import("@foldrun/core/cron");
+  const bad = cronProblem(cron);
+  if (bad) throw new Error(`${plainText(cron)}: ${bad}`);
+  try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { throw new Error(`${plainText(timezone)} is not a time zone; one is written as Europe/London`); }
+  if (!/^[A-Za-z][A-Za-z0-9_+/-]{0,60}$/.test(timezone)) throw new Error("the time zone is a name such as Europe/London");
+  const task = (process.stdin.isTTY ? "" : await readAllStdin()).trim();
+  if (!task) throw new Error("what should it do? The task goes on stdin");
+  if (task.length > 8000) throw new Error("the task is too long for a schedule: 8,000 characters at most");
+  await ensureCodeAgent(url, flags, ws, "coder", await ensureCodeProject(url, flags, ws, "coder", true));
+  const put = async (/** @type {string} */ path, /** @type {string} */ content) => {
+    try {
+      await remoteCall(url, flags, at, { method: "PUT", body: JSON.stringify({ path, content, message: "Claude Code: /schedule", ifMatch: null }) });
+      return true;
+    } catch (err) { if (err instanceof HttpError && err.status === 409) return false; throw err; }
+  };
+  const agents = await remoteCall(url, flags, `${project}/agents`);
+  if (!(agents.agents ?? []).some((/** @type {any} */ a) => a.name === "scheduled")) await put("agents/scheduled/agent.md", SCHEDULED_AGENT);
+  if (!(await put(file, scheduleFlow({ name, cron, timezone, task })))) throw new Error(`${name} is there already in ${ws}: choose another name, or take that one off first with \`${exe} cloud unschedule ${name}\``);
+  const got = await remoteCall(url, flags, "/v1/schedule").catch(() => null);
+  const flow = (got?.scheduled ?? []).find((/** @type {any} */ f) => (f.project ?? f.workspace) === ws && f.flow === name);
+  console.log(scheduledText({ brand: wordsBrand().name, name, flow, exe, page: `${appFor(url)}/dashboard/${enc(ws)}/runs` }));
+  return 0;
 }
 
 /** Where to sign in for the gateway Claude Code is on: its API's main address, or the address itself where koder wrote

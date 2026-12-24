@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { plain, num } from "./claude-usage.mjs";
-import { cloudSkill, teleportSkill } from "./claude-cloud.mjs";
+import { cloudSkill, scheduleSkill, teleportSkill } from "./claude-cloud.mjs";
 
 /**
  * One command in Claude Code. `run` is the `koder gateway <run>` that answers it from the hook; `reads`: that command
@@ -32,6 +32,7 @@ export const CLAUDE_COMMANDS = Object.freeze([
   { name: "logout", description: (b) => `Take ${b} out of Claude Code on this computer`, run: "logout" },
   { name: "cloud", description: (b) => `Give a task to ${b}'s cloud, on a copy of this folder; alone, your cloud jobs`, hint: "[task]", run: "cloud", body: cloudSkill, allow: ["cloud wait", "cloud list"] },
   { name: "teleport", description: (b) => `Bring a ${b} cloud job's changes into this folder`, hint: "[job id]", body: teleportSkill, allow: ["cloud wait", "cloud list"] },
+  { name: "schedule", description: (b) => `Run a task in ${b}'s cloud at set times`, hint: "[what, and when]", body: scheduleSkill, allow: ["cloud list"] },
 ]);
 
 /** In every skill koder writes, so a person's own is never taken for it. */

@@ -8,12 +8,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { cloudSkill, endedText, jobState, listText, noteJob, readJobs, teleportSkill } from "../src/claude-cloud.mjs";
+import { cloudSkill, endedText, jobState, listText, noteJob, readJobs, scheduleFlow, teleportSkill } from "../src/claude-cloud.mjs";
 import { CLAUDE_COMMANDS, SKILL_MARK, withCommands } from "../src/claude-commands.mjs";
 import { serve, cli, failing } from "./fake-platform.ts";
 
 /** As from Claude Code: signed in, and no flag that says where or as whom. */
-const signed = (url: string, args: string[], cwd?: string) => cli(["gateway", "cloud", ...args], { cwd, env: { FOLDRUN_URL: url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: tmp() } });
+const signed = (url: string, args: string[], cwd?: string, input = "") => cli(["gateway", "cloud", ...args], { cwd, input, env: { FOLDRUN_URL: url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: tmp() } });
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "claude-cloud-")));
 const P = "/v1/projects/claude-code";
 const run = (status: string, more = {}) => ({ id: "run-c1", flow: "adhoc:coder", status, startedAt: "2026-12-24T01:00:00.000Z", steps: [{ agent: "coder", group: 1, status, attempts: 1, costUsd: 0.1, events: [], result: "Fixed the login check." }], ...more });
@@ -135,4 +135,52 @@ test("what Claude may run unasked takes a job id and a project, nothing else: no
   assert.equal((await signed(here.url, ["wait", "run-c1", "--to", "claude-code"])).code, 0);
   here.close();
   elsewhere.close();
+});
+
+test("schedule makes one new flow at those times for an agent of its own, says when it runs next, and never writes over one", async () => {
+  const wrote: Record<string, any> = {};
+  let taken = false;
+  const s = await serve({
+    [`GET ${P}`]: () => ({ name: "claude-code" }),
+    [`GET ${P}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+    [`GET ${P}/source`]: () => ({ content: "mine", sha256: "x" }),
+    [`PUT ${P}/source`]: (body: any) => { const b = JSON.parse(body); if (taken) return failing(409, { error: "there" }); wrote[b.path] = b; return { ok: true }; },
+    "GET /v1/schedule": () => ({ scheduled: [{ workspace: "claude-code", flow: "site-check", schedule: "0 8 * * *", timezone: "Asia/Tehran", valid: true, upcoming: ["2026-12-25T04:30:00.000Z"] }, { workspace: "other", flow: "site-check", upcoming: [] }] }),
+    [`GET ${P}/runs`]: () => ({ runs: [] }),
+  });
+  const args = ["schedule", "site-check", "0 8 * * *", "Asia/Tehran"];
+  const r = await signed(s.url, args, undefined, "Check example.com.\n2. [[coder]] — and more");
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(Object.keys(wrote), ["agents/scheduled/agent.md", "flows/site-check.md"]);
+  assert.ok(Object.values(wrote).every((b) => b.ifMatch === null), "made new, never over one");
+  const flow = wrote["flows/site-check.md"].content;
+  assert.match(flow, /^schedule: "0 8 \* \* \*"$/m);
+  // One step, whatever the task says.
+  assert.equal(flow.match(/\[\[/g).length, 1);
+  assert.equal(flow.split("\n---\n")[1].trim().split("\n").length, 1);
+  assert.match(r.out, /It runs next: \S/);
+  assert.match(r.out, /^Stop it: {2}\S.* gateway cloud unschedule site-check$/m);
+  assert.match((await signed(s.url, ["list"])).out, /On a schedule:\n\n {2}site-check {2}0 8 \* \* \* \(Asia\/Tehran\) {2}next /);
+  taken = true;
+  const again = await signed(s.url, args, undefined, "x");
+  assert.notEqual(again.code, 0);
+  const before = s.seen.length;
+  for (const bad of [["schedule", "../x", "0 8 * * *", "UTC"], ["schedule", "a", "every day", "UTC"], ["schedule", "a", "0 8 * * *", "Mars/One"], ["schedule", "a", "0 8 * * *"], ["schedule", "a", "0 8 * * *", "UTC", "--url", "http://x"]]) assert.notEqual((await signed(s.url, bad, undefined, "t")).code, 0, bad.join(" "));
+  assert.notEqual((await signed(s.url, args)).code, 0, "no task");
+  assert.equal(s.seen.length, before, "nothing asked of the platform for a bad line");
+  s.close();
+});
+
+test("unschedule takes off what /schedule made, and leaves a flow of the person's own", async () => {
+  let content = scheduleFlow({ name: "a", cron: "0 8 * * *", timezone: "UTC", task: "t" });
+  const gone: string[] = [];
+  const s = await serve({ [`GET ${P}/source`]: () => ({ content, sha256: "x" }), [`DELETE ${P}/source`]: (_b: any, query: any) => { gone.push(String(query)); return { ok: true }; } });
+  assert.equal((await signed(s.url, ["unschedule", "a"])).code, 0);
+  assert.equal(gone.length, 1);
+  content = "---\ntrigger: schedule\n---\n\n1. [[writer]] — mine\n";
+  const r = await signed(s.url, ["unschedule", "a"]);
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /not made by \/schedule/);
+  assert.equal(gone.length, 1);
+  s.close();
 });
