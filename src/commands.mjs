@@ -1966,7 +1966,7 @@ const FETCH_HERE = "web_fetch";
  *  is signed out does not call them missing. */
 const GALLERY_TOOLS = new Set([WEB_TOOL, "docs", "video"]);
 const GALLERY_SKILLS = new Set([
-  "modern-website", "motion-video", "cloudhost-deploy",
+  "modern-website", "motion-video", "slides", "design", "whiteboard", "cloudhost-deploy",
   "xlsx", "docx", "pptx", "pdf", "data-analysis", "skill-creator", "mcp-builder", "webapp-testing",
 ]);
 

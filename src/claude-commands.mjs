@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { limitNow, plain, num } from "./claude-usage.mjs";
+import { makeSkill, skillDescription } from "./claude-make.mjs";
 import { autofixSkill, cloudSkill, remoteEnvSkill, reviewSkill, scheduleSkill, teleportSkill, webSetupSkill } from "./claude-cloud.mjs";
 
 /**
@@ -18,7 +19,9 @@ import { autofixSkill, cloudSkill, remoteEnvSkill, reviewSkill, scheduleSkill, t
  * changes nothing, so with Claude Code's hooks turned off the skill may run it itself (one that acts must never run
  * from loading a skill). A command that needs Claude has a `body` of its own, the skill's text, and `allow`: what that
  * skill may run without asking again. With a `run` too, the hook answers what needs no thought and lets the rest through.
- * @typedef {{ name: string, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string, allow?: readonly string[] }} ClaudeCommand
+ * `makes`: Claude may also use the skill by itself when the person asks in their own words, and the kinds of file it
+ * may make without asking again; a small price, said once by the skill.
+ * @typedef {{ name: string, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string, allow?: readonly string[], makes?: readonly string[] }} ClaudeCommand
  */
 /** @type {readonly ClaudeCommand[]} */
 export const CLAUDE_COMMANDS = Object.freeze([
@@ -40,6 +43,10 @@ export const CLAUDE_COMMANDS = Object.freeze([
   { name: "web-setup", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
   { name: "install-github-app", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
   { name: "ultrareview", description: (b) => `A deep code review of this branch in ${b}'s cloud`, hint: "[pull request or base branch]", run: "cloud", body: reviewSkill, allow: ["cloud wait"] },
+  ...["slides", "design", "whiteboard"].map((name) => ({
+    name, description: () => skillDescription(name), hint: { slides: "[what the deck is about]", design: "[what to design]" }[name] ?? "[what to draw]",
+    body: (/** @type {string} */ brand, /** @type {string} */ exe) => makeSkill(name, brand, exe), makes: name === "slides" ? ["pptx", "pdf", "png"] : ["pdf", "png"],
+  })),
 ]);
 
 /** In every skill koder writes, so a person's own is never taken for it. */
@@ -124,8 +131,9 @@ export function projectsOwn(/** @type {unknown} */ cwd, /** @type {unknown} */ s
 function skillText(cmd, exe, brand) {
   const command = cmd.run ? `${exe} ${cmd.run}` : "";
   const head = ["---", `name: ${cmd.name}`, `description: ${cmd.description(brand)}`, ...(cmd.hint ? [`argument-hint: ${JSON.stringify(cmd.hint)}`] : [])];
-  const may = (cmd.allow ?? []).flatMap((a) => [`Bash(${exe} ${a}:*)`, `PowerShell(${exe} ${a}:*)`]);
-  if (cmd.body) return [...head, "disable-model-invocation: true", ...(may.length ? [`allowed-tools: ${may.join(", ")}`] : []), "---", SKILL_MARK, "", cmd.body(brand, exe), ""].join("\n");
+  const runs = [...(cmd.allow ?? []).map((a) => `${exe} ${a}`), ...(cmd.makes ?? []).map((f) => `${exe.replace(/ gateway$/, "")} generate ${f}`)];
+  const may = runs.flatMap((r) => [`Bash(${r}:*)`, `PowerShell(${r}:*)`]);
+  if (cmd.body) return [...head, ...(cmd.makes ? [] : ["disable-model-invocation: true"]), ...(may.length ? [`allowed-tools: ${may.join(", ")}`] : []), "---", SKILL_MARK, "", cmd.body(brand, exe), ""].join("\n");
   if (cmd.reads) return [...head, "disable-model-invocation: true", `allowed-tools: Bash(${command}), PowerShell(${command})`, "---", SKILL_MARK, "", `!\`${command}\``, "", "Show me the text above exactly as it is, in a code block. Add nothing.", ""].join("\n");
   return [...head, "disable-model-invocation: true", "---", SKILL_MARK, "", `Claude Code's hooks are turned off here, so nothing was done. Tell me only this: run \`${command}${cmd.hint ? ` "${cmd.hint}"` : ""}\` in a terminal. Do not run it yourself.`, ""].join("\n");
 }
