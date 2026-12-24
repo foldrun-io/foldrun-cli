@@ -40,7 +40,7 @@ import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, fo
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount, projectRequestFor } from "./api-shapes.mjs";
-import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS, gatewayExe, editOurSettings, readOwnership, dropOwnership } from "./claude-route.mjs";
+import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS, gatewayExe, editOurSettings, readOwnership, dropOwnership, ownedBy, realFile, refreshDue, noteLogin, lastLogin } from "./claude-route.mjs";
 
 /** The status line's command: koder's, unless another program called koder comes first on PATH — then
  *  foldrun's, which still works and is still ours (Codex). */
@@ -9300,12 +9300,13 @@ async function writeClaudeSettings(found, baseUrl, key, picker) {
   const commands = await import("./claude-commands.mjs");
   // The same lock the status line's address move takes (FOL-402): one foldrun writer at a time.
   fs.mkdirSync(path.dirname(found.file), { recursive: true, mode: 0o700 });
-  let release = takeClaudeLock(found.file);
+  const real = realFile(found.file);
+  let release = takeClaudeLock(real);
   for (let i = 0; !release && i < 20; i++) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-    release = takeClaudeLock(found.file);
+    release = takeClaudeLock(real);
   }
-  if (!release) throw new Error(`${found.file} is being written by another foldrun (${found.file}.foldrun-lock) — try again`);
+  if (!release) throw new Error(`${found.file} is being written by another foldrun (${real}.foldrun-lock) — try again`);
   try {
     // Read fresh under the lock: what was read before the key was made may be old.
     return writeClaudeSettingsLocked(commands, readClaudeSettings(), baseUrl, key, picker);
@@ -9343,14 +9344,16 @@ function writeClaudeSettingsLocked(/** @type {typeof import("./claude-commands.m
     fs.writeFileSync(backup, text, { mode: 0o600 });
     try { fs.chmodSync(backup, 0o600); } catch { /* Windows: no modes */ }
   }
-  const tmp = `${file}.${process.pid}.tmp`;
+  // The file itself where the settings are a link (a dotfiles folder): the link stays.
+  const real = realFile(file);
+  const tmp = `${real}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  try { fs.chmodSync(file, 0o600); } catch { /* Windows: no modes */ }
+  fs.renameSync(tmp, real);
+  try { fs.chmodSync(real, 0o600); } catch { /* Windows: no modes */ }
   // What we wrote, so a later move of the address knows it is ours (FOL-402).
   // The rows we wrote are remembered by the next setup and refresh; a lineup of theirs is never put on record as ours.
   const kept = ours ?? (was && JSON.stringify(next.modelPicker) === JSON.stringify(was) ? was : null);
-  try { writeOwnership(credentialsDir(), { file, baseUrl, key, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? Date.now() : 0 } }); } catch { /* no record: a move is then only made on clear evidence */ }
+  try { writeOwnership(credentialsDir(), { file, baseUrl, key, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? Date.now() : 0, installed: Object.keys(put.done).filter((n) => put.done[n] === "added") } }); } catch { /* no record: a move is then only made on clear evidence */ }
   return { file, dropped, backup, statusLine, usage: put.done.usage, commands: put.done, models: ours ? ours.options.length : 0 };
 }
 
@@ -9359,44 +9362,71 @@ function writeClaudeSettingsLocked(/** @type {typeof import("./claude-commands.m
  *  hands over to the one running this.) */
 const runsThisCopy = (/** @type {string} */ statusLine) => (statusLine === OLD_STATUS_LINE_COMMAND ? foldrunIsThisCopy(ownerRoot()) : koderIsThisCopy(ownerRoot()));
 
-/** How long the model rows stand before the status line asks for them again: a day, or a quarter of an hour after no answer. */
+/** How long the model rows stand before the status line asks for them again. */
 const MODELS_MS = 86_400_000;
+/** Set for the two jobs koder starts of itself, away from the terminal: "refresh" and "login". */
+const gatewayJob = process.env.FOLDRUN_GATEWAY_JOB;
+delete process.env.FOLDRUN_GATEWAY_JOB;
+
+/** What there is to refresh for Claude Code, or null: the record is for this settings file, still holds, and is of an
+ *  older version or a day old. */
+function claudeRefresh(now = Date.now()) {
+  const dir = credentialsDir();
+  const file = claudeSettingsPath(process.env);
+  const r = readOwnership(dir);
+  if (!r || r.settings !== path.resolve(file)) return null;
+  const newer = r.commands !== CLI_VERSION;
+  const stale = !(now - (Number(r.modelsAt) || 0) < MODELS_MS);
+  const runs = statusLineCommand();
+  if ((!newer && !stale) || !runsThisCopy(runs)) return null;
+  if (!ownedBy(dir, file, JSON.parse(fs.readFileSync(file, "utf8")))) return null;
+  return { dir, file, r, newer, stale, runs };
+}
+
+/** From the status line: the refresh runs by itself, since Claude Code shows the line only once this program has ended. */
+function startClaudeRefresh() {
+  try {
+    const due = claudeRefresh();
+    if (!due || !refreshDue(due.dir, CLI_VERSION)) return;
+    const child = spawn(process.execPath, [process.argv[1], "gateway", "status-line"], { detached: true, windowsHide: true, stdio: "ignore", env: { ...process.env, FOLDRUN_GATEWAY_JOB: "refresh" } });
+    child.on("error", () => {});
+    child.unref();
+  } catch { /* a later draw tries again */ }
+}
 
 /**
  * Our commands and model rows in Claude Code, kept as this version writes them: after an update of koder its new
- * commands come by themselves, and once a day the model rows. Run by the status line after it has drawn; only where
- * the address and key are ours, and never an error.
+ * commands come by themselves, and once a day the model rows. What a person took out stays out until the next setup.
  */
 async function refreshClaudeCommands(now = Date.now()) {
-  try {
-    const dir = credentialsDir();
-    const file = claudeSettingsPath(process.env);
-    const r = readOwnership(dir);
-    if (!r || r.settings !== path.resolve(file)) return;
-    const newer = r.commands !== CLI_VERSION;
-    const stale = !(now - (Number(r.modelsAt) || 0) < MODELS_MS);
-    const runs = statusLineCommand();
-    if ((!newer && !stale) || !runsThisCopy(runs)) return;
-    const { readModels, withCommands, withModels } = await import("./claude-commands.mjs");
-    // Only the pair Claude Code handed this status line, at the address on record: a key never goes elsewhere.
-    const key = String(process.env.ANTHROPIC_AUTH_TOKEN ?? "").trim();
-    const picker = stale && key && originOfUrl(process.env.ANTHROPIC_BASE_URL) === r.baseUrl ? await readModels({ base: r.baseUrl, key, userAgent: USER_AGENT, timeout: 3000 }) : null;
-    /** @type {any} */
-    let kept = r.picker ?? null;
-    /** @type {any} */
-    let on = null;
-    const wrote = editOurSettings({ dir, file, now }, (settings) => {
-      on = settings.env;
-      const next = withModels(newer ? withCommands(settings, path.dirname(file), gatewayExe(runs), wordsBrand().name).settings : settings, picker, r.picker);
-      if (picker && next.modelPicker === undefined) kept = null;
-      else if (picker && JSON.stringify(next.modelPicker) === JSON.stringify(picker)) kept = picker;
-      return next;
-    });
-    if ((wrote !== "written" && wrote !== "same") || !on) return;
-    writeOwnership(dir, { file, baseUrl: on.ANTHROPIC_BASE_URL, key: on.ANTHROPIC_AUTH_TOKEN, extra: { picker: kept, commands: CLI_VERSION, modelsAt: stale ? (picker ? now : now - MODELS_MS + 900_000) : r.modelsAt } }, now);
-  } catch { /* the next draw tries again */ }
+  const due = claudeRefresh(now);
+  if (!due) return;
+  const { dir, file, r, newer, stale, runs } = due;
+  const { CLAUDE_COMMANDS, readModels, stillThere, withCommands, withModels } = await import("./claude-commands.mjs");
+  // Only the pair Claude Code handed this status line, at the address on record: a key never goes elsewhere.
+  const key = String(process.env.ANTHROPIC_AUTH_TOKEN ?? "").trim();
+  const picker = stale && key && originOfUrl(process.env.ANTHROPIC_BASE_URL) === r.baseUrl ? await readModels({ base: r.baseUrl, key, userAgent: USER_AGENT, timeout: 5000 }) : null;
+  /** @type {any} */
+  let rec = r;
+  /** @type {string[]} */
+  let installed = [];
+  editOurSettings({ dir, file, now }, (settings) => {
+    // As it is under the lock: a setup may have written both meanwhile.
+    rec = readOwnership(dir) ?? r;
+    installed = Array.isArray(rec.installed) ? rec.installed : [];
+    let next = settings;
+    if (newer) {
+      const list = CLAUDE_COMMANDS.filter((c) => !installed.includes(c.name) || stillThere(settings, path.dirname(file), c));
+      const put = withCommands(settings, path.dirname(file), gatewayExe(runs), wordsBrand().name, true, list);
+      next = put.settings;
+      installed = [...new Set([...installed, ...Object.keys(put.done).filter((n) => put.done[n] === "added")])];
+    }
+    return rec.picker && settings.modelPicker === undefined ? next : withModels(next, picker, rec.picker);
+  }, (/** @type {any} */ on) => {
+    const kept = picker?.options.length && JSON.stringify(on.modelPicker) === JSON.stringify(picker) ? picker : picker && !picker.options.length && on.modelPicker === undefined ? null : rec.picker ?? null;
+    writeOwnership(dir, { file, baseUrl: on.env.ANTHROPIC_BASE_URL, key: on.env.ANTHROPIC_AUTH_TOKEN, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? now : rec.modelsAt, installed } }, now);
+  });
 }
-
 
 function batchRequests(file) {
   const requests = [];
@@ -9566,6 +9596,7 @@ async function gatewayCmd(positional, flags) {
   if (sub === "batches") return gatewayBatches(positional.slice(1), flags);
   if (["usage", "status", "upgrade", "feedback", "login", "logout"].includes(sub)) return gatewayAccount(sub, positional.slice(1), flags);
   if (sub !== "status-line") throw new Error("foldrun gateway status-line | usage | status | upgrade | feedback | login | logout | batches — see foldrun gateway --help");
+  if (gatewayJob === "refresh") { await refreshClaudeCommands().catch(() => {}); return 0; }
   // Claude Code sends the session as JSON on stdin: with it, the whole panel (src/claude-panel.mjs); without it
   // (the setup scripts' check, a terminal), the gateway's one line as before.
   const session = await statusLineSession();
@@ -9573,7 +9604,7 @@ async function gatewayCmd(positional, flags) {
   const { panelLines, isSession } = await import("./claude-panel.mjs");
   if (!isSession(session)) {
     console.log(await gatewayStatusLine(process.env, flags));
-    await refreshClaudeCommands();
+    startClaudeRefresh();
     return 0;
   }
   // Both asks at once: a gateway that does not answer costs one timeout, not two (Codex).
@@ -9593,7 +9624,7 @@ async function gatewayCmd(positional, flags) {
     out = one;
   }
   process.stdout.write(out + "\n");
-  await refreshClaudeCommands();
+  startClaudeRefresh();
   return 0;
 }
 
@@ -9606,7 +9637,13 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   const hook = flags.hook === true;
   const { readUsage, usageHookAnswer } = await import("./claude-usage.mjs");
   const say = (/** @type {string} */ text) => { console.log(hook ? usageHookAnswer(text) : text); return 0; };
-  const typed = hook && what === "feedback" ? await statusLineSession() : null;
+  const typed = hook ? await statusLineSession() : null;
+  if (typed) {
+    const name = typeof typed.command_name === "string" && /^[a-z-]{1,40}$/.test(typed.command_name) ? typed.command_name : what;
+    const { projectsOwn } = await import("./claude-commands.mjs");
+    const own = projectsOwn(typed.cwd, name);
+    if (own) return say(`This project has a /${name} of its own (${plainText(own)}), and ${wordsBrand().name}'s takes its place in Claude Code. Nothing was done or sent.\n\n  The project's: type @${plainText(own)} and what you want of it\n  ${wordsBrand().name}'s: ${shownCommand(gatewayExe(statusLineCommand()))} ${what} in a terminal`);
+  }
   const at = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
   // In a terminal the key is in Claude Code's settings. An address and a key are taken together from one place,
   // so a key is never sent to an address it was not written beside.
@@ -9622,11 +9659,15 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   if (what === "login") {
     if (hook) return say(await claudeSignInHere(on.base));
     // The sign-in, then a key of its own for Claude Code, written into its settings: what the setup does.
-    const url = flags.url ?? (groupOf(on.base)?.main);
+    const url = flags.url ?? loginAddress(on.base);
     const more = url ? { url } : {};
-    const signedIn = await login({ ...flags, ...more });
-    if (signedIn) return signedIn;
-    return keysCmd(["create", `claude-code ${os.hostname()}`.slice(0, 60)], { ...more, "model-access": true, "claude-code": true });
+    const both = async (/** @type {() => void} */ approved) => {
+      const signedIn = await login({ ...flags, ...more });
+      if (signedIn) return signedIn;
+      approved();
+      return keysCmd(["create", `claude-code ${os.hostname()}`.slice(0, 60)], { ...more, "model-access": true, "claude-code": true });
+    };
+    return gatewayJob === "login" ? unwatchedLogin(both) : both(() => {});
   }
   if (what === "logout") return say(await claudeLogout(brand.name));
   if (!on.base || !on.key) return say(`Claude Code is not set up with ${brand.name} on this computer.`);
@@ -9634,7 +9675,7 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   const mine = { key: on.key, userAgent: USER_AGENT };
   if (what === "status") {
     const [usage, me, service] = await Promise.all([ask(`${on.base}/v1/usage`, mine), ask(`${on.base}/v1/me`, mine), ask(`${on.base}/v1/status`, { userAgent: USER_AGENT })]);
-    return say(statusText({ ...on, brand: brand.name, version: CLI_VERSION, usage, me, service }));
+    return say(statusText({ ...on, brand: brand.name, version: CLI_VERSION, usage, me, service, signIn: lastLogin(credentialsDir()) }));
   }
   if (what === "upgrade") {
     const [usage, pricing] = await Promise.all([ask(`${on.base}/v1/usage`, mine), ask(`${on.base}/v1/pricing`, { userAgent: USER_AGENT })]);
@@ -9646,19 +9687,54 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   return say(await sendFeedback({ ...on, brand: brand.name, text, kind: typed?.command_name === "bug" ? "bug" : "feedback", version: CLI_VERSION, os: `${process.platform} ${os.release()}`.slice(0, 60), runtime: `node ${process.versions.node}`, userAgent: USER_AGENT }));
 }
 
+/** Where to sign in for the gateway Claude Code is on: its API's main address, or the address itself where koder wrote
+ *  it (a self-hosted platform); undefined for one that is not ours. */
+function loginAddress(/** @type {string} */ base) {
+  return groupOf(base)?.main ?? (base && readOwnership(credentialsDir())?.baseUrl === originOfUrl(base) ? base : undefined);
+}
+
+/** The sign-in `/login` started: from the approval on nothing it prints is written anywhere (the key is among it), and
+ *  how it failed is kept for `/status`. */
+async function unwatchedLogin(/** @type {(approved: () => void) => Promise<any>} */ run) {
+  const dir = credentialsDir();
+  let last = "";
+  let quiet = false;
+  for (const out of [process.stdout, process.stderr]) {
+    const write = out.write.bind(out);
+    out.write = /** @type {any} */ ((/** @type {any} */ chunk, /** @type {any[]} */ ...rest) => {
+      last = String(chunk).trim().split("\n").pop()?.trim() || last;
+      if (!quiet) return write(chunk, ...rest);
+      const done = rest.find((r) => typeof r === "function");
+      if (done) done();
+      return true;
+    });
+  }
+  const failed = (/** @type {string} */ why) => { try { noteLogin(dir, { at: Date.now(), failed: why.replace(/fr_[a-z]+_[0-9a-f]+/g, "a key").slice(0, 300) }); } catch { /* /status then shows the old key alone */ } };
+  try { noteLogin(dir, null); } catch { /* none */ }
+  try {
+    const code = await run(() => { quiet = true; });
+    if (code) failed(last || "it stopped");
+    return code;
+  } catch (e) {
+    failed(String(/** @type {any} */ (e)?.message ?? e));
+    throw e;
+  }
+}
+
 /**
  * `/login` typed in Claude Code: a hook has seconds and no terminal, so the sign-in runs by itself in the background
  * (the code page: a code to compare, approved in the browser within ten minutes) and this says the code.
  */
 async function claudeSignInHere(/** @type {string} */ base) {
+  const { plain } = await import("./claude-usage.mjs");
   const name = wordsBrand().name;
   const cmd = `${shownCommand(gatewayExe(statusLineCommand()))} login`;
-  const main = groupOf(base)?.main;
+  const main = loginAddress(base);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-login-"));
   const file = path.join(dir, "out.txt");
   const out = fs.openSync(file, "wx", 0o600);
   try {
-    const child = spawn(process.execPath, [process.argv[1], "gateway", "login", ...(main ? ["--url", main] : [])], { detached: true, windowsHide: true, stdio: ["ignore", out, out], env: { ...process.env, NO_COLOR: "1" } });
+    const child = spawn(process.execPath, [process.argv[1], "gateway", "login", ...(main ? ["--url", main] : [])], { detached: true, windowsHide: true, stdio: ["ignore", out, out], env: { ...process.env, NO_COLOR: "1", FOLDRUN_GATEWAY_JOB: "login" } });
     let ended = false;
     child.on("exit", () => (ended = true));
     child.on("error", () => (ended = true));
@@ -9666,35 +9742,38 @@ async function claudeSignInHere(/** @type {string} */ base) {
     const until = Date.now() + 20_000;
     for (;;) {
       const text = fs.readFileSync(file, "utf8");
-      const code = /in your browser:\s+(\S+)/.exec(text)?.[1];
-      const page = /^\s+(https?:\/\/\S+)\s*$/m.exec(text)?.[1];
-      if (code && page && /waiting/i.test(text)) return `Approve the sign-in to ${name} in your browser, within ten minutes.\n\n  Code  ${code}\n  Page  ${page}\n\nThen close Claude Code and start it again: it uses the new key from the next start. /status shows which one.`;
-      if (ended || Date.now() > until) return `The sign-in could not be started${ended && text.trim() ? `: ${text.trim().split("\n").pop()?.trim().slice(0, 300)}` : ""}.\nRun this in a terminal: ${cmd}`;
+      const code = plain(/in your browser:\s+(\S+)/.exec(text)?.[1], 40);
+      // A page to approve a sign-in on is https, or this computer's own.
+      const page = plain(/^\s+(https:\/\/\S+|http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/\S*)?)\s*$/m.exec(text)?.[1], 500);
+      if (code && page && /waiting/i.test(text)) return `Approve the sign-in to ${name} in your browser, within ten minutes.\n\n  Code  ${code}\n  Page  ${page}\n\nThen close Claude Code and start it again: it uses the new key from the next start. /status shows which one, or why the sign-in did not finish.`;
+      if (ended || Date.now() > until) return `The sign-in could not be started${ended && text.trim() ? `: ${plain(text.trim().split("\n").pop()?.trim(), 300)}` : ""}.\nRun this in a terminal: ${cmd}`;
       await sleep(200);
     }
   } finally {
     fs.closeSync(out);
-    // Unlinked while the sign-in still writes to it: what it prints next names the new key's settings, for nobody.
+    // Unlinked while the sign-in still has it open; it writes nothing more there once approved (unwatchedLogin).
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* Windows: open; the system's own cleaning takes it */ }
   }
 }
 
 /** `/logout`: our address, key, commands, model rows and status line out of Claude Code's settings; the rest stays. */
 async function claudeLogout(/** @type {string} */ name) {
-  const { withoutCommands } = await import("./claude-commands.mjs");
+  const { withoutHooks, withoutChoice, removeSkills } = await import("./claude-commands.mjs");
   const file = claudeSettingsPath(process.env);
   const dir = credentialsDir();
   const record = readOwnership(dir);
   const did = editOurSettings({ dir, file }, (settings) => {
     const { ANTHROPIC_BASE_URL: _b, ANTHROPIC_AUTH_TOKEN: _k, ...env } = settings.env;
-    const next = { ...withoutCommands(settings, path.dirname(file)), env };
+    // A model only our gateway has would leave Claude Code unable to answer anywhere else.
+    const next = { ...withoutChoice(withoutHooks(settings), record?.picker), env };
     if (!Object.keys(env).length) delete next.env;
     if (ourStatusLine(next.statusLine?.command)) delete next.statusLine;
     if (record?.picker && JSON.stringify(next.modelPicker) === JSON.stringify(record.picker)) delete next.modelPicker;
     return next;
   });
   if (did === "busy") return "Claude Code's settings are being written by another program, so nothing was changed. Try again.";
-  if (did === "not-ours") return `Claude Code's settings on this computer hold no ${name} key that koder wrote, so nothing was changed.`;
+  if (did === "not-ours") return `Claude Code's settings on this computer hold no ${name} key that koder wrote, so nothing was changed.\nIf you put one there yourself, take ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN out of ${plainText(file)}.`;
+  removeSkills(path.dirname(file));
   try { dropOwnership(dir); } catch { /* a record of a key that is gone moves nothing */ }
   const exe = shownCommand(gatewayExe(statusLineCommand()));
   return `${name} is out of Claude Code on this computer. Sessions already open keep using the key until you close them.\nThe key itself still works: remove it in the dashboard, ${wordsBrand().dashboard}, under API keys.\nTo come back: ${exe} login`;

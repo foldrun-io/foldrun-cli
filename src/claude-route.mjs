@@ -70,6 +70,9 @@ export function managedSettingsFiles(platform = process.platform) {
 }
 
 const keyHash = (/** @type {string} */ k) => crypto.createHash("sha256").update(k).digest("hex").slice(0, 32);
+/** The file itself where the settings are a link (a dotfiles folder): locked, compared and replaced there, so the
+ *  link stays a link. The ownership record keeps the path Claude Code reads. */
+export const realFile = (/** @type {string} */ file) => { try { return fs.realpathSync(file); } catch { return file; } };
 const recordFile = (/** @type {string} */ dir) => path.join(dir, "claude-code.json");
 const checkFile = (/** @type {string} */ dir) => path.join(dir, "claude-code-check.json");
 
@@ -92,7 +95,7 @@ const readJson = (/** @type {string} */ file) => {
  *  keeps beside it (the model rows it wrote, the version that wrote); said by none, what was there stays. */
 export function writeOwnership(/** @type {string} */ dir, /** @type {{ file: string, baseUrl: string, key: string, extra?: Record<string, unknown> }} */ o, now = Date.now()) {
   const was = readJson(recordFile(dir));
-  const kept = was && was.settings === path.resolve(o.file) ? { picker: was.picker, commands: was.commands, modelsAt: was.modelsAt } : {};
+  const kept = was && was.settings === path.resolve(o.file) ? { picker: was.picker, commands: was.commands, modelsAt: was.modelsAt, installed: was.installed } : {};
   writePrivateJson(recordFile(dir), { ...kept, ...(o.extra ?? {}), settings: path.resolve(o.file), baseUrl: originOf(o.baseUrl) ?? o.baseUrl, key: keyHash(o.key), at: new Date(now).toISOString() });
 }
 
@@ -236,7 +239,8 @@ export function moveSettings(/** @type {{ dir: string, file: string, from: strin
   } catch {
     return false;
   }
-  const release = takeLock(o.file, o.now);
+  const real = realFile(o.file);
+  const release = takeLock(real, o.now);
   if (!release) return false;
   try {
     // Read fresh under the lock; the whole text must be what was read before.
@@ -256,7 +260,7 @@ export function moveSettings(/** @type {{ dir: string, file: string, from: strin
     const owner = ownedBy(o.dir, o.file, settings);
     if (!owner) return false;
     const next = { ...settings, env: { ...settings.env, ANTHROPIC_BASE_URL: o.to } };
-    const tmp = `${o.file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+    const tmp = `${real}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600, flag: "wx" });
     try {
       // The last look before the rename: anything that changed it meanwhile wins.
@@ -264,13 +268,13 @@ export function moveSettings(/** @type {{ dir: string, file: string, from: strin
         fs.rmSync(tmp, { force: true });
         return false;
       }
-      fs.renameSync(tmp, o.file);
+      fs.renameSync(tmp, real);
     } catch {
       fs.rmSync(tmp, { force: true });
       return false;
     }
     try {
-      fs.chmodSync(o.file, 0o600);
+      fs.chmodSync(real, 0o600);
     } catch {
       /* Windows: no modes */
     }
@@ -295,17 +299,37 @@ export function noticeWords(/** @type {any} */ n, max = 120) {
 /** The record gone: nothing of Claude Code's is ours any more. */
 export const dropOwnership = (/** @type {string} */ dir) => { fs.rmSync(recordFile(dir), { force: true }); fs.rmSync(checkFile(dir), { force: true }); };
 
+/** Whether to look for new commands and model rows now: noted before anything is asked, so one that is cut off, or
+ *  settings that are no longer ours, are not tried again at every draw. */
+export function refreshDue(/** @type {string} */ dir, /** @type {string} */ version, now = Date.now()) {
+  const file = path.join(dir, "claude-code-refresh.json");
+  const was = readJson(file);
+  if (was?.version === version && now >= was.at && now - was.at < 900_000) return false;
+  try { writePrivateJson(file, { version, at: now }); } catch { return false; }
+  return true;
+}
+
+const loginFile = (/** @type {string} */ dir) => path.join(dir, "claude-code-login.json");
+/** How the last sign-in started by `/login` ended: nobody watches it, so `/status` says it. Null clears it. */
+export function noteLogin(/** @type {string} */ dir, /** @type {{ at: number, failed: string } | null} */ v) {
+  if (v) writePrivateJson(loginFile(dir), v);
+  else fs.rmSync(loginFile(dir), { force: true });
+}
+export const lastLogin = (/** @type {string} */ dir) => readJson(loginFile(dir));
+
 /**
  * Change Claude Code's settings file under the lock, or not at all: read fresh, only while its address and key are
  * ours (ownedBy) and no managed file sets them, and never over a write made meanwhile. `change` gives the settings to
- * write, or null for no change. "written", "same" or why not.
+ * write, or null for no change; `after` runs under the same lock once they stand. "written", "same" or why not.
  * @param {{ dir: string, file: string, now?: number, managed?: string[] }} o
  * @param {(settings: any) => any} change
+ * @param {(settings: any) => void} [after]
  * @returns {"written" | "same" | "busy" | "not-ours"}
  */
-export function editOurSettings(o, change) {
+export function editOurSettings(o, change, after = () => {}) {
   if (managedSetsBase(o.managed ?? managedSettingsFiles())) return "not-ours";
-  const release = takeLock(o.file, o.now);
+  const real = realFile(o.file);
+  const release = takeLock(real, o.now);
   if (!release) return "busy";
   try {
     let text;
@@ -319,20 +343,21 @@ export function editOurSettings(o, change) {
     }
     if (!settings || typeof settings !== "object" || Array.isArray(settings) || !ownedBy(o.dir, o.file, settings)) return "not-ours";
     const next = change(settings);
-    if (!next || next === settings) return "same";
-    const tmp = `${o.file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+    if (!next || next === settings) { after(settings); return "same"; }
+    const tmp = `${real}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600, flag: "wx" });
     try {
       if (fs.readFileSync(o.file, "utf8") !== text) {
         fs.rmSync(tmp, { force: true });
         return "busy";
       }
-      fs.renameSync(tmp, o.file);
+      fs.renameSync(tmp, real);
     } catch {
       fs.rmSync(tmp, { force: true });
       return "busy";
     }
-    try { fs.chmodSync(o.file, 0o600); } catch { /* Windows: no modes */ }
+    try { fs.chmodSync(real, 0o600); } catch { /* Windows: no modes */ }
+    after(next);
     return "written";
   } finally {
     release();

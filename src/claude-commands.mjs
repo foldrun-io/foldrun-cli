@@ -48,6 +48,35 @@ function whose(/** @type {string} */ dir, /** @type {string} */ name) {
   return had.trim() ? "ours" : "none";
 }
 
+/** Still there as koder put it (its skill, and its hook where it has one): one a person took out is not. */
+export function stillThere(/** @type {any} */ settings, /** @type {string} */ dir, /** @type {ClaudeCommand} */ c) {
+  const event = settings?.hooks?.UserPromptExpansion;
+  return whose(dir, c.name) === "ours" && (!c.run || (Array.isArray(event) && event.some((g) => g?.matcher === c.name && Array.isArray(g.hooks) && g.hooks.some(ourHook))));
+}
+
+/**
+ * A command or skill of that name in the project Claude Code works in (its folder and those above it, to the top of
+ * the repository), or "". Claude Code puts a personal skill before a project's, so ours hides it: what was typed was
+ * then meant for the project, and must not be sent or acted on.
+ */
+export function projectsOwn(/** @type {unknown} */ cwd, /** @type {string} */ name) {
+  if (typeof cwd !== "string" || !path.isAbsolute(cwd)) return "";
+  /** @type {string[]} */
+  const dirs = [];
+  for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
+    dirs.push(d);
+    if (there(path.join(d, ".git"))) break;
+    // No repository: the folder itself alone.
+    if (path.dirname(d) === d) { dirs.length = 1; break; }
+  }
+  for (const d of dirs) {
+    if (whose(path.join(d, ".claude"), name) !== "theirs") continue;
+    const command = path.join(d, ".claude", "commands", `${name}.md`);
+    return path.relative(cwd, there(command) ? command : skillFile(path.join(d, ".claude"), name));
+  }
+  return "";
+}
+
 /** @param {ClaudeCommand} cmd @param {string} exe "koder gateway" @param {string} brand */
 function skillText(cmd, exe, brand) {
   const command = cmd.run ? `${exe} ${cmd.run}` : "";
@@ -122,8 +151,13 @@ function putHooks(/** @type {any} */ settings, /** @type {any} */ hooks, /** @ty
   return rest;
 }
 
-/** Our hooks and skills out of Claude Code: the settings to write; the skill files are removed. */
-export function withoutCommands(/** @type {any} */ settings, /** @type {string} */ dir, list = CLAUDE_COMMANDS) {
+/** The settings without our hooks. */
+export function withoutHooks(/** @type {any} */ settings) {
+  return plainObject(settings.hooks) && Array.isArray(settings.hooks.UserPromptExpansion) ? putHooks(settings, settings.hooks, settings.hooks.UserPromptExpansion, []) : settings;
+}
+
+/** Our skill files out of Claude Code's folder. */
+export function removeSkills(/** @type {string} */ dir, list = CLAUDE_COMMANDS) {
   for (const c of list) {
     if (whose(dir, c.name) !== "ours") continue;
     try {
@@ -131,7 +165,6 @@ export function withoutCommands(/** @type {any} */ settings, /** @type {string} 
       fs.rmdirSync(path.dirname(skillFile(dir, c.name))); // only when nothing else is in it
     } catch { /* a file of theirs beside it, or gone already */ }
   }
-  return plainObject(settings.hooks) && Array.isArray(settings.hooks.UserPromptExpansion) ? putHooks(settings, settings.hooks, settings.hooks.UserPromptExpansion, []) : settings;
 }
 
 // ------------------------------------------------------------------ /model
@@ -167,15 +200,23 @@ export function modelPicker(/** @type {any} */ models, /** @type {any} */ pricin
   return { options };
 }
 
+/** The settings without a chosen model that only our rows named (`/model` keeps the choice in `model`): nothing else can call it. */
+export function withoutChoice(/** @type {any} */ settings, /** @type {any} */ gone) {
+  if (!Array.isArray(gone?.options) || !gone.options.some((/** @type {any} */ r) => r?.model === settings.model)) return settings;
+  const { model: _none, ...rest } = settings;
+  return rest;
+}
+
 /** The settings with our model rows, or without them when there are none now; a lineup of the person's own stays.
  *  `was`: the one koder wrote last. */
 export function withModels(/** @type {any} */ settings, /** @type {any} */ picker, /** @type {any} */ was) {
   const now = settings.modelPicker;
   if (!picker || (now !== undefined && (!was || JSON.stringify(now) !== JSON.stringify(was)))) return settings;
-  if (picker.options.length) return JSON.stringify(now) === JSON.stringify(picker) ? settings : { ...settings, modelPicker: picker };
-  if (now === undefined) return settings;
-  const { modelPicker: _gone, ...rest } = settings;
-  return rest;
+  if (now === undefined && !picker.options.length) return settings;
+  if (JSON.stringify(now) === JSON.stringify(picker)) return settings;
+  const gone = { options: (was?.options ?? []).filter((/** @type {any} */ r) => !picker.options.some((/** @type {any} */ x) => x.model === r?.model)) };
+  const { modelPicker: _was, ...rest } = withoutChoice(settings, gone);
+  return picker.options.length ? { ...rest, modelPicker: picker } : rest;
 }
 
 /** The rows for the gateway and key given together; null when it did not answer. */
@@ -208,7 +249,7 @@ export async function ask(/** @type {string} */ url, /** @type {{ key?: string, 
 
 /**
  * `/status`: which key and address Claude Code uses, whose it is, and whether the service is up.
- * @param {{ base: string, key: string, brand: string, version: string, usage: Answer, me: Answer, service: Answer }} o
+ * @param {{ base: string, key: string, brand: string, version: string, usage: Answer, me: Answer, service: Answer, signIn?: { at: number, failed: string } | null }} o
  */
 export function statusText(o) {
   const name = plain(o.usage?.body?.brand, 40) || o.brand;
@@ -230,6 +271,7 @@ export function statusText(o) {
     for (const c of bad.slice(0, 5)) rows.push(["", `${plain(c?.name, 40)}: ${plain(c?.status, 40)}`]);
   } else rows.push(["Service", o.service ? "not known now" : "could not be reached; check your connection"]);
   rows.push(["koder", plain(o.version, 30)]);
+  if (typeof o.signIn?.failed === "string") rows.push(["Last /login", `did not finish, so the key is the one from before: ${plain(o.signIn.failed, 300)}`]);
   const out = [name, "", ...table(rows), ""];
   if (o.usage?.status === 401) out.push("  /login signs you in again and makes a new key.");
   out.push("  Your credits: /usage · Claude Code's own settings: /config");
@@ -252,7 +294,7 @@ export function upgradeText(o) {
   const n = (/** @type {number} */ v) => v.toLocaleString("en-US");
   const out = [`${name}${plan ? ` · ${plan} plan` : ""}`, ""];
   if (larger.length) {
-    out.push(plan ? "  Larger plans:" : "  Plans:", ...table(larger.map((/** @type {any} */ s) => {
+    out.push(mine ? "  Larger plans:" : "  Plans:", ...table(larger.map((/** @type {any} */ s) => {
       const credits = num(s.creditsPerMonth);
       const week = num(credits !== null ? s.creditsPerWeek : s.model?.weekUsd);
       const month = num(s.model?.monthUsd);

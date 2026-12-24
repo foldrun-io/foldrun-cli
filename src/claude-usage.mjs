@@ -131,6 +131,7 @@ function walletText(u, o) {
     if (cap !== null) rows.push(["This key", `${n((num(u.spentUsd) ?? 0) * rate)} of ${n(cap * rate)} credits used`]);
     if (daily !== null) rows.push(["This key today", `${n((num(u.todayUsd) ?? 0) * rate)} of ${n(daily * rate)} credits used`]);
   }
+  if (u.walletOff) rows.push(["", "this key uses the plan alone and never spends top-ups"]);
   const plan = plain(u.plan, 40);
   const out = [`${plain(u.brand, 40) || o.brand || "foldrun"}${plan ? ` · ${plan} plan` : ""}`, ""];
   const pad = Math.max(...rows.map(([name]) => name.length));
@@ -141,7 +142,15 @@ function walletText(u, o) {
   const back = resetsWords(w.limitReached === "week" ? w.week?.resetsAt : w.subscription?.endsAt, now, o.timeZone);
   if (w.paidFrom === "subscription") out.push(`  Claude is paid from your plan${less !== null && less > 1 ? `, ${less.toLocaleString("en-US")}x below Anthropic's price` : ""}. Everything else is at the normal price.`);
   else if (w.paidFrom === "top_up") out.push(full ? `  ${full}, so work goes on from your top-ups at the normal price${back ? ` until ${back}` : ""}.` : "  Credits pay for every model, tools and cloud runs.");
-  else out.push(full ? `  ${full}${back ? `. It opens again ${back}` : ""}. A top-up lets you go on now.` : "  You have no credits left. Top up to go on.");
+  else {
+    if (full) out.push(`  ${full}${back ? `. It opens again ${back}` : ""}.`);
+    // Money that is there and still cannot pay is held by the monthly spending limit or by work under way: a top-up
+    // would not help, so it is not offered. A key of the plan alone is never paid from one.
+    const has = (num(w.limitReached ? w.topUp?.leftCredits : w.leftCredits) ?? 0) >= 1;
+    if (has && !u.walletOff) out.push("  Your credits cannot pay now: the monthly spending limit may be reached, or running work holds them.");
+    else if (u.walletOff) { if (!full) out.push("  Your plan cannot pay now."); }
+    else out.push(full ? "  A top-up lets you go on now." : "  You have no credits left. Top up to go on.");
+  }
   const url = plain(u.topUpUrl) || (o.billing ?? "");
   if (/^https:\/\/\S+$/.test(url)) out.push("", `  ${w.subscription ? "Top up or see your plan" : "Top up"}: ${url}`);
   out.push("  Claude Code's own figures for this session: /cost");

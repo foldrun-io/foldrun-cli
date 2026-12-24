@@ -981,7 +981,14 @@ test("usage text with one wallet: one unit, where the credits come from, the wee
   const w = ONE.wallet;
   const at = (more: object) => usageText({ ...ONE, wallet: { ...w, ...more } }, o);
   assert.match(at({ paidFrom: "top_up", limitReached: "week" }), /This week's limit is reached, so work goes on from your top-ups at the normal price until Thu 24 Dec, 03:30/);
-  assert.match(at({ paidFrom: "none", limitReached: "week" }), /This week's limit is reached\. It opens again Thu 24 Dec, 03:30 \(in 2h 35m\)\. A top-up lets you go on now/);
+  // Top-ups that are there and still cannot pay: another top-up is not the answer. A plan-only key never uses them.
+  const held = at({ paidFrom: "none", limitReached: "week" });
+  assert.match(held, /limit is reached\. It opens again Thu 24 Dec[\s\S]*Your credits cannot pay now: the monthly spending limit/);
+  const alone = usageText({ ...ONE, walletOff: true, wallet: { ...w, paidFrom: "none", limitReached: "week" } }, o);
+  assert.match(alone, /never spends top-ups[\s\S]*limit is reached/);
+  for (const t of [held, alone]) assert.doesNotMatch(t, /lets you go on|no credits left/);
+  const topUp = { leftCredits: 0, nextEndsAt: null, nextEndsCredits: null };
+  assert.match(at({ paidFrom: "none", limitReached: "week", topUp }), /This week's limit is reached\. It opens again Thu 24 Dec, 03:30 \(in 2h 35m\)\.\n {2}A top-up lets you go on now/);
   assert.match(at({ paidFrom: "none", limitReached: "period" }), /plan's credits are used up\. It opens again Thu 14 Jan/);
   const none = usageText({ ...ONE, plan: undefined, brand: "foldrun", topUpUrl: "https://dash.foldrun.io/dashboard/billing", wallet: { leftCredits: 0, subscription: null, topUp: { leftCredits: 0, nextEndsAt: null, nextEndsCredits: null }, week: null, claudeDiscount: null, paidFrom: "none", limitReached: null } }, o);
   assert.match(none, /no credits left\. Top up to go on/);
@@ -1103,10 +1110,13 @@ test("status line after an update: new commands and models come by themselves; /
   const { writeOwnership } = await import("../src/claude-route.mjs");
   const env = { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_BASE_URL: g.url, CLAUDE_CONFIG_DIR: cfg, FOLDRUN_HOME: home };
   const draw = () => cli(["gateway", "status-line"], { env, input: "" });
+  const refresh = () => cli(["gateway", "status-line"], { env: { ...env, FOLDRUN_GATEWAY_JOB: "refresh" }, input: "" });
   await draw();
   assert.equal(read().modelPicker, undefined, "no record that koder wrote them: left alone");
   writeOwnership(home, { file, baseUrl: g.url, key });
   await draw();
+  // It runs by itself: the line does not wait for it.
+  for (const end = Date.now() + 20_000; !JSON.parse(fs.readFileSync(path.join(home, "claude-code.json"), "utf8")).installed; await new Promise((f) => setTimeout(f, 50))) assert.ok(Date.now() < end, "refreshed");
   const now = read();
   assert.deepEqual(now.hooks.UserPromptExpansion, [theirs, ...OURS.filter(([n]) => n !== "bug").map(hookOf)]);
   assert.equal(now.modelPicker.options[0].model, "openai/gpt-6-luna");
@@ -1116,19 +1126,70 @@ test("status line after an update: new commands and models come by themselves; /
   assert.equal(asked(), n, "asked once a day");
   assert.equal(fs.statSync(file).mtimeMs, stat);
 
+  await refresh();
+  assert.equal(asked(), n);
+
+  // What a person takes out stays out, after an update and a day later; a name the older version did not have comes.
+  const record = path.join(home, "claude-code.json");
+  const older = (installed: string[]) => fs.writeFileSync(record, JSON.stringify({ ...JSON.parse(fs.readFileSync(record, "utf8")), commands: "1.0.0", modelsAt: 0, installed }));
+  const { modelPicker: _rows, ...less } = now;
+  const without = (name: string) => ({ UserPromptExpansion: now.hooks.UserPromptExpansion.filter((h: any) => h.matcher !== name) });
+  fs.writeFileSync(file, JSON.stringify({ ...less, hooks: without("usage") }));
+  fs.rmSync(path.join(cfg, "skills", "usage"), { recursive: true });
+  older(["usage", "status", "upgrade", "usage-credits", "feedback", "login"]);
+  await refresh();
+  assert.deepEqual(read().hooks, without("usage"));
+  assert.equal(read().modelPicker, undefined);
+  assert.equal(fs.existsSync(path.join(cfg, "skills", "usage")), false);
+  assert.ok(JSON.parse(fs.readFileSync(record, "utf8")).installed.includes("logout"));
+  // A key changed by hand: nothing is asked with it, however often the line is drawn.
+  older([]);
+  const good = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, good.replace(key, `fr_api_${"1".repeat(48)}`));
+  const m = asked();
+  await refresh();
+  assert.equal(asked(), m);
+  // A model chosen from our rows goes with them: nothing else could answer it.
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(good), model: "openai/gpt-6-luna", modelPicker: now.modelPicker }));
+  const link = path.join(home, "dotfiles.json");
+  fs.renameSync(file, link);
+  if (process.platform === "win32") fs.copyFileSync(link, file); else fs.symlinkSync(link, file);
+
   const out = JSON.parse((await cli(["gateway", "logout", "--hook"], { env, input: "{}" })).out);
   assert.match(out.reason, /is out of Claude Code on this computer/);
-  assert.deepEqual(read(), { ...before, env: { FOO: "1" } });
+  const { model: _m, ...rest } = before;
+  assert.deepEqual(read(), { ...rest, env: { FOO: "1" } });
+  if (process.platform !== "win32") assert.ok(fs.lstatSync(file).isSymbolicLink(), "a linked settings file stays a link");
   assert.equal(fs.readFileSync(path.join(cfg, "skills", "bug", "SKILL.md"), "utf8"), "mine");
   assert.deepEqual(fs.readdirSync(path.join(cfg, "skills")), ["bug"]);
   await draw();
-  assert.deepEqual(read(), { ...before, env: { FOO: "1" } }, "a session still open puts nothing back");
+  assert.deepEqual(read(), { ...rest, env: { FOO: "1" } }, "a session still open puts nothing back");
   assert.match(JSON.parse((await cli(["gateway", "logout", "--hook"], { env, input: "{}" })).out).reason, /nothing was changed/);
+  g.close();
+});
+
+test("a command the project has under the same name: nothing is sent or done, and the answer says where it is", async () => {
+  const g = await fakeGateway(() => [200, "{}"]);
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "repo-")));
+  const sub = path.join(repo, "a", "b");
+  fs.mkdirSync(sub, { recursive: true });
+  fs.mkdirSync(path.join(repo, ".git"));
+  fs.mkdirSync(path.join(repo, ".claude", "commands"), { recursive: true });
+  fs.writeFileSync(path.join(repo, ".claude", "commands", "bug.md"), "File it in our tracker: $ARGUMENTS");
+  fs.mkdirSync(path.join(repo, ".claude", "skills", "logout"), { recursive: true });
+  fs.writeFileSync(path.join(repo, ".claude", "skills", "logout", "SKILL.md"), "Log out of the app");
+  const env = { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "k", ANTHROPIC_BASE_URL: g.url, CLAUDE_CONFIG_DIR: path.join(repo, "none"), FOLDRUN_HOME: path.join(repo, "none") };
+  const hook = async (sub_: string, name: string, cwd: string) => JSON.parse((await cli(["gateway", sub_, "--hook"], { env, input: JSON.stringify({ command_name: name, command_args: "secret Acme", cwd }) })).out).reason;
+  assert.match(await hook("feedback", "bug", sub), /has a \/bug of its own \(.*bug\.md\)[\s\S]*Nothing was done or sent/);
+  assert.match(await hook("logout", "logout", repo), /Nothing was done or sent/);
+  assert.equal(g.seen.length, 0);
+  assert.match(await hook("feedback", "feedback", sub), /Sent to/);
   g.close();
 });
 
 test("/login: says the code at once, finishes by itself when the browser approves, and Claude Code has the new key", async () => {
   let approved = false;
+  let refuse = false;
   const made: any[] = [];
   const server = http.createServer(async (req, res) => {
     let b = "";
@@ -1139,6 +1200,7 @@ test("/login: says the code at once, finishes by itself when the browser approve
     if (path_ === "/v1/cli/login") return say(200, { id: "L1", code: "ABCD-EFGH", verifyUrl: `${at}/cli`, interval: 1, expiresAt: new Date(Date.now() + 60_000).toISOString() });
     if (path_ === "/v1/cli/login/L1") return say(200, approved ? { status: "approved", token: "fr_api_signin", account: "acme", email: "a@b.test", role: "admin" } : { status: "pending" });
     if (path_ === "/v1/keys" && req.method === "POST") {
+      if (refuse) return say(403, { error: { type: "permission_error", message: "your role may not make keys" } });
       made.push({ auth: req.headers.authorization, body: JSON.parse(b) });
       return say(200, { ok: true, key: `fr_api_${"9".repeat(48)}`, id: "g9", role: "viewer", projects: [], modelAccess: {}, gatewayUrl: at });
     }
@@ -1165,6 +1227,13 @@ test("/login: says the code at once, finishes by itself when the browser approve
   assert.equal(made.length, 1);
   assert.equal(made[0].auth, "Bearer fr_api_signin");
   assert.deepEqual(made[0].body.projects, []);
+  // Approved, and no key could be made: nobody watches it, so /status says it.
+  refuse = true;
+  await cli(["gateway", "login", "--hook"], { env, input: JSON.stringify({ command_name: "login" }) });
+  const noted = path.join(home, "claude-code-login.json");
+  for (const end = Date.now() + 30_000; !fs.existsSync(noted); await new Promise((f) => setTimeout(f, 100))) assert.ok(Date.now() < end, "the failure is kept");
+  assert.match((await cli(["gateway", "status"], { env })).out, /Last \/login +did not finish, so the key is the one from before: .*may not make keys/);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).env.ANTHROPIC_AUTH_TOKEN, `fr_api_${"9".repeat(48)}`);
   server.close();
   server.closeAllConnections();
 });
