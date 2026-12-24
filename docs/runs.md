@@ -666,8 +666,8 @@ includes it in a turn.
   or organization, or under another sign-in there. So is one whose person can
   no longer take messages in the project.
 - **Finding a session:** `/sessions`, `foldrun sessions` and
-  `GET …/sessions` list the project's koder sessions, those on another
-  computer too, with whose they are.
+  `GET …/sessions` list the project's koder sessions, those opened
+  elsewhere too, with whose they are; not those whose person has left.
 - **Read and include:** a `foldrun code` session waiting at its prompt
   looks for new messages every few seconds and says each one once, above
   the prompt, with who sent it — what you have typed stays on the line.

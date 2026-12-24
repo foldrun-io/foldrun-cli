@@ -83,15 +83,19 @@ test("sessions send: says whose yes it waits for and until when; a refusal says 
   assert.doesNotMatch(no.out, /left for|✓/);
 });
 
-test("sessions: one opened on another computer is listed with whose it is, and found by the start of its id (FOL-437)", async () => {
+test("sessions: one registered by another member is listed with whose it is, and found by the start of its id (FOL-437)", async () => {
   const s = await serve({
     [`GET ${WS}/sessions`]: () => ({ sessions: [], registered: [{ context: "code-far12345", name: null, by: "Bo", mine: false, lastSeenAt: "2026-12-20T10:00:00.000Z" }] }),
     [`POST ${WS}/sessions/code-far12345/messages`]: () => ({ ok: true, message: { ...waitingNote, id: "sm-far" } }),
   });
   const r = await at(s.url, "sessions", "--to", "desk");
+  const j = await at(s.url, "sessions", "--to", "desk", "--json");
   const sent = await at(s.url, "sessions", "send", "code-far", "hi", "--to", "desk");
   s.close();
   assert.match(r.out, /code-far12345 .*Bo .*2026-12-20 10:00/);
+  // It may be a cloud session, or one in another folder here: no place is claimed for it.
+  assert.equal(JSON.parse(j.out.slice(j.out.indexOf("["), j.out.lastIndexOf("]") + 1))[0].where, "elsewhere");
+  assert.doesNotMatch(r.out + j.out, /another computer/);
   assert.equal(sent.code, 0, sent.out);
   assert.match(sent.out, /left for code-far12345/);
 });

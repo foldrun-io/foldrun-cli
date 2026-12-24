@@ -13471,11 +13471,12 @@ async function sessionsCmd(positional, flags, layout) {
   // A session worked on this computer alone is not on the platform: listed here, marked, never hidden (FOL-526/527).
   const onPlatform = new Set(list.map((/** @type {any} */ x) => String(x?.context ?? "")));
   const laptop = mine().filter((x) => !onPlatform.has(x.context));
-  // Opened on another computer, or another member's, with no turn on the platform (FOL-437): a message reaches those too.
+  // Registered by the person or another member, and neither of the lists above has it (FOL-437): a message reaches those too.
+  // Where one is open is not known: another folder or computer, the dashboard, or the cloud with its turns past the limit.
   const listedHere = new Set([...onPlatform, ...laptop.map((x) => x.context)]);
   const elsewhere = (Array.isArray(got?.registered) ? got.registered : []).filter((/** @type {any} */ x) => typeof x?.context === "string" && !listedHere.has(x.context));
   if (flags.json === true) {
-    console.log(JSON.stringify([...list, ...elsewhere.map((/** @type {any} */ x) => ({ context: x.context, where: "another computer", name: x.name ?? null, by: x.by ?? null, mine: x.mine === true, lastAt: x.lastSeenAt })), ...laptop.map((x) => ({ context: x.context, where: "this computer", name: x.name ?? null, agent: x.agent || null, dir: x.dir, lastAt: x.at }))], null, 2));
+    console.log(JSON.stringify([...list, ...elsewhere.map((/** @type {any} */ x) => ({ context: x.context, where: "elsewhere", name: x.name ?? null, by: x.by ?? null, mine: x.mine === true, lastAt: x.lastSeenAt })), ...laptop.map((x) => ({ context: x.context, where: "this computer", name: x.name ?? null, agent: x.agent || null, dir: x.dir, lastAt: x.at }))], null, 2));
     return 0;
   }
   if (!list.length && !laptop.length && !elsewhere.length) {
@@ -13488,7 +13489,7 @@ async function sessionsCmd(positional, flags, layout) {
     console.log(`  ${c.white(plainText(String(x.context)))} ${c.dim(`· ${x.turns}${x.turnsMore ? "+" : ""} turn${x.turns === 1 && !x.turnsMore ? "" : "s"} · ${plainText(String(x.agent ?? "—"))} · ${plainText(String(x.lastStatus ?? ""))} · ${when}`)}`);
     if (x.lastSummary) console.log(`    ${c.grey(noBidi(plainText(String(x.lastSummary))).replace(/\s+/g, " ").slice(0, 120))}`);
   }
-  for (const x of elsewhere.slice(0, 20)) console.log(`  ${c.white(plainText(x.context))} ${c.dim(`· ${x.mine === true ? "yours, on another computer" : noBidi(plainText(String(x.by ?? "—"))).slice(0, 80)} · ${plainText(String(x.lastSeenAt ?? "")).slice(0, 16).replace("T", " ")}`)}`);
+  for (const x of elsewhere.slice(0, 20)) console.log(`  ${c.white(plainText(x.context))} ${c.dim(`· ${x.mine === true ? "yours, opened elsewhere" : noBidi(plainText(String(x.by ?? "—"))).slice(0, 80)} · ${plainText(String(x.lastSeenAt ?? "")).slice(0, 16).replace("T", " ")}`)}`);
   for (const x of laptop.slice(0, 20)) {
     console.log(`  ${c.white(plainText(x.context))} ${c.dim(`· this computer · ${plainText(x.agent || "—")} · ${x.at.slice(0, 16).replace("T", " ")} · ${homeTilde(plainText(x.dir))}`)}`);
     if (x.name) console.log(`    ${c.grey(noBidi(plainText(x.name)).replace(/\s+/g, " ").slice(0, 120))}`);
@@ -27641,6 +27642,7 @@ export function sessionMessageOf(/** @type {unknown} */ input, /** @type {string
  */
 export async function registerSessionOwner(s) {
   const context = s.context;
+  Object.assign(s, { registerAsked: context, registerFailed: undefined });
   const asked = (async () => {
     try {
       const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(context)}/owner`, { method: "POST", body: "{}", signal: AbortSignal.timeout(8000) });
@@ -27648,11 +27650,28 @@ export async function registerSessionOwner(s) {
       /** @type {any} */ (s).registeredAs = context;
       return { ok: true, created: !!(got && typeof got === "object" && /** @type {any} */ (got).created) };
     } catch (err) {
+      const status = /** @type {any} */ (err)?.status;
+      /** @type {any} */ (s).registerFailed = { context, again: Date.now() + (status === 403 || status === 404 ? REGISTER_REFUSED_MS : REGISTER_AGAIN_MS) };
       return { ok: false, reason: err instanceof Error ? err.message : String(err) };
     }
   })();
   /** @type {any} */ (s).registering = asked;
   return asked;
+}
+
+/** How long after a registration that failed the next look at the inbox tries it again; after a refusal (403, 404), which only someone's change ends, longer. */
+const REGISTER_AGAIN_MS = 60_000, REGISTER_REFUSED_MS = 10 * 60_000;
+
+/**
+ * The session is registered when it opens, once; that call may fail (offline, a platform being replaced), and then no
+ * one saw whose it is, nor could it take part as itself, for as long as it was open (FOL-611). Each look at its inbox
+ * tries again until it is. Never waited for.
+ */
+export function registerAgain(/** @type {any} */ s, now = Date.now()) {
+  if (s.localOnly === true || s.registeredAs === s.context) return;
+  // Asked for this conversation: again only once that failed and its wait is over. One switched to (/resume) was not asked yet.
+  if (s.registerAsked === s.context && !(s.registerFailed?.context === s.context && now >= s.registerFailed.again)) return;
+  void registerSessionOwner(s);
 }
 
 /** Tools that only read or change the person's own folder, or talk to the person: what they return is not from outside. */
@@ -36741,6 +36760,7 @@ export function watchMessages(s, sayRaw, o = {}) {
     busy = true;
     try {
       o.tick?.();
+      registerAgain(s);
       const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(s.context)}/messages?waiting=1`);
       if (stopped) return;
       const waiting = (Array.isArray(got?.messages) ? got.messages : []).filter((/** @type {any} */ m) => typeof m?.id === "string" && !(s.shownMessages instanceof Set && s.shownMessages.has(m.id)));

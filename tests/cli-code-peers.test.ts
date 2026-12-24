@@ -188,6 +188,52 @@ test("a cloud job is a conversation named after its session, valid as a context 
   assert.match(cloudJobContext("x".repeat(300), 1, "r".repeat(40)), /^[\x21-\x7e]{1,200}$/);
 });
 
+test("a registration that failed is tried again as the inbox is looked at, until it succeeds; a refused one later; one that is done, never (FOL-611)", async () => {
+  const http = await import("node:http");
+  let up = false;
+  const seen: string[] = [];
+  const server = http.createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (!req.url!.endsWith("/owner")) return res.end(JSON.stringify({ messages: [] }));
+    const context = req.url!.split("/").at(-2)!;
+    seen.push(context);
+    res.statusCode = context === "code-taken" ? 403 : up ? 201 : 400;
+    res.end(JSON.stringify(res.statusCode === 201 ? { ok: true, created: true } : { error: "no" }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  try {
+    const { registerSessionOwner, registerAgain, watchMessages } = await import("../src/commands.mjs");
+    const s: any = { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, flags: { token: "k_test" }, ws: "desk", context: "code-r1" };
+    const again = async (later: number) => { registerAgain(s, Date.now() + later); await s.registering; };
+    assert.equal((await registerSessionOwner(s)).ok, false);
+    await again(1_000);
+    assert.equal(seen.length, 1, "not at every look");
+    await again(61_000);
+    assert.equal(seen.length, 2);
+    up = true;
+    // The watch itself does it, once the wait is over.
+    s.registerFailed.again = 0;
+    const stop = watchMessages(s, () => {});
+    for (let i = 0; i < 200 && s.registeredAs !== "code-r1"; i++) await new Promise((r) => setTimeout(r, 25));
+    stop?.();
+    assert.equal(s.registeredAs, "code-r1");
+    await again(3_600_000);
+    assert.equal(seen.length, 3, "registered: not again");
+    s.context = "code-taken";
+    await again(0);
+    await again(61_000);
+    assert.deepEqual(seen.slice(3), ["code-taken"], "a conversation switched to is asked for once; a refusal waits longer");
+    await again(11 * 60_000);
+    assert.equal(seen.length, 5);
+    s.localOnly = true;
+    s.context = "code-private";
+    await again(0);
+    assert.equal(seen.length, 5, "a session that stays on this computer is never told to the platform");
+  } finally {
+    server.close();
+  }
+});
+
 test("a new session registers with the platform, and an id someone else owns is reported, not fatal", async () => {
   const http = await import("node:http");
   const seen: string[] = [];
