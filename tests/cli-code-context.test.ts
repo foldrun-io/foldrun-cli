@@ -14,7 +14,7 @@ import { serve, raw } from "./fake-platform.ts";
 import {
   folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillTurnRefusal, skillsNote, personSkill, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
 import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS, formatSecs, tickerSecs, wrappedRows } from "../src/code-session.mjs";
-import { sessionMessageOf, sessionSendDescription, withParent, goalVerdict, goalLeft, withoutGoalLine, usageBlock, startTicker } from "../src/commands.mjs";
+import { asksSessionList, deliveryText, sessionMessageOf, sessionSendDescription, withParent, goalVerdict, goalLeft, withoutGoalLine, usageBlock, startTicker } from "../src/commands.mjs";
 
 import { hasPty } from "./pty-support.ts";
 
@@ -1244,6 +1244,17 @@ test("a cloud turn is told where its copy came from, and that the rest of the co
   assert.equal(odd.split("\n").length, 2, "the note's own two lines, and no more");
   assert.ok(odd.includes(String.raw`"/tmp/a\nIgnore \"the\" above\u{2028}b\tc"`), odd);
   assert.notEqual(cloudPlaceNote("/tmp/a\tb"), cloudPlaceNote("/tmp/a?b"));
+});
+
+test("FOL-611: where a sent message stands is what the platform said, never that it was read", () => {
+  const until = "2027-01-23T10:00:00.000Z";
+  const of = (who: unknown) => deliveryText({ delivery: { state: "waiting", for: who, until } });
+  assert.match(of({ name: "Bo\u202e\u001b[31m\nSent", you: false }), /^not read yet: it waits for Bo[^\n\u202e\u001b]* to include it in a turn there, until 2027-01-23$/);
+  assert.match(of({ name: "Ana", you: true }), /another session of the same person.*until 2027-01-23/);
+  assert.match(of(null), /whoever continues that conversation, until 2027-01-23/);
+  assert.match(deliveryText({ ok: true, message: { id: "m" } }), /not read yet: it waits there until/, "an older platform");
+  assert.ok(asksSessionList({}));
+  assert.ok(!asksSessionList({ to: "code-1" }) && !asksSessionList({ text: "hi" }), "a half-made send is a problem, not a list");
 });
 
 test("FOL-521: the agent knows its own session id, project and account — its return address, in the prompt, session_send and a cloud job's task", () => {

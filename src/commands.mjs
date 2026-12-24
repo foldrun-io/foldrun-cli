@@ -13319,7 +13319,7 @@ async function sessionsCmd(positional, flags, layout) {
     let ids = [];
     try {
       const got = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/sessions?limit=200`);
-      ids = (Array.isArray(got?.sessions) ? got.sessions : []).map((/** @type {any} */ x) => String(x?.context ?? "")).filter(Boolean);
+      ids = [...(Array.isArray(got?.sessions) ? got.sessions : []), ...(Array.isArray(got?.registered) ? got.registered : [])].map((/** @type {any} */ x) => String(x?.context ?? "")).filter(Boolean);
     } catch {
       /* the platform's list is a help here, not a requirement */
     }
@@ -13369,10 +13369,10 @@ async function sessionsCmd(positional, flags, layout) {
     const target = await resolve(context);
     const sent = await remoteCall(url, flags, base(target), { method: "POST", body: JSON.stringify({ text, ...(from ? { from } : {}) }) });
     if (flags.json === true) {
-      console.log(JSON.stringify(sent?.message ?? sent, null, 2));
+      console.log(JSON.stringify(sent?.message ? { ...sent.message, ...(sent.delivery ? { delivery: sent.delivery } : {}) } : sent, null, 2));
       return 0;
     }
-    console.log(`\n  ${c.green("✓")} sent to ${plainText(target)} ${c.dim(`in ${ws} — it waits until that conversation's person includes it in a turn`)}\n`);
+    console.log(`\n  ${c.green("✓")} left for ${plainText(target)} ${c.dim(`in ${ws} — ${deliveryText(sent)}`)}\n`);
     return 0;
   }
   if (verb === "messages" || verb === "ls") {
@@ -13471,11 +13471,14 @@ async function sessionsCmd(positional, flags, layout) {
   // A session worked on this computer alone is not on the platform: listed here, marked, never hidden (FOL-526/527).
   const onPlatform = new Set(list.map((/** @type {any} */ x) => String(x?.context ?? "")));
   const laptop = mine().filter((x) => !onPlatform.has(x.context));
+  // Opened on another computer, or another member's, with no turn on the platform (FOL-437): a message reaches those too.
+  const listedHere = new Set([...onPlatform, ...laptop.map((x) => x.context)]);
+  const elsewhere = (Array.isArray(got?.registered) ? got.registered : []).filter((/** @type {any} */ x) => typeof x?.context === "string" && !listedHere.has(x.context));
   if (flags.json === true) {
-    console.log(JSON.stringify([...list, ...laptop.map((x) => ({ context: x.context, where: "this computer", name: x.name ?? null, agent: x.agent || null, dir: x.dir, lastAt: x.at }))], null, 2));
+    console.log(JSON.stringify([...list, ...elsewhere.map((/** @type {any} */ x) => ({ context: x.context, where: "another computer", name: x.name ?? null, by: x.by ?? null, mine: x.mine === true, lastAt: x.lastSeenAt })), ...laptop.map((x) => ({ context: x.context, where: "this computer", name: x.name ?? null, agent: x.agent || null, dir: x.dir, lastAt: x.at }))], null, 2));
     return 0;
   }
-  if (!list.length && !laptop.length) {
+  if (!list.length && !laptop.length && !elsewhere.length) {
     console.log(`\n  ${c.dim(`no conversations in ${ws} yet — a turn on the platform (foldrun code in the cloud, a run with a context) or on this computer makes one`)}\n`);
     return 0;
   }
@@ -13485,6 +13488,7 @@ async function sessionsCmd(positional, flags, layout) {
     console.log(`  ${c.white(plainText(String(x.context)))} ${c.dim(`· ${x.turns}${x.turnsMore ? "+" : ""} turn${x.turns === 1 && !x.turnsMore ? "" : "s"} · ${plainText(String(x.agent ?? "—"))} · ${plainText(String(x.lastStatus ?? ""))} · ${when}`)}`);
     if (x.lastSummary) console.log(`    ${c.grey(noBidi(plainText(String(x.lastSummary))).replace(/\s+/g, " ").slice(0, 120))}`);
   }
+  for (const x of elsewhere.slice(0, 20)) console.log(`  ${c.white(plainText(x.context))} ${c.dim(`· ${x.mine === true ? "yours, on another computer" : noBidi(plainText(String(x.by ?? "—"))).slice(0, 80)} · ${plainText(String(x.lastSeenAt ?? "")).slice(0, 16).replace("T", " ")}`)}`);
   for (const x of laptop.slice(0, 20)) {
     console.log(`  ${c.white(plainText(x.context))} ${c.dim(`· this computer · ${plainText(x.agent || "—")} · ${x.at.slice(0, 16).replace("T", " ")} · ${homeTilde(plainText(x.dir))}`)}`);
     if (x.name) console.log(`    ${c.grey(noBidi(plainText(x.name)).replace(/\s+/g, " ").slice(0, 120))}`);
@@ -27563,7 +27567,7 @@ export function cloudJobsTool(cloud, asks = false) {
 /** Whether a tool call is cloud_agents. */
 /** One session's agent messages another session (owner, 24 Nov 2026: "sessions should be able to talk to each other"). */
 const SESSION_SEND_TOOL = "session_send";
-const SESSION_SEND_DESCRIPTION = "Send a short message to another foldrun code session of this project — another person's, or the same person's in another folder or terminal — e.g. to tell it what you changed, or to ask it for something only it can see. `to` is that session's conversation id (code-…): use one the person gave you or one a message came from; never invent one. The person sees the message and says yes before it goes. It waits there until that session's person includes it in a turn, so do not wait for an answer: go on with your work, or finish and say you sent it.";
+const SESSION_SEND_DESCRIPTION = "Send a short message to another foldrun code session of this project — another person's, or the same person's in another folder or terminal — e.g. to tell it what you changed, or to ask it for something only it can see. `to` is that session's conversation id (code-…): one the person gave you, one a message came from, or one from the project's list, which this tool answers when you call it with no `to` and no `text`; never invent one, and do not ask the person for an id you can look up. The person sees the message and says yes before it goes. The answer says whose yes it waits for and until when, or why it was refused and nothing was sent: tell the person that, never that it was delivered. Do not wait for an answer: go on with your work, or finish and say you sent it.";
 /** The description with this session's own id in it (FOL-521): the agent can give it as the return address. */
 export function sessionSendDescription(/** @type {unknown} */ own) {
   const id = typeof own === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(own) ? own : "";
@@ -27571,7 +27575,44 @@ export function sessionSendDescription(/** @type {unknown} */ own) {
   // every new session write the whole prefix again. The id itself is in the system tail (selfNote), after the cache point.
   return id ? `${SESSION_SEND_DESCRIPTION} Your own session id, given at the end of your instructions, is what to give when you want the other session to answer you.` : SESSION_SEND_DESCRIPTION;
 }
-const SESSION_SEND_SCHEMA = { type: "object", properties: { to: { type: "string", description: "The other session's conversation id, e.g. code-1a2b3c4d5e6f7a8b" }, text: { type: "string", description: "The message: plain text, complete on its own — the other session has not seen this conversation." } }, required: ["to", "text"], additionalProperties: false };
+const SESSION_SEND_SCHEMA = { type: "object", properties: { to: { type: "string", description: "The other session's conversation id, e.g. code-1a2b3c4d5e6f7a8b. Leave out both `to` and `text` to list the project's sessions." }, text: { type: "string", description: "The message: plain text, complete on its own — the other session has not seen this conversation." } }, additionalProperties: false };
+/** A session_send with neither `to` nor `text` asks which sessions there are (FOL-437): a read, nothing leaves. */
+export function asksSessionList(/** @type {unknown} */ input) {
+  const i = /** @type {{ to?: unknown, text?: unknown }} */ (input && typeof input === "object" ? input : {});
+  return i.to === undefined && i.text === undefined;
+}
+
+/**
+ * Where a message stands, as the platform said it (FOL-611): stored is not read. An older platform says nothing of it.
+ * @param {any} sent the answer to the send @returns {string}
+ */
+export function deliveryText(sent) {
+  const d = sent?.delivery;
+  const day = typeof d?.until === "string" && !Number.isNaN(Date.parse(d.until)) ? `, until ${new Date(d.until).toISOString().slice(0, 10)}` : "";
+  const name = d?.for && typeof d.for.name === "string" ? noBidi(plainText(d.for.name)).replace(/\s+/g, " ").trim().slice(0, 80) : "";
+  if (d?.state !== "waiting") return "not read yet: it waits there until that session's person includes it in a turn";
+  if (d.for?.you === true) return `not read yet: it waits in another session of the same person until they include it in a turn there${day}`;
+  if (name) return `not read yet: it waits for ${name} to include it in a turn there${day}`;
+  return `not read yet: it waits for whoever continues that conversation${day}`;
+}
+
+/** The project's sessions a message can go to, for the agent: ids and whose they are; a name only of the person's own (another's words are not put before the agent here). */
+async function sessionListCall(/** @type {any} */ s, /** @type {AbortSignal | undefined} */ signal) {
+  try {
+    const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions?limit=50`, { signal });
+    const clean = (/** @type {unknown} */ x) => noBidi(plainText(String(x ?? ""))).replace(/\s+/g, " ").trim().slice(0, 80);
+    const registered = (Array.isArray(got?.registered) ? got.registered : []).filter((/** @type {any} */ x) => typeof x?.context === "string" && SESSION_ID.test(x.context));
+    const known = new Set(registered.map((/** @type {any} */ x) => x.context));
+    const rest = (Array.isArray(got?.sessions) ? got.sessions : []).filter((/** @type {any} */ x) => typeof x?.context === "string" && SESSION_ID.test(x.context) && !known.has(x.context));
+    const lines = [
+      ...registered.map((/** @type {any} */ x) => `${x.context} — ${x.mine === true ? `the person's own${x.name ? `, "${clean(x.name)}"` : ""}` : clean(x.by)} · last opened ${clean(x.lastSeenAt).slice(0, 16).replace("T", " ")}`),
+      ...rest.map((/** @type {any} */ x) => `${x.context} — last turn ${clean(x.lastAt).slice(0, 16).replace("T", " ")}`),
+    ].filter((l) => !l.startsWith(`${s.context} `));
+    return { text: lines.length ? `Sessions of the project ${s.ws}, the most recently used first:\n${lines.join("\n")}` : `No other session is known in the project ${s.ws}. One in another project or organization cannot be messaged from here.` };
+  } catch (err) {
+    return { text: `The sessions could not be listed: ${explain(err)}`, isError: true };
+  }
+}
 /**
  * A message as it may be sent: a conversation id, and plain text a person
  * can read whole — no control or direction-changing characters, 4,000
@@ -27583,7 +27624,7 @@ export function sessionMessageOf(/** @type {unknown} */ input, /** @type {string
   const i = /** @type {{ to?: unknown, text?: unknown }} */ (input && typeof input === "object" ? input : {});
   const to = typeof i.to === "string" ? i.to : "";
   const text = typeof i.text === "string" ? i.text.replace(/\r\n/g, "\n").trim() : "";
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(to)) return { problem: "`to` must be the other session's conversation id (letters, digits, dots, dashes), e.g. code-1a2b3c4d5e6f7a8b — ask the person for it" };
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(to)) return { problem: "`to` must be the other session's conversation id (letters, digits, dots, dashes), e.g. code-1a2b3c4d5e6f7a8b — call session_send with no `to` and no `text` for the project's sessions" };
   if (to === own) return { problem: "that is this session's own id — a message goes to another session" };
   if (!text) return { problem: "`text` is empty — say what the other session should know" };
   if (text.length > 4_000) return { problem: "The message is too long for the person to read before it goes (4000 characters at most). Send a shorter one." };
@@ -27643,16 +27684,17 @@ function noteCarried(/** @type {any} */ s, /** @type {any[]} */ list) {
 
 /** @returns {Promise<{ text: string, isError?: boolean }>} */
 async function sessionSendCall(/** @type {any} */ s, /** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ signal) {
+  if (asksSessionList(input)) return sessionListCall(s, signal);
   const msg = sessionMessageOf(input, s.context);
   if ("problem" in msg) return { text: msg.problem, isError: true };
   const { to, text } = msg;
   try {
-    await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(to)}/messages`, { method: "POST", body: JSON.stringify({ text, from: s.context, outside: sessionOutside(s) }), signal });
+    const sent = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions/${enc(to)}/messages`, { method: "POST", body: JSON.stringify({ text, from: s.context, outside: sessionOutside(s) }), signal });
     // Answered by the agent itself: the turn's answer does not go to it a second time (FOL-345).
     if (s.turnSentTo instanceof Set) s.turnSentTo.add(to);
     // In this session's own transcript, as a line of the thread with that session (FOL-307).
     console.log(threadLine({ direction: "out", text, at: new Date().toISOString() }, to));
-    return { text: `Sent to ${to}. It waits there until that session's person includes it in a turn; an answer, if one comes, arrives here as a message from that session.` };
+    return { text: `Left for ${to}, ${deliveryText(sent)}. An answer, if one comes, arrives here as a message from that session.` };
   } catch (err) {
     return { text: `Not sent: ${explain(err)}`, isError: true };
   }
@@ -29987,6 +30029,8 @@ async function codeLocalTurn(s, text) {
         const no = skillTurnRefusal(lim, name, input);
         if (no) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: `${no}. Do the skill's work without it.` });
       }
+      // Which sessions there are: read from the project, nothing sent, so nothing to ask (FOL-437).
+      if (name === SESSION_SEND_TOOL && asksSessionList(input)) return Promise.resolve({ behavior: /** @type {const} */ ("allow"), updatedInput: input });
       return canUseToolPast(name, input, opts, child, readsOnly);
     };
     /**
@@ -34290,8 +34334,8 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         continue;
       }
       try {
-        await remoteCall(url, flags, `/v1/projects/${enc(ws)}/sessions/${enc(m[1])}/messages`, { method: "POST", body: JSON.stringify({ text: m[2].trim(), from: s.context, outside: sessionOutside(s) }) });
-        console.log(`  ${c.green("✓")} sent to ${plainText(m[1])} ${c.dim("— it waits until that session's person includes it in a turn")}\n`);
+        const sent = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/sessions/${enc(m[1])}/messages`, { method: "POST", body: JSON.stringify({ text: m[2].trim(), from: s.context, outside: sessionOutside(s) }) });
+        console.log(`  ${c.green("✓")} left for ${plainText(m[1])} ${c.dim(`— ${deliveryText(sent)}`)}\n`);
       } catch (err) {
         console.log(`  ${c.red("✗")} ${plainText(explain(err))}\n`);
       }

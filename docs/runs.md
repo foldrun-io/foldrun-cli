@@ -659,6 +659,15 @@ includes it in a turn.
   `foldrun sessions send <conversation> "<text>" --to <project>`. Whoever
   may start runs in the project may send, the same right that already lets
   them join the conversation by its id.
+- **What the sender is told:** sent is not read. The answer says whose yes
+  the message waits for and until when (30 days, after which an unread one is
+  gone); `--sent` shows later whether it was read. A session this project
+  does not know is refused and nothing is sent: it may be in another project
+  or organization, or under another sign-in there. So is one whose person can
+  no longer take messages in the project.
+- **Finding a session:** `/sessions`, `foldrun sessions` and
+  `GET …/sessions` list the project's koder sessions, those on another
+  computer too, with whose they are.
 - **Read and include:** a `foldrun code` session waiting at its prompt
   looks for new messages every few seconds and says each one once, above
   the prompt, with who sent it — what you have typed stays on the line.
@@ -679,7 +688,7 @@ includes it in a turn.
   conversation sent (`GET …/messages?with=<other>`, `?sent=1`).
 - **The agent sends too:** in a `foldrun code` session on this computer the
   agent can message another session when you ask it to (its `session_send`
-  tool) — to say what it changed, or to ask the session that owns another
+  tool, which also lists the project's sessions) — to say what it changed, or to ask the session that owns another
   part for something only it can see. The message is shown whole and goes
   only on your yes, every time; one too long to read (over 4,000
   characters) is not sent. It does not wait for an answer: a reply arrives

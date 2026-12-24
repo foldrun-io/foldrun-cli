@@ -64,8 +64,36 @@ test("sessions send: posts the text (and --from) to the conversation; says it wa
   assert.equal(r.code, 0, r.out);
   const post = s.seen.find((x) => x.method === "POST" && x.url === `${WS}/sessions/code-other/messages`)!;
   assert.deepEqual(JSON.parse(post.body), { text: "the build is green", from: "code-me" });
-  assert.match(r.out, /sent to code-other/);
-  assert.match(r.out, /waits until that conversation's person includes it/);
+  assert.match(r.out, /left for code-other/);
+  assert.match(r.out, /not read yet: it waits there until that session's person includes it/, "an older platform says nothing of who");
+});
+
+test("sessions send: says whose yes it waits for and until when; a refusal says nothing was sent (FOL-611)", async () => {
+  const s = await serve({
+    [`POST ${WS}/sessions/code-other/messages`]: () => ({ ok: true, message: { ...waitingNote, id: "sm-new", context: "code-other" }, delivery: { state: "waiting", for: { name: "Bo\u001b[31m", you: false }, until: "2027-01-23T10:00:00.000Z" } }),
+  });
+  const r = await at(s.url, "sessions", "send", "code-other", "hi", "--to", "desk");
+  const j = await at(s.url, "sessions", "send", "code-other", "hi", "--to", "desk", "--json");
+  const no = await at(s.url, "sessions", "send", "code-nowhere1", "hi", "--to", "desk");
+  s.close();
+  assert.match(r.out, /not read yet: it waits for Bo.* to include it in a turn there, until 2027-01-23/);
+  assert.doesNotMatch(r.out, /Bo\u001b/);
+  assert.equal(JSON.parse(j.out.slice(j.out.indexOf("{"), j.out.lastIndexOf("}") + 1)).delivery.state, "waiting");
+  assert.notEqual(no.code, 0);
+  assert.doesNotMatch(no.out, /left for|✓/);
+});
+
+test("sessions: one opened on another computer is listed with whose it is, and found by the start of its id (FOL-437)", async () => {
+  const s = await serve({
+    [`GET ${WS}/sessions`]: () => ({ sessions: [], registered: [{ context: "code-far12345", name: null, by: "Bo", mine: false, lastSeenAt: "2026-12-20T10:00:00.000Z" }] }),
+    [`POST ${WS}/sessions/code-far12345/messages`]: () => ({ ok: true, message: { ...waitingNote, id: "sm-far" } }),
+  });
+  const r = await at(s.url, "sessions", "--to", "desk");
+  const sent = await at(s.url, "sessions", "send", "code-far", "hi", "--to", "desk");
+  s.close();
+  assert.match(r.out, /code-far12345 .*Bo .*2026-12-20 10:00/);
+  assert.equal(sent.code, 0, sent.out);
+  assert.match(sent.out, /left for code-far12345/);
 });
 
 test("sessions messages: lists who sent what, waiting or used; --waiting asks for waiting only; no terminal control from a sender", async () => {
