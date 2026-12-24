@@ -453,9 +453,10 @@ requests expire. Download results within 29 days of creation. After that,
 See the [batch routes](api.md#message-batches) for each method and path.
 
 A batch uses at most half of your key's requests a minute and open calls,
-and half of its end customer's, so your direct calls always have room. When
-that half is full, the batch waits and goes on by itself. No request fails
-or uses up a retry for it.
+and half of its end customer's; the other half is left for your direct calls.
+Direct calls may use the whole limit; the batch then goes on in what is left. When
+there is no room, the batch waits and goes on by itself. No request fails or
+uses up a retry for it.
 
 The console sets these limits. Concurrency counts individual requests.
 
