@@ -249,7 +249,9 @@ its `on-fail:`, and `approve_within:` rejects it when nobody answers in time.
 - **Several hooks asking** are one question; one answer covers them all. A
   hook that refuses, or fails, wins over any that ask.
 - **In a parallel group or an `each:`** every agent held has its own
-  question. The others finish first; those approved then start.
+  question. The others finish first. An approved agent does not start while
+  another held beside it still waits: they start together, once every one of
+  them is answered.
 - **Where nobody can wait, it is refused**: an `on-fail:` rescue, and a
   sub-agent with `sandbox: own`.
 - **Locally** (`foldrun run`) the terminal asks, and only typing `approve`
