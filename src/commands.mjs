@@ -9886,9 +9886,9 @@ async function cloudSchedule(/** @type {string} */ url, /** @type {any} */ flags
     return 0;
   }
   if (!cron || !timezone || more.length) throw new Error('foldrun gateway cloud schedule <name> "<cron>" <time zone>, with the task on stdin');
-  const { cronProblem } = await import("@foldrun/core/cron");
-  const bad = cronProblem(cron);
-  if (bad) throw new Error(`${plainText(cron)}: ${bad}`);
+  const { setFlowTrigger } = await core();
+  // Throws, with the reason, for a line that is not a cron.
+  setFlowTrigger(scheduleFlow({ name, cron: "0 0 * * *", timezone: "UTC", task: "x" }), { trigger: "schedule", schedule: cron, timezone: "UTC" });
   try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { throw new Error(`${plainText(timezone)} is not a time zone; one is written as Europe/London`); }
   if (!/^[A-Za-z][A-Za-z0-9_+/-]{0,60}$/.test(timezone)) throw new Error("the time zone is a name such as Europe/London");
   const task = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
