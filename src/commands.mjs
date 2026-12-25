@@ -5082,7 +5082,7 @@ function brandNow(/** @type {any} */ flags = {}) {
 // A command to copy in a session line names the usable executable (ownExe): foldrun's, kept, where the brand's is
 // not usable here (Codex).
 // koder's own commands (run()'s), less the words prose also says after "foldrun" (use, home, run, new, open...).
-const SESSION_VERBS = /\bfoldrun(?= (?:(?:login|logout|whoami|signup|doctor|api|keys|gateway|audit|customers|profiles|switch|init|pull|export|import|snapshot|status|projects|extract|deploy|eval|promote|proposals|proposal|observe|usage|organization|project|notify|webhooks|notifications|flags|repo|restore|backups|onboarding|probe|connect|secrets|logs|runs|approvals|issues|inbox|mcp|insights|approve|reject|report|stop|answer|sessions|rerun|identity|jobs|schedule|triggers|guide|docs|billing|library|preferences|changelog|gallery|browser|storage|runtimes|invoke|update)\b|code (?:--|again)))/g;
+const SESSION_VERBS = /\bfoldrun(?= (?:(?:login|logout|whoami|signup|doctor|api|keys|gateway|audit|customers|profiles|switch|init|pull|export|import|snapshot|status|projects|extract|deploy|eval|promote|proposals|proposal|observe|usage|organization|project|notify|webhooks|notifications|flags|repo|restore|backups|onboarding|probe|connect|secrets|logs|runs|approvals|issues|support|inbox|mcp|insights|approve|reject|report|stop|answer|sessions|rerun|identity|jobs|schedule|triggers|guide|docs|billing|library|preferences|changelog|gallery|browser|storage|runtimes|invoke|update)\b|code (?:--|again)))/g;
 const sessionWords = (/** @type {string} */ text, /** @type {any} */ flags = {}) =>
   sessionCommands(text, brandNow(flags));
 const sessionCommands = (/** @type {string} */ text, /** @type {any} */ brand) => {
@@ -16672,6 +16672,96 @@ function printIssue(i, full) {
     for (const e of i.history) console.log(`      ${c.dim(`${when(e.at)} ${e.action} by ${e.by}${e.until ? ` until ${when(e.until)}` : ""}${e.note ? ` — ${e.note}` : ""}`)}`);
   }
   console.log();
+}
+
+const CASE_WAITS = { open: "waiting for support", pending: "waiting for you", closed: "closed" };
+const CASE_FILE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", pdf: "application/pdf", txt: "text/plain", log: "text/plain", md: "text/plain", csv: "text/csv", json: "application/json" };
+
+/** `--file <path>` (repeatable) as a support case takes them: at most three of 2 MB, read before anything is sent. */
+function caseFilesOf(flags) {
+  if (flags.file === true) throw new Error("which file? `--file ./screenshot.png`");
+  const given = many(flags.file);
+  if (given.length > 3) throw new Error("a message carries at most 3 files");
+  return given.map((p) => {
+    const abs = path.resolve(p.startsWith("~") ? path.join(os.homedir(), p.slice(1)) : p);
+    const type = CASE_FILE_TYPES[path.extname(abs).slice(1).toLowerCase()];
+    if (!type) throw new Error(`--file ${p}: images, PDF, text, CSV and JSON only`);
+    const at = fs.statSync(abs, { throwIfNoEntry: false });
+    if (!at?.isFile()) throw new Error(`--file ${p}: no such file here`);
+    if (at.size > 2 * 1024 * 1024) throw new Error(`--file ${p}: over 2 MB`);
+    return { name: path.basename(abs), type, data: fs.readFileSync(abs).toString("base64") };
+  });
+}
+
+/** `foldrun support`: the cases the platform's own support answers, the same as the dashboard's Support page. */
+async function supportCmd(positional, flags) {
+  const url = platformFor(flags, "support");
+  const [verb, id, more] = positional;
+  const verbs = ["ls", "show", "open", "write", "close", "reopen", "file"];
+  if (verb && !verbs.includes(verb)) throw unknownVerb("support", verb, verbs);
+  const out = (value) => (console.log(JSON.stringify(value, null, 2)), 0);
+  const post = (at, body) => remoteCall(url, flags, at, { method: "POST", body: JSON.stringify(body), headers: { "idempotency-key": crypto.randomUUID() } });
+  const line = (k) => `${c.bold(`#${k.number}`)} ${literalText(k.subject)}  ${c.dim(`${k.severity} · ${CASE_WAITS[k.status] ?? k.status}${k.answerDueAt ? ` · first answer by ${when(k.answerDueAt)}` : ""} · ${k.id}`)}`;
+  if (!verb || verb === "ls") {
+    const q = new URLSearchParams();
+    for (const k of ["status", "limit", "before"]) if (flags[k] !== undefined) q.set(k, String(flags[k]));
+    const page = await remoteCall(url, flags, `/v1/support-cases${q.size ? `?${q}` : ""}`);
+    if (flags.json === true) return out(page);
+    if (!page.cases.length) console.log(`\n  ${c.dim("no support cases — `foldrun support open \"<subject>\" --category technical --message \"…\"` opens one")}\n`);
+    else console.log(`\n${page.cases.map((k) => `  ${line(k)}`).join("\n")}\n${page.more ? `  ${c.dim(`more: --before ${page.cases.at(-1).id}`)}\n` : ""}`);
+    return 0;
+  }
+  if (verb === "open") {
+    if (!id) throw new Error("`foldrun support open \"<subject>\" --category account|billing|technical|agents|models|security|other --message \"…\"`");
+    if (typeof flags.category !== "string") throw new Error("--category is one of account, billing, technical, agents, models, security, other");
+    if (typeof flags.message !== "string") throw new Error("say what happened: --message \"…\"");
+    const { case: made } = await post("/v1/support-cases", { subject: id, category: flags.category, ...(typeof flags.severity === "string" ? { severity: flags.severity } : {}), body: flags.message, files: caseFilesOf(flags) });
+    if (flags.json === true) return out(made);
+    console.log(`\n  ${c.green("✓")} ${line(made)}\n`);
+    return 0;
+  }
+  if (!id || !/^sc_[A-Za-z0-9_-]{4,64}$/.test(id)) throw new Error(`\`foldrun support ${verb} <case-id>\` — the id is the sc_… on each line of \`foldrun support\``);
+  if (verb === "show") {
+    const { case: k, messages } = await remoteCall(url, flags, `/v1/support-cases/${id}`);
+    if (flags.json === true) return out({ case: k, messages });
+    console.log(`\n  ${line(k)}\n`);
+    for (const m of messages) {
+      console.log(`  ${c.bold(m.from === "support" ? "support" : literalText(m.author ?? "an API key"))} ${c.dim(when(m.createdAt))}`);
+      for (const text of literalText(m.body).split("\n")) console.log(`      ${text}`);
+      for (const f of m.files) console.log(`      ${c.dim(`file ${f.id}  ${literalText(f.name)} (${Math.max(1, Math.round(f.size / 1024))} KB)`)}`);
+      console.log();
+    }
+    return 0;
+  }
+  if (verb === "file") {
+    if (!more || !/^[A-Za-z0-9_-]{4,64}$/.test(more)) throw new Error("`foldrun support file <case-id> <file-id>` — the file's id is on its line of `foldrun support show <case-id>`");
+    // The name to save under is ours or the person's, never one the other side chose a path in.
+    const { messages } = await remoteCall(url, flags, `/v1/support-cases/${id}`);
+    const file = messages.flatMap((m) => m.files).find((f) => f.id === more);
+    if (!file) throw new Error(`no file ${more} on ${id}`);
+    const to = path.resolve(typeof flags.out === "string" ? flags.out : path.basename(String(file.name).replace(/[\\/\u0000-\u001f]/g, "_")).replace(/^\.+/, "_") || more);
+    const res = await remoteFetch(url, `/v1/support-cases/${id}/files/${more}`, { method: "GET" }, { token: await renewedToken(url, flags), seconds: timeoutSeconds(flags) });
+    if (!res.ok) throw new Error(`the file could not be read (HTTP ${res.status})`);
+    try {
+      fs.writeFileSync(to, Buffer.from(await res.arrayBuffer()), { flag: "wx" });
+    } catch (err) {
+      if (/** @type {NodeJS.ErrnoException} */ (err).code === "EEXIST") throw new Error(`${to} is already there — --out <path> saves it elsewhere`);
+      throw err;
+    }
+    console.log(`  ${c.green("✓")} ${literalText(to)}`);
+    return 0;
+  }
+  let done;
+  if (verb === "write") {
+    if (typeof flags.message !== "string") throw new Error(`\`foldrun support write ${id} --message "…"\``);
+    done = await post(`/v1/support-cases/${id}/messages`, { body: flags.message, files: caseFilesOf(flags) });
+  } else if (verb === "close") {
+    if (flags.solved !== undefined && !["yes", "no"].includes(String(flags.solved))) throw new Error("--solved is yes or no");
+    done = await post(`/v1/support-cases/${id}/close`, flags.solved === undefined ? {} : { solved: flags.solved === "yes" });
+  } else done = await post(`/v1/support-cases/${id}/reopen`, {});
+  if (flags.json === true) return out(done.case);
+  console.log(`\n  ${c.green("✓")} ${line(done.case)}\n`);
+  return 0;
 }
 
 async function approvalsCmd(flags) {
@@ -45128,6 +45218,8 @@ export async function run(command, positional, flags, workspace, layout) {
       return approvalsCmd(flags);
     case "issues":
       return issuesCmd(positional, flags, layout);
+    case "support":
+      return supportCmd(positional, flags);
     case "inbox":
       return inboxCmd(positional, flags);
     case "mcp":

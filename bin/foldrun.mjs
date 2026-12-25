@@ -432,6 +432,10 @@ const HELP = `foldrun — agents are just folders
   foldrun issues            what went wrong, grouped, open until resolved (--to <project>, --all, --status, --json)
   foldrun issues show|ack|snooze|resolve|reopen <id>  one issue — snooze --for 1d, --until <ISO time> or --times 5, --note "…"
   foldrun issues doctor <id>  the run doctor on the issue's newest run, in its project: why, and the fix as diffs, saved on yes (--yes, --dry-run, --json)
+  foldrun support           your support cases with the hosted platform (--status open|pending|closed, --limit, --before <id>, --json)
+  foldrun support open "<subject>"  ask the people who run it: --category account|billing|technical|agents|models|security|other --message "…" (--severity low|normal|high|urgent, --file <path> repeatable)
+  foldrun support show|write|close|reopen <id>  one case — write --message "…" (--file <path>), close --solved yes|no
+  foldrun support file <id> <file-id>  save a file somebody attached (--out <path>)
   foldrun approve <run-id>  release a waiting gate — asks first, --yes means it, --note "…" steers the agent; --payload releases a wait: event
   foldrun reject <run-id>   refuse one, with --note as the reason; --event-wait rejects an agent waiting on wait: event (it fails, the run ends)
   foldrun stop <run-id>     kill a run in flight — asks first, --yes means it
