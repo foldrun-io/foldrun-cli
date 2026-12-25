@@ -20137,7 +20137,9 @@ function showSkillFindings(findings, /** @type {(s: string) => string} */ one = 
  */
 async function snapshotCmd(positional, flags, layout) {
   const verb = positional[0];
-  if (verb !== "push") throw new Error("`foldrun snapshot push [dir] --to <project>` — send a git folder for an agent on foldrun to work on (--dry-run, --out <file.tar.gz> [--force], --json)");
+  if (verb === "list") return snapshotList(flags, layout);
+  if (verb === "rm") return snapshotRm(positional[1], flags, layout);
+  if (verb !== "push") throw new Error("`foldrun snapshot push [dir] --to <project>` — send a git folder for an agent on foldrun to work on (--dry-run, --out <file.tar.gz> [--force], --json); `snapshot list` shows what is kept, `snapshot rm <id>` or `snapshot rm --before 7d` deletes");
   const dir = path.resolve(positional[1] ?? ".");
   const { packed, left, unscanned, summary } = await packFolder(dir);
   if (typeof flags.out === "string") {
@@ -20171,6 +20173,106 @@ async function snapshotCmd(positional, flags, layout) {
   if (unscanned.length) console.log(`  ${c.amber("!")} not checked for secrets (binary): ${unscanned.slice(0, 10).join(", ")}${unscanned.length > 10 ? " …" : ""}`);
   console.log();
   return 0;
+}
+
+/** A snapshot's life after it was last sent (platform snapshots.ts SNAPSHOT_TTL_MS): when it was sent is its expiry less this. */
+const SNAPSHOT_TERM_MS = 7 * 864e5;
+// The shared session's code is held far past its term, so that one says when it was first sent.
+const snapshotSentAt = (s) => (s.current ? s.createdAt : new Date(Date.parse(s.expiresAt) - SNAPSHOT_TERM_MS).toISOString());
+const snapshotCount = (n) => `${n} snapshot${n === 1 ? "" : "s"}`;
+
+/** `foldrun snapshot list`: what the project holds, and how full the organization is (GET …/snapshots). */
+async function snapshotList(flags, layout) {
+  const url = platformFor(flags, "snapshot list");
+  const ws = platformWorkspace(flags, layout, "snapshot list");
+  const limit = flags.limit === undefined ? "" : `?limit=${encodeURIComponent(String(flags.limit))}`;
+  const body = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/snapshots${limit}`);
+  if (flags.json === true) {
+    console.log(JSON.stringify(body, null, 2));
+    return 0;
+  }
+  console.log();
+  for (const s of body.snapshots) {
+    const runs = s.runIds.length;
+    const kept = s.current ? "the shared session's code" : runs ? `kept by ${runs} run${runs === 1 ? "" : "s"}` : `goes ${when(s.expiresAt)}`;
+    console.log(`  ${c.bold(s.snapshotId.slice(0, 12))}  ${c.dim(`sent ${when(snapshotSentAt(s))} · ${s.files} file${s.files === 1 ? "" : "s"}, ${humanBytes(s.bytes)} · ${kept}`)}`);
+  }
+  if (!body.snapshots.length) console.log(`  ${c.dim(`no snapshots in ${ws}`)}`);
+  else if (body.total > body.snapshots.length) console.log(`  ${c.dim(`${body.total - body.snapshots.length} more — --limit shows up to 500`)}`);
+  const o = body.organization;
+  console.log(`\n  ${c.dim(`the organization: ${o.unused} of ${o.maxUnused} no run has used, ${humanBytes(o.bytes)} of ${humanBytes(o.maxBytes)} in all`)}\n`);
+  return 0;
+}
+
+/**
+ * `foldrun snapshot rm <id>` / `rm --before <7d|date>` (DELETE …/snapshots).
+ * A run that has not ended, or the shared session, keeps its own; a run that
+ * ended does not, and cannot be run again on that folder afterwards.
+ */
+async function snapshotRm(id, flags, layout) {
+  const bulk = flags.before !== undefined;
+  if (Boolean(id) === bulk) throw new Error("`foldrun snapshot rm <id>` deletes one, `foldrun snapshot rm --before <7d|2026-12-10>` those last sent before then — `foldrun snapshot list` shows them");
+  const url = platformFor(flags, "snapshot rm");
+  const ws = platformWorkspace(flags, layout, "snapshot rm");
+  const at = `/v1/projects/${encodeURIComponent(ws)}/snapshots`;
+  const lost = "a run that used one cannot be run again on it";
+
+  if (!bulk) {
+    let whole = String(id).toLowerCase();
+    if (!/^[0-9a-f]{8,64}$/.test(whole)) throw new Error(`"${id}" is not a snapshot id — \`foldrun snapshot list\` shows them`);
+    if (whole.length < 64) {
+      const { snapshots } = await remoteCall(url, flags, `${at}?limit=500`);
+      const hits = snapshots.filter((s) => s.snapshotId.startsWith(whole));
+      if (hits.length !== 1) throw new Error(hits.length ? `${hits.length} snapshots start with ${whole} — give more of the id` : `no snapshot ${whole} in ${ws} — \`foldrun snapshot list\` shows them`);
+      whole = hits[0].snapshotId;
+    }
+    if (!(await sureToDelete(flags, "snapshot rm", `snapshot ${whole.slice(0, 12)} of ${ws} (${lost})`))) return 1;
+    const body = await remoteCall(url, flags, `${at}?id=${whole}`, { method: "DELETE" });
+    if (flags.json === true) console.log(JSON.stringify(body, null, 2));
+    else console.log(`\n  ${c.green("✓")} ${c.dim(`snapshot ${whole.slice(0, 12)} deleted`)}\n`);
+    return 0;
+  }
+
+  const before = snapshotBefore(flags.before);
+  if (flags.yes !== true) {
+    const { snapshots, total } = await remoteCall(url, flags, `${at}?limit=500`);
+    const n = snapshots.filter((s) => !s.current && Date.parse(snapshotSentAt(s)) < Date.parse(before)).length;
+    // Past the 500 a list shows, the count is a floor.
+    const atLeast = total > snapshots.length;
+    if (!n && !atLeast) {
+      if (flags.json === true) console.log(JSON.stringify({ ok: true, deleted: [], kept: [], more: false }, null, 2));
+      else console.log(`\n  ${c.dim(`no snapshot of ${ws} was last sent before ${before}`)}\n`);
+      return 0;
+    }
+    if (!(await sureToDelete(flags, "snapshot rm", `${atLeast ? "at least " : ""}${snapshotCount(n)} of ${ws} last sent before ${before} (${lost})`))) return 1;
+  }
+  const deleted = [];
+  let body;
+  do {
+    body = await remoteCall(url, flags, `${at}?before=${encodeURIComponent(before)}`, { method: "DELETE" });
+    deleted.push(...body.deleted);
+  } while (body.more && body.deleted.length);
+  const failed = body.kept.some((k) => k.reason === "delete_failed");
+  if (flags.json === true) {
+    console.log(JSON.stringify({ ...body, deleted }, null, 2));
+    return failed ? 1 : 0;
+  }
+  console.log(`\n  ${deleted.length ? c.green("✓") : c.dim("·")} ${snapshotCount(deleted.length)} deleted`);
+  const why = { in_use: "a run that has not ended works on it", shared_current: "the shared session's code", moving: "a project of the organization is being moved", delete_failed: "the file store did not answer: try again" };
+  for (const k of body.kept.slice(0, 20)) console.log(`  ${c.dim(`kept ${k.snapshotId.slice(0, 12)}: ${why[k.reason] ?? k.reason}`)}`);
+  if (body.kept.length > 20) console.log(`  ${c.dim(`and ${body.kept.length - 20} more kept`)}`);
+  console.log();
+  return failed ? 1 : 0;
+}
+
+/** `rm --before`: an age (7d, 12h) or a date, as the moment the API takes. A bare date is midnight UTC. */
+function snapshotBefore(spec) {
+  const text = typeof spec === "string" ? spec.trim() : "";
+  const age = /^(\d+)([mhdw])$/i.exec(text);
+  if (age) return new Date(Date.now() - parseSince(text)).toISOString();
+  if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/.test(text) || Number.isNaN(Date.parse(text)))
+    throw new Error("--before wants an age like 7d or 12h, a date like 2026-12-10 (midnight UTC), or a time with its zone like 2026-12-10T09:00:00Z");
+  return new Date(text).toISOString();
 }
 
 /**
