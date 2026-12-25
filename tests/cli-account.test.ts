@@ -345,7 +345,7 @@ test("status says what is added, changed and only-there, and writes nothing", as
     assert.match(r.stdout, /\+ flows\/second\.md/);
     assert.match(r.stdout, /~ AGENTS\.md/);
     assert.match(r.stdout, /- flows\/only-there\.md/);
-    assert.match(r.stdout, /a deploy never removes it/);
+    assert.match(r.stdout, /a deploy would delete it, and asks first/);
     // Read-only: the local file is still what we wrote.
     assert.equal(read(root, "projects/main/AGENTS.md"), "# changed\n");
   } finally {

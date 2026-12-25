@@ -1055,7 +1055,7 @@ async function localProjectContext() {
     !flags.project.includes(path.sep) &&
     !flags.project.includes("/") &&
     !fs.existsSync(flags.project));
-  const here = path.resolve(
+  let here = path.resolve(
     (flagIsName ? undefined : flags.project) ?? (takesDir ? positional.shift() ?? "." : "."),
   );
 
@@ -1063,6 +1063,16 @@ async function localProjectContext() {
   // `status` and the runtime's own account scope cannot drift apart.
   const { detectLayout, installationDataRoot } = await import("@foldrun/core/layout");
   let layout;
+  // `check /no/such/folder` checked nothing and said "no problems". A word that is no folder may name a project here.
+  if ((command === "check" || command === "extract") && !fs.existsSync(here)) {
+    const said = String(rest[0] === undefined ? here : path.relative(process.cwd(), here) || here);
+    const top = detectLayout(process.cwd());
+    if (top.workspacesDir && top.workspaces.includes(said)) here = path.join(top.workspacesDir, said);
+    else {
+      console.error(`\n  no such folder or project: ${said.replace(/[\u0000-\u001f\u007f-\u009f]/g, "")}${top.workspaces?.length ? ` — this organization has ${top.workspaces.join(", ")}` : ""}\n`);
+      await exitDrained(1);
+    }
+  }
   try {
     layout = detectLayout(here);
   } catch (error) {

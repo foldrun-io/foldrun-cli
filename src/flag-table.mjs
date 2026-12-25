@@ -44,7 +44,7 @@ export const FLAGS_BY_COMMAND = Object.freeze({
   "invoke": "allowed-hosts budget caps context customer file fresh from inputs once profile quiet step tag task test timeout to token url wait watch ws",
   "issues": "all conversation dry-run for json limit note page profile project q quiet status step task timeout times to token until url yes",
   "jobs": "json profile quiet step timeout to token url",
-  "keys": "a2a admin cap claude-code clear customer daily description editor expires flows forever gateway grace haiku local login max-tasks media model-access opus organization plan profile projects quiet require-customer role service sonnet step task timeout to token url viewer wallet yes",
+  "keys": "a2a cap claude-code clear customer daily description expires flows forever gateway grace haiku local login max-tasks media model-access opus organization plan profile projects quiet require-customer role service sonnet step task timeout to token url wallet yes",
   "library": "dry-run file id idempotency-key info json language library limit ls no-references once organization page profile publish quiet rm source step task template timeout title to token url version versions yes",
   "login": "a2a all at description engine existing expires gate json local no-browser no-send note organization owner-email payload print profile project projects quiet raise role service step timeout to to-organization token url with yes",
   "logout": "profile step token url",

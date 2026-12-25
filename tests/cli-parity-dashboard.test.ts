@@ -601,7 +601,7 @@ test("billing plans / plan / cancel / resume / limit / top-up / card — the fol
   for (const r of [up, cancel, resume, limit, nolimit, top]) assert.equal(r.code, 0, r.out);
   assert.match(up.out, /on Max — \$53\.33 from your balance/);
   assert.equal(old.code, 1);
-  assert.match(old.out, /not sold any more[\s\S]*koder billing plan starter[\s\S]*plan pro/);
+  assert.match(old.out, /not sold any more[\s\S]*foldrun billing plan starter[\s\S]*plan pro/);
   assert.match(cancel.out, /stops on 2026-12-20/);
   assert.match(limit.out, /wallet up to \$30\.00 a period/);
   assert.match(nolimit.out, /no limit beyond the balance/);

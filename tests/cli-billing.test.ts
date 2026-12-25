@@ -294,7 +294,7 @@ test("plan renewal (FOL-452): billing plans says who pays it, the grace is said,
   const card = await at(s.url, "billing", "plans");
   assert.match(card.out, /renewal\s+\$25\.00: your wallet holds \$5\.00, your saved card pays the rest/);
   view = { ...base, plan: live, entitlement: sub, renewal: renewal({ cardBackup: false }) };
-  assert.match((await at(s.url, "billing", "plans")).out, /no card pays the rest — `koder billing top-up <usd>` before then/);
+  assert.match((await at(s.url, "billing", "plans")).out, /no card pays the rest — `foldrun billing top-up <usd>` before then/);
   view = { ...base, plan: { ...live, status: "ended", renew: false }, entitlement: { kind: "none" }, renewal: renewal({ state: "failed", graceUntil: "2026-12-23T00:00:00Z" }) };
   assert.match((await at(s.url, "billing", "plans")).out, /your Pro plan could not renew: your wallet is short of \$25\.00\. Top up by 2026-12-23 00:00 UTC/);
   const stop = await at(s.url, "billing", "plan", "cancel", "--yes");
@@ -352,7 +352,7 @@ test("billing shows included and welcome credits as spendable, with the gift exp
   assert.match(out, /welcome gift · \$2\.00 left · expires 2027-01-16 UTC/);
   assert.doesNotMatch(out, /subscription credit \$490\.00 left/);
   assert.doesNotMatch(out, /topped up|\$493\.00/);
-  assert.match(out, /top up: koder billing top-up <usd> \(from \$5\.00\) · or .*\/dashboard\/billing/);
+  assert.match(out, /top up: foldrun billing top-up <usd> \(from \$5\.00\) · or .*\/dashboard\/billing/);
 
   lines.length = 0;
   assert.equal(await run("billing", ["wallet"], { url: "https://billing.example.test", token: "test-token", timeout: 1 }, "."), 0);
@@ -493,7 +493,7 @@ test("`billing` with nothing in the wallet on a brand that sells no plan says to
   });
   const r = await at(s.url, "billing");
   s.close();
-  assert.match(r.out, /top up: koder billing top-up <usd>/);
+  assert.match(r.out, /top up: foldrun billing top-up <usd>/);
   assert.doesNotMatch(r.out, /billing plan pro/);
 });
 

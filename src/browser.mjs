@@ -1475,13 +1475,13 @@ export async function browserCmd(positional, flags, deps) {
     case "window": {
       const want = arg;
       if (want === undefined) {
-        console.log(`\n  the window on this computer is ${c.bold(windowSetting(paths))} ${c.dim("— koder browser window shown | hidden")}\n`);
+        console.log(`\n  the window on this computer is ${c.bold(windowSetting(paths))} ${c.dim("— foldrun browser window shown | hidden")}\n`);
         return 0;
       }
-      if (want !== "shown" && want !== "hidden") throw new Error("`koder browser window` takes shown (a Chrome window you see and can step into, the default) or hidden (in the background)");
+      if (want !== "shown" && want !== "hidden") throw new Error("`foldrun browser window` takes shown (a Chrome window you see and can step into, the default) or hidden (in the background)");
       setWindowSetting(paths, want);
       const open = await windowOpen(paths);
-      console.log(`\n  ${c.green("✓")} the browser on this computer now runs ${want === "shown" ? "in a window you see" : "hidden, in the background"}${open ? c.dim(" — from the next window: `koder browser close` closes the one open now") : ""}\n`);
+      console.log(`\n  ${c.green("✓")} the browser on this computer now runs ${want === "shown" ? "in a window you see" : "hidden, in the background"}${open ? c.dim(" — from the next window: `foldrun browser close` closes the one open now") : ""}\n`);
       return 0;
     }
 
@@ -1500,7 +1500,7 @@ export async function browserCmd(positional, flags, deps) {
       console.log(`  ${ok(have && have === want)} browser driver     ${have ?? "not installed"}${want && have !== want ? c.amber(` (the program wants ${want} — foldrun browser setup)`) : ""}`);
       console.log(`  ${c.dim("·")} profile            ${live?.root ?? paths.chrome}${live && live.root !== paths.chrome ? c.amber("  (temp folder: this platform's browser program predates a fixed profile)") : ""}`);
       const open = await windowOpen(paths);
-      console.log(`  ${c.dim("·")} shown              ${windowSetting(paths)} ${c.dim("(koder browser window shown | hidden)")}`);
+      console.log(`  ${c.dim("·")} shown              ${windowSetting(paths)} ${c.dim("(foldrun browser window shown | hidden)")}`);
       console.log(`  ${c.dim("·")} window             ${open ? `open ${c.dim(`(pid ${live?.pid})`)}` : live?.alive ? `closed ${c.dim("(Chrome still running with no window; the next call opens one)")}` : "closed"}`);
       console.log(`\n  ${c.dim("verbs: setup, open [url], close, reset, mcp — `foldrun browser --help`")}\n`);
       return chrome && p.browse && have === want ? 0 : 1;
