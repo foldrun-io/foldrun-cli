@@ -16701,7 +16701,7 @@ async function supportCmd(positional, flags) {
   if (verb && !verbs.includes(verb)) throw unknownVerb("support", verb, verbs);
   const out = (value) => (console.log(JSON.stringify(value, null, 2)), 0);
   const post = (at, body) => remoteCall(url, flags, at, { method: "POST", body: JSON.stringify(body), headers: { "idempotency-key": crypto.randomUUID() } });
-  const line = (k) => `${c.bold(`#${k.number}`)} ${literalText(k.subject)}  ${c.dim(`${k.severity} · ${CASE_WAITS[k.status] ?? k.status}${k.answerDueAt ? ` · first answer by ${when(k.answerDueAt)}` : ""} · ${k.id}`)}`;
+  const line = (k) => `${c.bold(`#${k.number}`)} ${plainText(k.subject)}  ${c.dim(`${k.severity} · ${CASE_WAITS[k.status] ?? k.status}${k.answerDueAt ? ` · first answer by ${when(k.answerDueAt)}` : ""} · ${k.id}`)}`;
   if (!verb || verb === "ls") {
     const q = new URLSearchParams();
     for (const k of ["status", "limit", "before"]) if (flags[k] !== undefined) q.set(k, String(flags[k]));
@@ -16727,7 +16727,7 @@ async function supportCmd(positional, flags) {
     console.log(`\n  ${line(k)}\n`);
     for (const m of messages) {
       console.log(`  ${c.bold(m.from === "support" ? "support" : literalText(m.author ?? "an API key"))} ${c.dim(when(m.createdAt))}`);
-      for (const text of literalText(m.body).split("\n")) console.log(`      ${text}`);
+      for (const text of codeText(m.body).split("\n")) console.log(`      ${text}`);
       for (const f of m.files) console.log(`      ${c.dim(`file ${f.id}  ${literalText(f.name)} (${Math.max(1, Math.round(f.size / 1024))} KB)`)}`);
       console.log();
     }

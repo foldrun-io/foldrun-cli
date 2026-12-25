@@ -29,15 +29,17 @@ for them.
 
 ## Who reads it
 
-An owner or admin of the whole organization reads every case in it. Everyone
-else reads the cases they opened. A case an API key opened is read by that key
-and by those owners and admins.
+An owner or admin of the whole organization reads every case in it, signed in or
+with their own `foldrun login`. Everyone else reads the cases they opened. An API
+key made by hand reads only the cases it opened itself, whatever its role; those
+owners and admins read them too.
 
 ## The answer
 
 A case is **waiting for support**, **waiting for you** or **closed**. When a
 time is promised for the first answer, the case shows it. When support answers,
-the person who opened the case gets an email, and the whole conversation stays on
+the person who opened the case gets an email (for a case an API key opened,
+nobody does: read the answer on the case), and the whole conversation stays on
 the case.
 
 Write on the case to answer. Writing on a closed case opens it again.

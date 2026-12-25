@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { serve, at, raw } from "./fake-platform.ts";
+import { serve, at, cli, raw } from "./fake-platform.ts";
 
 const ID = "sc_0123456789abcdef01234567", FILE = "sf_0123456789abcdef01234567";
 const one = (over: object = {}) => ({ id: ID, number: 1042, subject: "A run stopped", category: "agents", severity: "high", status: "open", lastFrom: "customer", answerDueAt: null, solved: null, openedBy: "ana@example.test", createdAt: "2026-12-26T08:00:00.000Z", updatedAt: "2026-12-26T08:00:00.000Z", closedAt: null, ...over });
@@ -52,18 +52,24 @@ test("support lists, opens with a file, answers, closes and reopens; each write 
 test("support show prints the messages without their control characters; file saves one, never over another or outside", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-support-")), out = path.join(dir, "got.txt");
   const s = await serve({
-    [`/v1/support-cases/${ID}`]: () => ({ case: one(), messages: [{ id: "sm_1", from: "support", author: null, body: "Try \u001b[31magain", files: [{ id: FILE, name: "../../steps.txt", type: "text/plain", size: 6 }], createdAt: "2026-12-26T09:00:00.000Z" }] }),
+    [`/v1/support-cases/${ID}`]: () => ({ case: one(), messages: [{ id: "sm_1", from: "support", author: null, body: "Try \u001b[31magain in C:\\logs", files: [{ id: FILE, name: "../../steps.txt", type: "text/plain", size: 6 }], createdAt: "2026-12-26T09:00:00.000Z" }] }),
     [`/v1/support-cases/${ID}/files/${FILE}`]: () => raw("1. run", "text/plain"),
   });
   const show = await at(s.url, "support", "show", ID);
   const save = await at(s.url, "support", "file", ID, FILE, "--out", out);
   const again = await at(s.url, "support", "file", ID, FILE, "--out", out);
+  // With no --out: in this folder and no other, whatever way out its name asks for.
+  const own = path.join(dir, "in");
+  fs.mkdirSync(own);
+  const plain = await cli(["support", "file", ID, FILE, "--url", s.url, "--token", "k"], { cwd: own });
   s.close();
   assert.match(show.out, /support/);
   assert.ok(!show.out.includes("\u001b[31magain"));
+  assert.ok(show.out.includes("again in C:\\logs"), "a path reads as it was written");
   assert.match(show.out, new RegExp(FILE));
   assert.equal(save.code, 0, save.out);
   assert.equal(fs.readFileSync(out, "utf8"), "1. run");
+  assert.deepEqual([plain.code, fs.readdirSync(own), fs.readdirSync(dir).sort()], [0, ["__.._steps.txt"], ["got.txt", "in"]], plain.out);
   assert.equal(again.code, 1);
   assert.match(again.out, /already there/);
   fs.rmSync(dir, { recursive: true, force: true });
