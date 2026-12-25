@@ -12,7 +12,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
+import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, onlyInitTemplate, startPrompt, startPromptText, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput, windowFor, letGoWindow, clientBadge } from "./browser.mjs";
 import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, cloudWeb, cloudWebBody, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
@@ -385,6 +385,8 @@ async function init(root, from, flags = {}) {
     const files = await workspaceFiles(path.basename(path.resolve(root)), from);
     writeFiles(root, files);
     syncWorkspaceBundles(root);
+    writeInitMark(path.resolve(root));
+    ignoreFoldrunDir(path.resolve(root)); // a --from template may bring no .gitignore
     // The account scope, one directory up — the same place libraryDir points
     // for a flat workspace, so `my-desk/` ends up beside the `AGENTS.md` that
     // covers it. accountDir cannot answer here: nothing has pinned this
@@ -393,7 +395,7 @@ async function init(root, from, flags = {}) {
     const rules = writeAgentFiles(path.resolve(root, ".."));
     if (rules.claudeMd === "created") written.push("../CLAUDE.md");
     await initOrganizationGit(path.resolve(root), files.map(f => f.path), chosenProfile(flags), { flat: true });
-    report(root, files.map((f) => f.path), written, root, files);
+    report(root, files.map((f) => f.path), written, files);
     return 0;
   }
 
@@ -420,6 +422,7 @@ async function init(root, from, flags = {}) {
   writeFiles(account, accountLevel);
   writeFiles(wsDir, files);
   syncWorkspaceBundles(wsDir);
+  writeInitMark(wsDir);
   // What a coding agent reads first (guide.mjs): the managed block in
   // AGENTS.md pointing at the docs that ship with this CLI, and CLAUDE.md
   // importing it — the arrangement create-next-app makes.
@@ -429,14 +432,13 @@ async function init(root, from, flags = {}) {
     account,
     [...accountLevel.map((f) => f.path), "CLAUDE.md", ...files.map((f) => `projects/${name}/${f.path}`)],
     [],
-    wsDir,
     files,
   );
   return 0;
 }
 
 /** What init and new both print: the tree they wrote, then the two next moves. */
-function report(where, written, outside, wsDir, files) {
+function report(where, written, outside, files) {
   console.log(`\n  ${c.green("created")} ${where}\n`);
   for (const rel of written) console.log(`    ${c.dim(rel)}`);
   // Not part of what was asked for: say so on the line, not in a comment
@@ -453,7 +455,7 @@ function report(where, written, outside, wsDir, files) {
     foldrun check ${keepData(rel)}${" ".repeat(Math.max(1, 16 - rel.length))}${c.dim("validate it — costs nothing")}
     ${
       flow
-        ? `foldrun run ${keepData(flow)} --project ${keepData(path.relative(process.cwd(), wsDir) || ".")}   ${c.dim("run the flow")}`
+        ? `foldrun deploy ${keepData(rel)}${" ".repeat(Math.max(1, 15 - rel.length))}${c.dim("put it on the platform")}`
         : `foldrun agent import <project>/<agent>   ${c.dim("bring in an agent you already have — or `foldrun agent new <name>`")}`
     }
 `));
@@ -486,7 +488,7 @@ async function newWorkspace(name, flags, layout) {
   // neither file yet, so the folders are made for it to be found as one.
   for (const sub of ["agents", "flows"]) fs.mkdirSync(path.join(dir, sub), { recursive: true });
   syncWorkspaceBundles(dir);
-  report(dir, files.map((f) => f.path), [], dir, files);
+  report(dir, files.map((f) => f.path), [], files);
   return 0;
 }
 
@@ -11023,13 +11025,25 @@ function readStamps(layout) {
     return {};
   }
 }
-function writeStamp(layout, url, workspace, files) {
+/** A flat folder keeps its record beside itself, with its siblings' and that of
+ *  `pull` run in the parent: its key names the folder too. */
+const stampKey = (layout, workspace) => (layout.kind === "flat" ? `./${path.basename(layout.workspaceDir ?? "")} ${workspace}` : workspace);
+/** One from before that key may be a sibling's: it knows nothing (`unclear`), so a deploy asks. */
+function stampOf(layout, url, workspace) {
+  const all = readStamps(layout)[url] ?? {};
+  const own = all[stampKey(layout, workspace)];
+  return own || layout.kind !== "flat" || !all[workspace] ? own : { at: all[workspace].at, files: {}, unclear: true };
+}
+/** kept: files the platform kept its own copy of, with what this folder last knew of each. */
+function writeStamp(layout, url, workspace, files, { pulled = false, kept = /** @type {Record<string, string>} */ ({}) } = {}) {
   const all = readStamps(layout);
   const key = url ?? "local";
   all[key] ??= {};
-  all[key][workspace] = {
+  all[key][stampKey(layout, workspace)] = {
     at: new Date().toISOString(),
-    files: Object.fromEntries(files.map((f) => [f.path, digest(fileContent(f))])),
+    ...(pulled ? { pulled } : {}),
+    exact: true, // memory/ and state/ as the platform has them; a deploy before this recorded ours as sent
+    files: { ...Object.fromEntries(files.map((f) => [f.path, digest(fileContent(f))])), ...kept },
   };
   try {
     fs.mkdirSync(path.dirname(stampFile(layout)), { recursive: true });
@@ -11038,7 +11052,117 @@ function writeStamp(layout, url, workspace, files) {
     /* an unwritable folder costs a "changed since" column, not the deploy */
   }
 }
+
+/**
+ * The mark `init` leaves in a project folder it made: which projects that
+ * folder has been deployed to or pulled from since. It lives in the project's
+ * own folder, so it goes when the folder does: a folder made again under the
+ * same name is a new one, whatever the link file says. A folder with no mark (a
+ * clone, a copy without .foldrun/, one from before the mark) is never asked.
+ */
+const initMark = (/** @type {string} */ dir) => path.join(dir, ".foldrun", "init.json");
+function writeInitMark(/** @type {string} */ dir, /** @type {Record<string, string | null>} */ links = {}) {
+  try {
+    fs.mkdirSync(path.dirname(initMark(dir)), { recursive: true });
+    fs.writeFileSync(initMark(dir), JSON.stringify({ links }, null, 2));
+  } catch {
+    /* unwritable: a deploy from it asks as little, or as much, as before */
+  }
+}
+/** @returns {Record<string, string | null> | null} null for a folder `init` did not make */
+function initLinks(/** @type {string | undefined} */ dir) {
+  try {
+    return JSON.parse(fs.readFileSync(initMark(dir ?? ""), "utf8")).links ?? {};
+  } catch {
+    return null;
+  }
+}
+/** After deployIdentity: two organizations may each have a project of one name. */
+function noteLink(/** @type {string | undefined} */ dir, /** @type {string} */ url, /** @type {string} */ workspace) {
+  const links = initLinks(dir);
+  if (dir && links) writeInitMark(dir, { ...links, [`${url} ${workspace}`]: identityOrganization });
+}
+/** Made by `init`, and never deployed to or pulled from this very project. */
+function unlinked(/** @type {string | undefined} */ dir, /** @type {string} */ url, /** @type {string} */ workspace) {
+  const links = initLinks(dir);
+  if (!links) return false;
+  const organization = links[`${url} ${workspace}`];
+  return organization === undefined || Boolean(organization && identityOrganization && organization !== identityOrganization);
+}
+
+/** Keep `.foldrun/` out of git, as init's .gitignore does: one line added, the rest as the person wrote it. */
+function ignoreFoldrunDir(/** @type {string} */ dir) {
+  const file = path.join(dir, ".gitignore");
+  try {
+    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+    if (/^\/?\.foldrun\/?[ \t]*\r?$/m.test(text)) return;
+    const nl = text.includes("\r\n") ? "\r\n" : "\n";
+    fs.appendFileSync(file, `${text && !text.endsWith("\n") ? nl : ""}.foldrun/${nl}`);
+  } catch {
+    /* unwritable: the folder is as it was */
+  }
+}
+
 const digest = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);
+
+/**
+ * Files the platform holds in another state than this folder last sent or
+ * took: changed in the browser, by the assistant or from another computer.
+ * One nobody here has seen counts when this folder holds another text for it.
+ * `status` reports them and `deploy` asks about them.
+ * @param {{ files: Record<string, string> } | undefined} stamp
+ * @param {Map<string, string | Buffer>} there
+ * @param {Map<string, string | Buffer>} here
+ */
+function changedThere(stamp, there, here) {
+  if (!stamp) return [];
+  return [...there].filter(([p, content]) => {
+    const now = digest(content);
+    return stamp.files[p] !== undefined ? stamp.files[p] !== now : here.has(p) && digest(here.get(p)) !== now;
+  }).map(([p]) => p);
+}
+
+/** What agents write as they run: a deploy adds one, and never replaces the platform's (core keptOnDeploy). */
+const RUN_DATA = /^(?:agents\/[^/]+\/)?(?:state|memory)\//;
+
+/** The hash this folder last knew the platform to hold; undefined when nothing tells. */
+const knownThere = (/** @type {any} */ stamp, /** @type {string} */ rel) => (RUN_DATA.test(rel) && !stamp?.pulled && !stamp?.exact ? undefined : stamp?.files[rel]);
+
+/**
+ * Whether this checkout already holds the platform's version of a file: a
+ * teammate deployed it, and git brought it here. True only when the file is as
+ * committed (one edited since may be based on anything) and HEAD's history has that very text in a commit after the one with what this folder last knew;
+ * a version put back in the browser is an older one, and is not.
+ */
+function gitHolds(/** @type {string | undefined} */ dir, /** @type {string} */ rel, /** @type {string | Buffer} */ there, /** @type {string | undefined} */ known) {
+  if (!dir || known === undefined) return false;
+  const git = (/** @type {string[]} */ args, /** @type {string | Buffer} */ input = "") => spawnSync("git", ["--literal-pathspecs", "-C", dir, ...args], { input, maxBuffer: 64 * 1024 * 1024 });
+  const idOf = (/** @type {string | Buffer} */ text) => git(["hash-object", "--stdin"], text).stdout?.toString().trim();
+  const file = path.join(dir, rel);
+  if (!fs.existsSync(file) || idOf(fs.readFileSync(file)) !== git(["rev-parse", "--verify", "-q", `HEAD:./${rel}`]).stdout?.toString().trim()) return false;
+  const blob = idOf(there);
+  const log = git(["log", "-n", "200", "--format=commit %H", "--raw", "--no-abbrev", "--no-renames", "HEAD", "--", rel]);
+  if (!blob || log.status !== 0) return false;
+  const versions = [...log.stdout.toString().matchAll(/^commit (\S+)\n\n:\S+ \S+ \S+ (\S+) /gm)].map((m) => ({ commit: m[1], blob: m[2] }));
+  const theirs = versions.find((v) => v.blob === blob);
+  const ours = theirs && versions.find((v) => digest(git(["cat-file", "blob", v.blob]).stdout ?? "") === known);
+  return Boolean(theirs && ours && ours.commit !== theirs.commit && git(["merge-base", "--is-ancestor", ours.commit, theirs.commit]).status === 0);
+}
+/**
+ * Of the files a deploy would change, those changed on the platform since this
+ * folder's last deploy or pull. None without that stamp (a CI checkout), and
+ * none with --commit: there git is the source, not this folder.
+ */
+async function replacedChanges(url, flags, layout, workspace, files, updated, /** @type {string | undefined} */ dir) {
+  const stamp = stampOf(layout, url, workspace);
+  const asked = stamp && !flags.commit ? updated.filter((/** @type {string} */ f) => !RUN_DATA.test(f)) : [];
+  const bodies = await pool(asked, READ_WIDTH, async (/** @type {string} */ f) =>
+    fileContent(await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(workspace)}/source?path=${encodeURIComponent(f)}`)));
+  const here = new Map(files.map((/** @type {any} */ f) => [f.path, fileContent(f)]));
+  const there = new Map(asked.map((/** @type {string} */ f, /** @type {number} */ i) => [f, bodies[i]]));
+  const changed = changedThere(stamp, there, here).filter((f) => !gitHolds(dir, f, there.get(f) ?? "", stamp.files[f]));
+  return { changed, both: changed.filter((f) => stamp.files[f] !== digest(here.get(f))) };
+}
 
 /** Every source file of one workspace on the platform, by path. */
 async function remoteWorkspaceFiles(url, flags, ws, isSourcePath) {
@@ -11228,6 +11352,15 @@ async function deployAccountAgentsMd(url, flags, content, dry, oneProject = fals
     return 0;
   }
   const replaces = there.exists && !onlyAgentRules(String(there.content ?? "")) && String(there.content ?? "").trim() !== "";
+  // `init`'s own words, untouched: every new folder has them, so its first
+  // deploy asked for --yes, which would have put them over the real context.
+  if (replaces) {
+    const { accountFiles } = await core();
+    if (onlyInitTemplate(content, (name) => accountFiles(name).find((/** @type {{ path: string }} */ f) => f.path === "AGENTS.md")?.content ?? "")) {
+      console.log(`  ${c.amber("·")} AGENTS.md ${c.dim("(organization) not sent — this folder's AGENTS.md is still the one `foldrun init` made, and the organization has its own")}`);
+      return 0;
+    }
+  }
   if (dry) {
     console.log(`  ${c.dim("~")} AGENTS.md ${c.dim(`(organization) would be updated${replaces ? " — it differs from the organization's own, and a deploy asks first (or --yes)" : ""}`)}`);
     return 0;
@@ -11307,12 +11440,19 @@ async function deployAccount(layout, flags, only) {
     }));
   }
 
+  // --to renames the destination. Only when there is one thing to name: a
+  // whole account cannot be squeezed into one workspace on the other side.
+  const destOf = (/** @type {{ name: string }} */ ws) => (tree.workspaces.length === 1 && typeof flags.to === "string" ? flags.to : ws.name);
+  const agreed = url && !dry ? await confirmReplacing(url, tree.workspaces.map((ws) => ({ dir: ws.dir, workspace: destOf(ws), files: ws.files })), flags, layout) : new Map();
+  if (!agreed) {
+    console.log(`  ${c.amber("·")} nothing was deployed\n`);
+    return 1;
+  }
+
   let worst = 0;
   for (const ws of tree.workspaces) {
-    // --to renames the destination. Only when there is one thing to name: a
-    // whole account cannot be squeezed into one workspace on the other side.
-    const dest = tree.workspaces.length === 1 && typeof flags.to === "string" ? flags.to : ws.name;
-    const code = await deployOne(url, tenant, dest, ws.files, flags, layout, ws.dir);
+    const dest = destOf(ws);
+    const code = await deployOne(url, tenant, dest, ws.files, flags, layout, ws.dir, agreed.get(dest));
     worst = Math.max(worst, code);
   }
 
@@ -11356,6 +11496,8 @@ async function deployAccount(layout, flags, only) {
  *  asked of the platform once per command. */
 /** @type {string | null} */
 let identityCache = null;
+/** The organization /v1/me named then. @type {string | null} */
+let identityOrganization = null;
 async function deployIdentity(url, flags) {
   if (identityCache) return identityCache;
   const profile = flags.token || env("FOLDRUN_TOKEN") ? null : chosenProfile(flags);
@@ -11364,6 +11506,7 @@ async function deployIdentity(url, flags) {
   try {
     const me = await remoteCall(url, { ...flags, quiet: true }, "/v1/me");
     who = me.actor?.kind === "user" ? me.actor.email : `key "${me.actor?.label ?? me.actor?.prefix ?? ""}"`;
+    identityOrganization = me.organization ?? me.account ?? null;
     if ((me.organization ?? me.account)) who += `, organization ${(me.organization ?? me.account)}`;
   } catch {
     who = "identity unknown";
@@ -11375,7 +11518,7 @@ async function deployIdentity(url, flags) {
 /** List what a deploy would delete — platform-written files first, apart,
  *  because those are the ones a local folder rarely has and a person rarely
  *  means to lose — and ask. Throws without a terminal and without --yes. */
-async function confirmRemovals(workspace, removed, flags) {
+async function confirmRemovals(workspace, removed, flags, /** @type {{ files: Record<string, string>, unclear?: boolean } | null | undefined} */ stamp = null) {
   const produced = removed.filter((f) => /^storage\/|trigger-log\.jsonl$/.test(f));
   const other = removed.filter((f) => !produced.includes(f));
   console.log(`\n  ${c.red(`${removed.length} file${removed.length === 1 ? "" : "s"} would be DELETED`)} from ${c.bold(workspace)} on the platform:`);
@@ -11390,13 +11533,76 @@ async function confirmRemovals(workspace, removed, flags) {
   if (other.length) {
     if (produced.length) console.log(`  ${c.dim("source files missing from this folder")}`);
     show(other);
+    const unseen = stamp && !stamp.unclear ? other.filter((/** @type {string} */ f) => stamp.files[f] === undefined) : [];
+    if (unseen.length) console.log(`  ${c.amber("!")} ${unseen.length} of them ${unseen.length === 1 ? "was" : "were"} added on the platform since this folder last deployed or pulled: \`foldrun pull ${workspace}\` brings ${unseen.length === 1 ? "it" : "them"} here, and then nothing of it is deleted`);
   }
   return confirmed(flags, "a deploy that deletes files", `delete ${removed.length} file${removed.length === 1 ? "" : "s"} from ${workspace}? [y/N] `);
 }
 
+/** An AGENTS.md nobody has written in yet: what `init` or the dashboard's Create project puts there. */
+async function untouchedProjectMd(url, flags, workspace) {
+  const { starterFiles, blankWorkspaceFiles } = /** @type {any} */ (await core());
+  let text;
+  try {
+    text = String((await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(workspace)}/source?path=AGENTS.md`)).content ?? "");
+  } catch {
+    return false; // unreadable: what it holds is not known, so it is asked about
+  }
+  return [starterFiles, blankWorkspaceFiles].some((make) => make && onlyInitTemplate(text, (name) => make(name).find((/** @type {{ path: string }} */ f) => f.path === "AGENTS.md")?.content ?? ""));
+}
+
+/**
+ * What a deploy would replace that this folder never knew of, asked before
+ * anything is sent: a folder `init` just made going into a project that is
+ * already there (the same name is not a link), and files changed on the
+ * platform since this folder's last deploy or pull. Every project is looked at
+ * before any is deployed, and one question covers them all. Throws without a
+ * terminal and without --yes: a coding agent's shell, whatever CI or token it
+ * has set.
+ * @param {{ dir?: string, workspace: string, files: any[] }[]} going
+ * @returns {Promise<Map<string, string[]> | null>} the changed files agreed to, by project; null: do not deploy
+ */
+async function confirmReplacing(url, going, flags, layout) {
+  /** @type {Map<string, string[]>} */
+  const agreed = new Map();
+  if (going.some((g) => initLinks(g.dir))) await deployIdentity(url, flags);
+  const over = [];
+  const why = [];
+  for (const g of going) {
+    const first = unlinked(g.dir, url, g.workspace);
+    if (!first && (!stampOf(layout, url, g.workspace) || flags.commit)) continue;
+    const { updated } = await deployOverHttp(url, g.workspace, g.files, { ...flags, "dry-run": true });
+    if (first) {
+      if (!updated.length || (updated.every((/** @type {string} */ f) => f === "AGENTS.md") && (await untouchedProjectMd(url, flags, g.workspace)))) continue;
+      over.push({ head: `${c.red(`${g.workspace} already exists`)} on ${url}, and this folder has never been deployed to it or pulled from it.`, name: g.workspace, files: updated, both: [] });
+      agreed.set(g.workspace, updated);
+      why.push(`${g.workspace} already exists. For a new project use another name (\`foldrun deploy ${g.workspace} --to <new-name>\`); to change that one, run \`foldrun pull ${g.workspace}\` in an empty folder and work there`);
+      continue;
+    }
+    const { changed, both } = await replacedChanges(url, flags, layout, g.workspace, g.files, updated, g.dir);
+    if (!changed.length) continue;
+    over.push({ head: stampOf(layout, url, g.workspace)?.unclear ? `${c.red(`${g.workspace} may have been changed on the platform`)}: an older CLI's record of this folder does not tell.` : `${c.red(`${g.workspace} was changed on the platform`)} since this folder last deployed or pulled it ${c.dim("(in the browser, by the assistant, or from another computer)")}.`, name: g.workspace, files: changed, both });
+    agreed.set(g.workspace, changed);
+    // `pull` writes projects/<name>/ of this folder: right only when that is the folder being deployed.
+    const pulls = Boolean(layout.workspacesDir && g.dir) && path.resolve(g.dir ?? "") === path.resolve(layout.workspacesDir, g.workspace);
+    why.push(pulls
+      ? `${g.workspace} was changed on the platform (${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ", …" : ""}). Run \`foldrun pull ${g.workspace}\` here: it brings those changes and keeps the files only you changed; then deploy again`
+      : `${g.workspace} was changed on the platform (${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ", …" : ""}). Run \`foldrun pull ${g.workspace}\` in an empty folder, put your own changes there, and deploy from there`);
+  }
+  if (!over.length) return agreed;
+  for (const { head, files, both } of over) {
+    console.log(`\n  ${head}`);
+    console.log(`  ${files.length} file${files.length === 1 ? "" : "s"} there would be REPLACED:`);
+    for (const f of files.slice(0, 20)) console.log(`    ${c.red("~")} ${f}${both.includes(f) ? c.dim("  (changed here too)") : ""}`);
+    if (files.length > 20) console.log(`    ${c.dim(`… and ${files.length - 20} more`)}`);
+  }
+  if (flags.yes !== true && !process.stdin.isTTY) throw new Error(`nothing was deployed: ${why.join(". ")}. --yes replaces the files there, and also accepts every deletion the deploy lists`);
+  return (await confirmed(flags, "a deploy that replaces files on the platform", `replace these files in ${over.map((o) => o.name).join(", ")}? [y/N] `)) ? agreed : null;
+}
+
 /** One workspace, pushed and reported. Extracted so the account loop and the
  *  single-workspace path print the same four lines. */
-async function deployOne(url, tenant, workspace, files, flags, layout, from) {
+async function deployOne(url, tenant, workspace, files, flags, layout, from, /** @type {string[]} */ agreed = []) {
   const { planDeploy, deployedCommit } = await core();
   // deploy.before / deploy.after around a deploy here, as the platform asks
   // them (core deploy-project.ts). The pinned core has it: one that will not
@@ -11416,7 +11622,8 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   // log with no question asked. So: plan first, name the destination, and a
   // deploy that REMOVES anything needs a yes — or --yes, which is the only
   // way through without a terminal (an AI session or a script is not one).
-  // A deploy that only adds or changes files goes straight on, as before.
+  // A deploy that only adds or changes files goes straight on, as before
+  // (what it would replace unseen is asked about earlier: confirmReplacing).
   //
   // The yes is to THAT list. A run can write new storage/ outputs between
   // the question and the deploy, and the deploy used to remove whatever was
@@ -11430,9 +11637,17 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   if (!flags["dry-run"]) {
     const preview = url ? await deployOverHttp(url, workspace, files, { ...flags, "dry-run": true }) : planDeploy(tenant, workspace, files);
     if (url) console.log(`\n  ${c.dim("deploying to")} ${c.bold(url)} ${c.dim("as")} ${await deployIdentity(url, flags)}`);
-    if (preview.removed.length && !(await confirmRemovals(workspace, preview.removed, flags))) {
+    if (preview.removed.length && !(await confirmRemovals(workspace, preview.removed, flags, url && layout ? stampOf(layout, url, workspace) : null))) {
       console.log(`  ${c.amber("·")} ${workspace} not deployed — nothing was changed\n`);
       return 1;
+    }
+    // Looked at again: the questions, and the projects before this one, take minutes.
+    if (url && layout && flags.yes !== true) {
+      const late = (await replacedChanges(url, flags, layout, workspace, files, preview.updated, from)).changed.filter((f) => !agreed.includes(f));
+      if (late.length) {
+        console.log(`  ${c.red("✗")} ${workspace} was changed on the platform meanwhile (${late.slice(0, 5).join(", ")}) — it was not deployed. Run the deploy again\n`);
+        return 1;
+      }
     }
     expectRemoved = preview.removed;
     if ("version" in preview) previewVersion = preview.version;
@@ -11510,7 +11725,15 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from) {
   const origin = spawnSync("git", ["-C", from, "remote", "get-url", "origin"], { encoding: "utf8" });
   if (origin.status === 0 && origin.stdout.trim() === repositoryUrl(chosenProfile(flags))) console.log("    A git push to main also deploys your changes.");
   if (plan.nextPushReplaces) console.log("    The next push to the linked branch will replace this project source.");
-  if (layout) writeStamp(layout, url, workspace, files);
+  // Only what the platform took: it keeps its own memory/ and state/ over ours.
+  const differs = url ? files.filter((/** @type {any} */ f) => RUN_DATA.test(f.path) && plan.updated.includes(f.path)) : [];
+  if (layout) {
+    const before = url ? stampOf(layout, url, workspace) : undefined;
+    const kept = differs.map((/** @type {any} */ f) => [f.path, knownThere(before, f.path)]).filter((/** @type {any[]} */ [, hash]) => hash !== undefined);
+    writeStamp(layout, url, workspace, files.filter((/** @type {any} */ f) => !differs.includes(f)), { kept: Object.fromEntries(kept) });
+  }
+  if (differs.length) console.log(`    ${c.amber("!")} not replaced there: ${differs.slice(0, 5).map((/** @type {any} */ f) => f.path).join(", ")}${differs.length > 5 ? ", …" : ""} ${c.dim("(memory and state on the platform are its agents'; your copy is only here)")}`);
+  if (url) noteLink(from, url, workspace);
   // The environments the agents need are built on the platform as the deploy
   // lands; wait for them here so a package that will not install is heard
   // now, not from the first scheduled run. --no-runtimes skips the wait.
@@ -11789,7 +12012,6 @@ async function statusCmd(layout, flags, only) {
   }
   const { tree } = accountTreeFrom(layout.kind === "account" ? layout.accountRoot : layout.workspaceDir, only);
   const live = new Set(liveNames);
-  const stamps = readStamps(layout)[url] ?? {};
   // Every project's files are read before the first line prints, together —
   // not one project's after another's. Failures surface in the loop below,
   // in the order the projects print, as before.
@@ -11809,24 +12031,20 @@ async function statusCmd(layout, flags, only) {
     const added = [...here.keys()].filter((p) => !there.has(p));
     const updated = [...here.keys()].filter((p) => there.has(p) && !Buffer.from(there.get(p) ?? "").equals(Buffer.from(here.get(p))));
     const removed = [...there.keys()].filter((p) => !here.has(p));
-    // Changed on the platform since we last pushed: compare the live bytes
-    // with the stamp of what we sent, not with what is on disk now.
-    const stamp = stamps[ws.name];
-    const drifted = stamp
-      ? [...there.entries()].filter(([p, content]) => stamp.files[p] !== undefined && stamp.files[p] !== digest(content)).map(([p]) => p)
-      : [];
+    const stamp = stampOf(layout, url, ws.name);
+    const drifted = stamp?.unclear ? [] : changedThere(stamp, there, here);
     const clean = !added.length && !updated.length && !removed.length;
     console.log(
       `  ${clean ? c.green("✓") : c.amber("~")} ${c.bold(ws.name)}  ` +
         c.dim(`+${added.length} ~${updated.length} -${removed.length}`) +
-        (stamp ? c.dim(` · deployed ${stamp.at.slice(0, 16).replace("T", " ")}`) : c.dim(" · never deployed from here")),
+        (stamp ? c.dim(` · ${stamp.pulled ? "pulled" : "deployed"} ${stamp.at.slice(0, 16).replace("T", " ")}`) : c.dim(" · never deployed from here")),
     );
     for (const p of added.slice(0, 10)) console.log(`      ${c.green("+")} ${p}`);
     for (const p of updated.slice(0, 10)) console.log(`      ${c.dim("~")} ${p}`);
     // As `deploy` does: a source file missing here goes, after a yes; memory an agent wrote is the platform's.
     for (const p of removed.slice(0, 10)) console.log(`      ${c.red("-")} ${p}  ${c.dim(/(^|\/)memory\//.test(p) ? "(on the platform, not here — a deploy keeps what an agent wrote)" : "(on the platform, not here — a deploy would delete it, and asks first; `foldrun pull` brings it here)")}`);
     if (drifted.length) {
-      console.log(`      ${c.amber("!")} ${drifted.length} file${drifted.length === 1 ? "" : "s"} changed on the platform since your last deploy: ${drifted.slice(0, 5).join(", ")}`);
+      console.log(`      ${c.amber("!")} ${drifted.length} file${drifted.length === 1 ? "" : "s"} changed on the platform since your last ${stamp.pulled ? "pull" : "deploy"}: ${drifted.slice(0, 5).join(", ")}`);
     }
   }
 
@@ -11847,15 +12065,18 @@ async function statusCmd(layout, flags, only) {
 /**
  * `foldrun pull` — the platform's account, into this folder.
  *
- * Safe by default: any local file whose bytes differ from the live ones is
- * listed and NOTHING is written. `--force` writes them. The rule is blunt on
- * purpose — a three-way merge needs a base this tool does not have, and a
- * silent overwrite of an afternoon's work is not worth the convenience.
+ * Safe by default: a file changed on both sides since the last deploy or pull
+ * is listed and NOTHING is written; one changed only here is kept, one changed
+ * only there is taken. With no record of a last time, every file that differs
+ * counts as changed on both. `--force` writes the platform's copy over all.
  */
 async function pullCmd(layout, flags, only) {
-  const { isSourcePath, LIBRARY_KINDS } = await core();
+  const { isSourcePath, LIBRARY_KINDS, accountFiles } = await core();
   const url = remoteUrl(flags);
   if (!url) throw new Error("pull brings a platform's organization down — pass --url, or `foldrun login` first");
+  if (layout.kind === "flat") {
+    throw new Error(`this folder is one project, not an organization folder, and pull would write beside it, never into it — nothing was written. Run \`foldrun pull ${only ?? layout.workspace}\` in an empty folder, put your own changes there, and work from there`);
+  }
   // A bare folder (nothing of foldrun's yet) is the account root itself, as
   // in guideCmd — core reads it as a flat workspace whose account is the
   // PARENT, and pull would write workspaces/, AGENTS.md and CLAUDE.md there.
@@ -11865,14 +12086,29 @@ async function pullCmd(layout, flags, only) {
   const names = (await remoteWorkspaceNames(url, flags)).filter((n) => (only ? n === only : true));
   if (only && !names.length) throw new Error(`no project "${only}" on ${url}`);
 
-  /** @type {{ file: string, content: string | Buffer, same?: (before: string) => boolean }[]} */
+  /** @type {{ file: string, content: string | Buffer, base?: string, runData?: boolean, held?: () => boolean, same?: (before: string) => boolean, unwritten?: (before: string) => boolean }[]} */
   const incoming = [];
   for (const name of names) {
     if (!SAFE_NAME.test(name)) throw new Error(`the platform named a project "${name}", which is not a project name — refusing to write it`);
   }
   const fetched = await Promise.all(names.map((name) => remoteWorkspaceFiles(url, flags, name, isSourcePath)));
+  const stamps = layout.workspacesDir ? readStamps(layout)[url] ?? {} : {};
+  /** Deleted on one side since the last deploy or pull. @type {string[]} */
+  const back = [];
+  /** @type {string[]} */
+  const left = [];
   names.forEach((name, i) => {
-    for (const [rel, content] of fetched[i]) incoming.push({ file: within(path.join(wsRoot, name), rel), content });
+    const base = stamps[name]?.files ?? {};
+    const dir = path.join(wsRoot, name);
+    for (const [rel, content] of fetched[i]) {
+      const file = within(dir, rel);
+      const known = knownThere(stamps[name], rel);
+      incoming.push({ file, content, base: known, runData: RUN_DATA.test(rel), held: () => gitHolds(dir, rel, content, known) });
+      if (base[rel] !== undefined && !fs.existsSync(file)) back.push(path.relative(root, file));
+    }
+    for (const rel of Object.keys(base)) {
+      if (isSourcePath(rel) && !fetched[i].has(rel) && fs.existsSync(within(dir, rel))) left.push(path.relative(root, path.join(dir, rel)));
+    }
   });
   for (const f of await remoteLibrary(url, flags, LIBRARY_KINDS)) {
     if (!LIBRARY_KINDS.includes(f.kind)) throw new Error(`the platform sent a library kind "${f.kind}" this CLI does not know — refusing to write it`);
@@ -11884,13 +12120,26 @@ async function pullCmd(layout, flags, only) {
   // writeAgentFiles puts back below.
   const accountMd = await remoteAccountAgentsMd(url, flags);
   if (accountMd && !accountMd.refused && accountMd.exists) {
-    incoming.push({ file: path.join(root, "AGENTS.md"), content: accountMd.content, same: (before) => sameAccountMd(before, accountMd.content) });
+    incoming.push({ file: path.join(root, "AGENTS.md"), content: accountMd.content, same: (before) => sameAccountMd(before, accountMd.content),
+      // `init`'s own words hold nothing of the person's, as in deployAccountAgentsMd.
+      unwritten: (before) => onlyAgentRules(before) || onlyInitTemplate(before, (name) => accountFiles(name).find((/** @type {{ path: string }} */ f) => f.path === "AGENTS.md")?.content ?? "") });
   }
 
+  /** @type {Set<string>} changed here and not there: this folder's copy stays */
+  const mine = new Set();
+  /** @type {string[]} of those, memory and state: no deploy sends them over the platform's */
+  const onlyHere = [];
   const clashes = incoming.filter((f) => {
     try {
       const before = fs.readFileSync(f.file);
-      return f.same ? !f.same(before.toString("utf8")) : !before.equals(Buffer.from(f.content));
+      if (f.same ? f.same(before.toString("utf8")) || f.unwritten?.(before.toString("utf8")) : before.equals(Buffer.from(f.content))) return false;
+      if (f.base !== undefined && f.base === digest(before)) return false; // changed only there
+      if (f.base !== undefined && flags.force !== true && (f.base === digest(f.content) || f.held?.())) {
+        mine.add(f.file);
+        if (f.runData) onlyHere.push(path.relative(root, f.file));
+        return false;
+      }
+      return true;
     } catch {
       return false; // absent: nothing to clobber
     }
@@ -11899,12 +12148,13 @@ async function pullCmd(layout, flags, only) {
     console.log(`\n  ${c.red("✗")} ${clashes.length} local file${clashes.length === 1 ? "" : "s"} would be overwritten\n`);
     for (const f of clashes.slice(0, 40)) console.log(`    ${c.red("~")} ${path.relative(root, f.file)}`);
     if (clashes.length > 40) console.log(`    ${c.dim(`… and ${clashes.length - 40} more`)}`);
-    console.log(`\n  ${c.dim("commit them, or pull with --force to take the platform's copy")}\n`);
+    console.log(`\n  ${c.dim("nothing was written. Copy yours somewhere safe, pull with --force to take the platform's copy of every file, then put your changes back")}\n`);
     return 1;
   }
 
   let written = 0;
   for (const f of incoming) {
+    if (mine.has(f.file)) continue;
     try {
       const before = fs.readFileSync(f.file);
       if (before.equals(Buffer.from(f.content)) || f.same?.(before.toString("utf8"))) continue;
@@ -11915,11 +12165,22 @@ async function pullCmd(layout, flags, only) {
     fs.writeFileSync(f.file, f.content);
     written++;
   }
+  // The folder now holds these projects' own files: its next deploy is theirs.
+  await deployIdentity(url, flags);
+  names.forEach((name, i) => writeStamp({ accountRoot: root }, url, name, [...fetched[i]].map(([rel, content]) => ({ path: rel, content })), { pulled: true }));
+  for (const name of names) noteLink(path.join(wsRoot, name), url, name);
+  ignoreFoldrunDir(root);
   console.log(
     `\n  ${c.green("✓")} pulled ${names.length} project${names.length === 1 ? "" : "s"} from ${url}  ` +
-      c.dim(`${written} file${written === 1 ? "" : "s"} written, ${incoming.length - written} already current`),
+      c.dim(`${written} file${written === 1 ? "" : "s"} written, ${incoming.length - written - mine.size} already current`),
   );
   console.log(`  ${c.dim(`into ${root}`)}`);
+  if (mine.size) console.log(`  ${c.green("✓")} kept ${mine.size} file${mine.size === 1 ? "" : "s"} you changed here: ${[...mine].slice(0, 5).map((f) => path.relative(root, f)).join(", ")}${mine.size > 5 ? ", …" : ""}`);
+  if (clashes.length) console.log(`  ${c.amber("!")} --force replaced ${clashes.length} file${clashes.length === 1 ? "" : "s"} you had changed here: ${clashes.slice(0, 5).map((f) => path.relative(root, f.file)).join(", ")}${clashes.length > 5 ? ", …" : ""}`);
+  const some = (/** @type {string[]} */ list) => `${list.slice(0, 5).join(", ")}${list.length > 5 ? `, … and ${list.length - 5} more` : ""}`;
+  if (onlyHere.length) console.log(`  ${c.amber("!")} not on the platform: ${some(onlyHere)}. ${c.dim("A deploy keeps the platform's own memory and state, so these edits are only here")}`);
+  if (back.length) console.log(`  ${c.amber("!")} deleted here, brought back: ${some(back)}. ${c.dim("Delete them again and the next deploy asks to delete them there")}`);
+  if (left.length) console.log(`  ${c.amber("!")} deleted on the platform, still here: ${some(left)}. ${c.dim("The next deploy puts them back there; delete them here if you do not want that")}`);
   const rules = writeAgentFiles(root);
   for (const [file, what] of [["AGENTS.md", rules.agentsMd], ["CLAUDE.md", rules.claudeMd]]) {
     if (what === "created" || what === "updated") console.log(`  ${c.green("✓")} ${file} ${c.dim(`${what} — the coding-agent rules, pointing at \`foldrun docs\``)}`);
@@ -12845,12 +13106,28 @@ async function rerunCmd(runId, flags, layout) {
 
 // ----------------------------------------------------------------- guide
 
+/** The dashboard a new sign-in goes to, and the brand it is: --url, else --profile, else the site
+ *  KODER_SITE names, else where this computer is signed in, else the brand's own. */
+function promptApp(/** @type {any} */ flags) {
+  const url = typeof flags.url === "string" ? flags.url : env("FOLDRUN_URL");
+  const site = !url && typeof flags.profile !== "string" && envSite();
+  /** @type {any} */
+  let p = null;
+  try {
+    if (!url && !site) p = chosenProfile(flags);
+  } catch {}
+  const at = url ? normaliseUrl(url) : p ? normaliseUrl(p.app ?? p.url) : wordsBrand().dashboard;
+  // Words and program are the address's: never one brand's program with the other's address.
+  return { app: Object.keys(DASHBOARDS).find((d) => DASHBOARDS[d] === at) ?? at, brand: shownBrand(at, p?.brand) };
+}
+
 /**
  * `foldrun guide` — the coding-agent rules, as Next.js writes them: a short
  * managed block in AGENTS.md telling a coding agent to read the docs that
  * ship with this CLI, and CLAUDE.md importing it. Rewrites the block in
  * place, keeps everything around it. `--check` exits 1 when the block is
- * missing or old (for CI); `--print` writes the block to stdout.
+ * missing or old (for CI); `--print` writes the block to stdout, `--prompt` the
+ * prompt that has a coding agent build the first flow from nothing.
  */
 async function guideCmd(flags, layout) {
   // This computer's coding agents (FOL-495): the skill that tells each how to talk to koder sessions.
@@ -12868,6 +13145,12 @@ async function guideCmd(flags, layout) {
   }
   if (flags.print === true) {
     process.stdout.write(`${agentRulesBlock()}\n`);
+    return 0;
+  }
+  // "Build it with your own coding agent": the prompt to paste into one.
+  if (flags.prompt === true) {
+    const { app, brand } = promptApp(flags);
+    process.stdout.write(`${startPrompt(app, brand)}\n`);
     return 0;
   }
   // An account folder or a flat workspace has an account root; a bare
@@ -12920,7 +13203,13 @@ async function docsCmd(positional, flags) {
     const near = docPages().filter((p) => p.slug.includes(slug) || p.title.toLowerCase().includes(slug.toLowerCase())).map((p) => p.slug);
     throw new Error(`no page "${slug}"${near.length ? ` — did you mean ${near.join(", ")}?` : ""} — \`foldrun docs\` lists them`);
   }
-  process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+  // Its prompt is `guide --prompt`'s: this sign-in's address and brand, not the page's own.
+  let shown = text;
+  if (slug.replace(/\.md$/, "") === "coding-agents") {
+    const { app, brand } = promptApp(flags);
+    shown = text.replace(startPromptText(), () => startPrompt(app, brand));
+  }
+  process.stdout.write(shown.endsWith("\n") ? shown : `${shown}\n`);
   return 0;
 }
 
@@ -13008,6 +13297,7 @@ const TRIGGER_REASON = {
   throttled: ["inside the window", "throttle:"],
   debounced: ["held for the burst", "debounce:"],
   quarantined: ["flow switched off", "disable_after:"],
+  "missing-secrets": ["secrets not set", "secrets:"],
   paused: ["work is done, paused", "pause_when:"],
   halted: ["paused by a person", "organization or project pause"],
   "overlap-skipped": ["previous run still live", "overlap: skip"],
@@ -13027,7 +13317,7 @@ function printTriggerEvents(events, limit) {
   console.log(`\n  ${c.bold("every decision, newest first")}${events.length > shown.length ? c.dim(` (${shown.length} of ${events.length} — --limit <n> for more)`) : ""}`);
   for (const e of shown) {
     const [label, key] = TRIGGER_REASON[e.outcome] ?? [String(e.outcome), ""];
-    const tone = e.outcome === "started" ? c.green : e.outcome === "quarantined" || e.outcome === "failed" || e.outcome === "halted" ? c.red : c.dim;
+    const tone = e.outcome === "started" ? c.green : e.outcome === "quarantined" || e.outcome === "missing-secrets" || e.outcome === "failed" || e.outcome === "halted" ? c.red : c.dim;
     console.log(`    ${c.dim(triggerStamp(e.t))}  ${pad(String(e.flow ?? ""), w)}  ${tone(label)}${key ? c.dim(` (${key})`) : ""}  ${c.dim(firstLine(e.detail ?? "", 90))}`);
   }
 }
@@ -19581,8 +19871,10 @@ async function flowShowCmd(positional, flags, layout) {
   if (!flow) throw new Error("which flow? `foldrun flow show <flow>` (--to <project> for the deployed one)");
   const desk = await openDesk(flags, layout, `flow show ${flow}`, flow);
   const rel = await flowFileOf(desk, flow);
-  const { f, agents, asking, problems } = await inTree(desk, desk.files, async (dir) => {
-    const { listAgents, parseFlow, askingStepHooks } = await core();
+  const { f, agents, asking, needs, problems } = await inTree(desk, desk.files, async (dir) => {
+    const { listAgents, parseFlow, askingStepHooks, ...rest } = await core();
+    /** @type {any} A core from before this function has none, and nothing is printed. */
+    const { flowSecretsReader } = rest;
     const agents = listAgents("default", "workspace");
     const f0 = parseFlow(path.basename(rel), desk.files.get(rel));
     return {
@@ -19590,9 +19882,15 @@ async function flowShowCmd(positional, flags, layout) {
       agents,
       // FOL-792: which step hooks of each agent may hold a call for a person (`can: [ask]`).
       asking: new Map([...new Set(f0.steps.filter((s) => !s.subflow).map((s) => s.agent))].map((a) => [a, askingStepHooks("default", "workspace", a)])),
+      needs: flowSecretsReader?.("default", "workspace")(f0)?.needed ?? [],
       problems: (await checkProblems(dir, flags)).problems,
     };
   });
+
+  // Which of them are set is the platform's to say: it holds the vault.
+  const secrets = desk.platform
+    ? await remoteCall(desk.url, flags, `/v1/projects/${enc(desk.ws)}/flows`).then((b) => (b.flows ?? []).find((x) => x.name === f.name)?.secrets ?? null, () => null)
+    : null;
 
   // Colour only for a person: piped, it is plain text a script can read.
   const tty = process.stdout.isTTY === true && !process.env.NO_COLOR;
@@ -19631,6 +19929,11 @@ async function flowShowCmd(positional, flags, layout) {
   console.log(`\n  ${p.bold(f.name)}  ${p.dim(`${rel} · ${desk.label}`)}`);
   console.log(`  ${p.dim("trigger")}  ${trigger}${extras.length ? p.dim(`  · ${extras.join(" · ")}`) : ""}`);
   if (f.metadata) console.log(`  ${p.dim("metadata")}  ${keepData(plainText(JSON.stringify(f.metadata)))}`);
+  if (secrets?.missing?.length) {
+    const n = secrets.missing.length;
+    console.log(`  ${p.dim("secrets")}  ${p.amber(`${n} thing${n === 1 ? "" : "s"} left: ${secrets.missing.join(", ")}`)}${p.dim(` · foldrun secrets set ${secrets.missing[0]} --to ${desk.ws}`)}`);
+  } else if (secrets?.needed?.length) console.log(`  ${p.dim("secrets")}  ${secrets.needed.join(", ")}${p.dim(" · all set")}`);
+  else if (!desk.platform && needs.length) console.log(`  ${p.dim("secrets")}  needs ${needs.join(", ")}`);
   for (const x of atFlow) console.log(`  ${mark(x)}`);
   // FOL-792: a deployed copy brings its project's files only, not the account's AGENTS.md or library.
   if (desk.platform) console.log(`  ${p.dim("hook may ask: from this project's hooks only; the organization's AGENTS.md and library hooks are not read here")}`);
@@ -41220,6 +41523,20 @@ async function assistantHistoryCmd(url, flags) {
   return 0;
 }
 
+/** The values the assistant asks you for, each with the command that sets it.
+ *  The value is typed at that command's own prompt, never to the assistant.
+ *  @param {{ name: string, label: string, how: string }[] | undefined} setup @param {string} ws */
+function printSetup(setup, ws) {
+  if (!setup?.length) return;
+  console.log(`  ${c.bold("to set")}`);
+  for (const s of setup) {
+    console.log(`  ${s.label} ${c.dim(`(${s.name})`)}`);
+    console.log(String(s.how).split("\n").map((l) => `    ${l}`).join("\n"));
+    console.log(`    foldrun secrets set ${s.name} --to ${ws}`);
+  }
+  console.log();
+}
+
 /** `foldrun assistant show <id>` — one kept conversation, whole. */
 async function assistantShowCmd(url, flags, id) {
   const d = await remoteCall(url, flags, `/v1/assistant/conversations/${enc(id)}`);
@@ -41233,6 +41550,7 @@ async function assistantShowCmd(url, flags, id) {
     console.log(`${String(m.content).split("\n").map((l) => `    ${l}`).join("\n")}\n`);
   }
   if ((d.files ?? []).length) console.log(`  ${c.dim(`${d.files.length} proposed file${d.files.length === 1 ? "" : "s"} not saved: ${d.files.map((f) => f.path).join(", ")}`)}\n`);
+  printSetup(d.setup, d.project ?? d.workspace);
   return 0;
 }
 
@@ -41279,6 +41597,11 @@ async function assistantCmd(positional, flags, layout) {
   let files = [];
   /** @type {{ where: string, message: string, level: string }[]} */
   let issues = [];
+  /** The values it asked for and the flow they are for, sent back with each message.
+   *  @type {{ name: string, label: string, how: string }[]} */
+  let setup = [];
+  /** @type {string | null} */
+  let flow = null;
   /** The kept conversation this one continues; null until the first reply. */
   let conversation = typeof flags.conversation === "string" ? flags.conversation : null;
   if (conversation) {
@@ -41286,6 +41609,8 @@ async function assistantCmd(positional, flags, layout) {
     const kept = await remoteCall(url, flags, `/v1/assistant/conversations/${enc(conversation)}`);
     messages = (kept.messages ?? []).map((m) => ({ role: m.role, content: m.content }));
     files = kept.files ?? [];
+    setup = kept.setup ?? [];
+    flow = kept.flow ?? null;
     if (!ws) ws = (kept.project ?? kept.workspace);
     if (!flags.json) console.log(`\n  ${c.dim(`carrying on "${kept.title}" in ${(kept.project ?? kept.workspace)} — ${messages.length} message${messages.length === 1 ? "" : "s"}`)}`);
   }
@@ -41310,7 +41635,7 @@ async function assistantCmd(positional, flags, layout) {
         flags,
         `/v1/projects/${enc(ws)}/assistant`,
         // --page: what the dashboard sends as the page you are on ("flows — daily.md").
-        { method: "POST", body: JSON.stringify({ messages, files: files.map(({ path: p, content }) => ({ path: p, content })), ...(conversation ? { conversation } : {}), ...(typeof flags.page === "string" && flags.page.trim() ? { page: flags.page.trim() } : {}) }) },
+        { method: "POST", body: JSON.stringify({ messages, files: files.map(({ path: p, content }) => ({ path: p, content })), ...(setup.length ? { setup, flow } : {}), ...(conversation ? { conversation } : {}), ...(typeof flags.page === "string" && flags.page.trim() ? { page: flags.page.trim() } : {}) }) },
         { seconds: Math.max(timeoutSeconds(flags), 300) },
       );
     } catch (err) {
@@ -41320,6 +41645,8 @@ async function assistantCmd(positional, flags, layout) {
     messages.push({ role: "assistant", content: d.reply ?? "" });
     files = d.files ?? [];
     issues = d.issues ?? [];
+    setup = d.setup ?? [];
+    flow = d.flow ?? null;
     proposedWs = (d.project ?? d.workspace) ?? null;
     if (typeof d.conversation === "string" && d.conversation) conversation = d.conversation;
     if (flags.json) {
@@ -41337,6 +41664,7 @@ async function assistantCmd(positional, flags, layout) {
       console.log(`  ${c.dim(`${k(u.inputTokens)} tokens in${share} · ${k(u.outputTokens)} out${paid ? ` · ${paid}` : ""}`)}\n`);
     }
     if (proposedWs) console.log(`  ${c.bold("new project")} ${proposedWs.name} ${c.dim(`— ${proposedWs.purpose}`)}\n`);
+    printSetup(setup, ws);
     await showFiles();
   };
 
@@ -41445,6 +41773,8 @@ async function assistantCmd(positional, flags, layout) {
       messages = [];
       files = [];
       issues = [];
+      setup = [];
+      flow = null;
       conversation = null;
       console.log(`  ${c.dim("a new conversation")}\n`);
       continue;

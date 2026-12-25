@@ -44,9 +44,10 @@ export const SITE_NAMES = Object.freeze(Object.values(BRANDS).map((b) => b.site)
 /** The brand a site name, brand id or an address on a brand's own host names; null for anything else. */
 export function brandOfSite(/** @type {unknown} */ word) {
   if (typeof word !== "string") return null;
-  const w = word.trim().toLowerCase();
+  // Written as an address (https://cloudagent.ir/): the site it is, or the brand whose host it is.
+  const w = word.trim().toLowerCase().replace(/^https:\/\/(?:www\.)?([^/?#]+)\/?$/, "$1");
   for (const b of Object.values(BRANDS)) if (w === b.site || w === b.id) return /** @type {BrandId} */ (b.id);
-  return null;
+  return /^https:\/\//i.test(word.trim()) ? brandOfUrl(word.trim()) : null;
 }
 
 /** Whether koder may use a brand's platform: it has an API address built into routes.mjs. */

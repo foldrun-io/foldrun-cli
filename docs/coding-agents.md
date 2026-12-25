@@ -38,6 +38,7 @@ Build me an agent on foldrun and put it live. Follow these steps in order, in my
 
 The dashboard has the same prompt with your own words, project and address
 filled in: beside the box on the first screen, under **New project**, and on a
+<<<<<<< HEAD
 project with no flow yet.
 
 Use your own coding agent for bigger work on your computer, with your own
@@ -45,6 +46,16 @@ tools and git. Use [Ask AI](assistant) for a small change, or with nothing
 installed. To go from Ask AI to your computer, run `foldrun pull <project>`
 in an empty folder before you change anything: it brings what was saved in the
 browser, which a deploy from an older copy would replace. To go the other way, deploy first: Ask AI sees
+||||||| 166dcd68
+=======
+project with no flow yet. `foldrun guide --prompt` prints it too.
+
+Use your own coding agent for bigger work on your computer, with your own
+tools and git. Use [Ask AI](assistant) for a small change, or with nothing
+installed. To go from Ask AI to your computer, run `foldrun pull <project>`
+before you change anything: it brings what was saved in the browser and keeps
+the files only you changed. To go the other way, deploy first: Ask AI sees
+>>>>>>> feat/first-result
 only what is on the platform.
 
 ## The loop
