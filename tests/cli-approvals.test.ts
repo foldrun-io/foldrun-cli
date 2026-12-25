@@ -754,3 +754,65 @@ test("approvals shows a gate's id", async () => {
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /gate sg-00000000000000a1/);
 });
+
+// ---- FOL-794: agent.before hooks hold an agent's start (hg-…).
+
+const HG = "hg-00000000000000a1";
+const startHeld = (extra: object = {}) => ({
+  id: "run-s", flow: "send", status: "awaiting-approval", startedAt: "2026-12-24T09:59:00.000Z", finishedAt: null,
+  steps: [{ agent: "sender", group: 1, status: "awaiting-approval", attempts: 1, costUsd: null, events: [], result: null, instruction: "send it",
+    gate: { id: HG, openedAt: "2026-12-24T10:00:00.000Z", kind: "hook", asks: [{ hook: "big-send", reason: "goes to 240 people", digest: "d" }] }, ...extra }],
+});
+const startRoutes = (run: object) => ({
+  "/v1/projects": () => WORKSPACES,
+  "/v1/projects/blog-desk/runs/run-s": () => run,
+  "POST /v1/projects/blog-desk/runs/run-s/approve": () => ({ ok: true, decision: "approve", at: [0] }),
+});
+
+test("a start a hook holds: approvals says which hook and why, and approve and reject name its id", async () => {
+  // One that waited on an event first is still a person's now.
+  for (const run of [startHeld(), startHeld({ waitFor: "event" })]) {
+    const s = await serve({ ...startRoutes(run), "/v1/approvals": () => ({ approvals: [{ project: "blog-desk", runId: "run-s", flow: "send", at: 0, agent: "sender", question: "big-send: goes to 240 people", asked: false, startedAt: run.startedAt, waitingSince: run.startedAt, gate: HG, hooks: [{ hook: "big-send", reason: "goes to 240 people" }] }] }) });
+    try {
+      const list = await at(s.url, "approvals");
+      assert.equal(list.code, 0, list.out);
+      assert.match(list.out, new RegExp(`not started, held by a hook · gate ${HG}`));
+      assert.match(list.out, /big-send: goes to 240 people/);
+      const unsure = await at(s.url, "approve", "run-s", "--to", "blog-desk", "--gate", HG);
+      assert.notEqual(unsure.code, 0, "no terminal and no --yes sends nothing");
+      assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
+      for (const more of [["--gate", HG], []]) {
+        const ok = await at(s.url, "approve", "run-s", "--to", "blog-desk", "--yes", "--note", "test list", ...more);
+        assert.equal(ok.code, 0, ok.out);
+        assert.match(ok.out, /held by hook big-send: goes to 240 people/);
+        assert.deepEqual(JSON.parse(s.seen.at(-1)!.body), { decision: "approve", note: "test list", gate: HG, step: 0 });
+      }
+      const no = await at(s.url, "reject", "run-s", "--to", "blog-desk", "--gate", HG);
+      assert.equal(no.code, 0, no.out);
+      assert.equal(JSON.parse(s.seen.at(-1)!.body).gate, HG);
+      const event = await at(s.url, "approve", "run-s", "--to", "blog-desk", "--yes", "--payload", "{}");
+      assert.notEqual(event.code, 0, "no payload releases it");
+    } finally {
+      s.close();
+    }
+  }
+});
+
+test("foldrun run here: only typing approve starts it; no terminal, or approvers:, refuses it", async () => {
+  const { answerStartGate } = await import("../src/commands.mjs");
+  const go = async (io: { tty: boolean; ask?: (q: string) => Promise<string> }, approvers: string[] = [], fails = false) => {
+    const sent: any[] = [];
+    const lib = { loadFlow: () => ({ approvers }), decideApproval: async (...a: any[]) => { if (fails) throw new Error("already answered"); sent.push(a); } };
+    return { said: await answerStartGate(startHeld(), lib, io), sent };
+  };
+  const typed = (text: string) => ({ tty: true, ask: async () => text });
+  const yes = await go(typed(" Approve "));
+  assert.equal(yes.said, "approved");
+  assert.equal(yes.sent[0][2], "run-s");
+  assert.equal(yes.sent[0][3].gate, HG);
+  assert.equal(yes.sent[0][3].local, true);
+  for (const word of ["", "y", "yes", "a"]) assert.equal((await go(typed(word))).sent[0][3].decision, "reject", word);
+  assert.equal((await go({ tty: false })).sent[0][3].decision, "reject");
+  assert.equal((await go(typed("approve"), ["ana@example.com"])).sent[0][3].decision, "reject");
+  assert.equal((await go(typed("approve"), [], true)).said, "stuck");
+});
