@@ -52,6 +52,14 @@ For hosted models, open **Settings → Models** or run
 USD per million tokens before choosing. A family follows its current default.
 A pinned version stays fixed. If it retires, choose another enabled version.
 
+A new Claude model opens by itself for direct Claude calls paid by a
+subscription, usually within a day of Anthropic listing it. Until it has its
+own price it costs the same as the newest priced model of its family, and is
+marked as such in the list; that price may change. There, a bare family name
+such as `opus` runs the new model. Cloud runs, agents and calls paid from
+top-ups keep the newest model with its own price, and naming the new one
+there is refused with `model_unavailable` when no route can serve it.
+
 Eligible direct Claude calls (including local koder) use subscription credit
 on the login pool. Once that credit runs out, the key and organization must
 allow wallet spending. Cloud runs, agents, flows, eval judges,

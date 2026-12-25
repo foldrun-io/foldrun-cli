@@ -23,13 +23,13 @@ There are three ways in, and they serve the same tools:
 
 In claude.ai: **Settings → Connectors → Add custom connector**, name it
 foldrun, and give it the MCP address on your dashboard's address (where
-you sign in — `https://dash.foldrun.dev/v1/mcp` on dev):
+you sign in — `https://dash.foldrun.io/v1/mcp`):
 
 ```
 https://<your dashboard>/v1/mcp
 ```
 
-The API's address (`https://api.foldrun.dev/v1/mcp`) works too, for an app
+The API's address (`https://api.foldrun.io/v1/mcp`) works too, for an app
 that signs in and with an API key in a header alike: the app is sent to the
 dashboard to sign in, and the token works at both addresses.
 
