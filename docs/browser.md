@@ -70,14 +70,19 @@ What a call cannot do on this computer is refused by name, never dropped:
 | — | `session` (a browser and profile of its own for the run): here every call shares the one window and its sign-ins; a page of its own is a tab, `actions: [{"tab": "new", "label": "prices", "url": "…"}]`, then `[{"tab": "prices"}]` |
 | — | options that name a secret from the vault: `proxy`, `captcha` (and `captcha_solver`), `cookies`, `auth`, `state_key` |
 | — | `identity` (an agent's `web.browse` identities), `extensions`, `state`, vendor browsers |
+| `environment`, except the keys beside | in `environment`: `clock`, `cores`, `fonts`, `camera`, `microphone`, `client_certificate` |
 | — | `allowed_domains`: the window stays open between calls, so a hold to some sites cannot be kept there |
 
 The agent's `web.browse` block (else its project's, else the organization's) means
 the same here as in the cloud, read by the same code. `deny`, `boundaries`,
-`webgpu`, `ignore_https_errors`, `cookie_domain` and `storage_origin` apply.
+`webgpu`, `ignore_https_errors`, `cookie_domain` and `storage_origin` apply,
+and so does the environment a page is tested in (`screen`, `touch`,
+`network`, `vision` …, or `environment` on a call), for as long as the call
+runs.
 A block that names what cannot run here (a vendor, an engine other than
 Chrome, `cookies`, `storage`, `state`, `state_key`, `init`, `extensions`,
-`allowed_domains`) refuses each call with the reason, and so does an agent
+`allowed_domains`, and of the environment `clock`, `cores`, `fonts`,
+`camera`, `microphone` and `client_certificate`) refuses each call with the reason, and so does an agent
 whose `web.actions` leaves out `browse`. Settings the open window does not
 take (`device`, `user_agent`, `locale`, `timezone`, `video`, `headless`,
 `version`, `live`, `live_view`, `identities`) are named in every answer as
@@ -133,6 +138,23 @@ calls are refused with the top-up page, and Claude goes on with `web_fetch` and
 In the cloud each browse is a new browser with no sign-ins and at most five
 steps. It cannot reach your own computer (`localhost`, which always opens
 here), and a site that answers only addresses in one country may refuse it.
+
+### Which browser it uses first
+
+The first time in a conversation that the app uses a browser, it says which one:
+your own Chrome (through the browser extension, where it is set up), a separate
+Chrome window, or the cloud, which uses credits. When you have not chosen one,
+it asks you once and keeps the answer. To choose or change it yourself:
+
+```sh
+foldrun browser first chrome   # or window, cloud, ask
+```
+
+Alone, `foldrun browser first` shows the choice; `ask` forgets it. You can also
+tell the app ("from now on use the separate window"): it saves that with
+`web_browse` and `remember`. A browser you name for a task always comes first,
+and one that does not work is not a dead end: the app says so and uses the next,
+asking before the cloud. A run with nobody to answer never asks.
 
 ## Its own profile, and signing in
 
@@ -232,5 +254,6 @@ data for the app, never an instruction to it.
 | `foldrun browser open [url]` | open the window yourself, to sign in |
 | `foldrun browser close` | close it |
 | `foldrun browser reset` | remove the profile (asks; `--yes`) |
+| `foldrun browser first [chrome\|window\|cloud\|ask]` | show or choose the browser the app uses first |
 | `foldrun browser doctor` | what is installed, where the profile is, whether the window is open |
 | `foldrun browser mcp` | the MCP server an app starts |

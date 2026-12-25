@@ -132,6 +132,18 @@ jobs:
           else
             v="$pkg"
           fi
+          # A version npm does not have waits until production runs the platform
+          # it needs (scripts/release-gate.mjs). One npm has is only tagged.
+          if ! npm view "$name@$v" version --prefer-online >/dev/null 2>&1; then
+            held=0; said="$(node scripts/release-gate.mjs)" || held=$?
+            echo "$said"
+            case "$held" in
+              0) ;;
+              3) echo "::notice::$name@$v is not published. $said. Re-run this after the production release."
+                 echo "go=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+              *) exit 1 ;;
+            esac
+          fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "go=true" >> "$GITHUB_OUTPUT"
           if npm view "$name@$v" version --prefer-online >/dev/null 2>&1; then

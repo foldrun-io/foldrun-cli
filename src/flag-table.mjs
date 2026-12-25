@@ -84,6 +84,7 @@ export const FLAGS_BY_COMMAND = Object.freeze({
   "status": "days history json platform profile quiet step timeout token url",
   "stop": "agent dry-run flow from instruction local profile quiet since status step task timeout to token until url wait yes",
   "storage": "all as dry-run engine expires file force forever into json lang limit no-references no-write ocr out preview profile project quiet step task timeout to token ttl url wait yes",
+  "support": "before category close file json limit ls message no open out profile quiet reopen severity show solved status step timeout token url write yes",
   "switch": "step",
   "talk": "file json key lang max mic no-beep plain silence step url",
   "text": "engine force json lang media no-write ocr out profile project quiet step timeout to token url wait",

@@ -28,7 +28,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { tryFileLock } from "./credentials.mjs";
 import { otherListeners } from "./code-trace.mjs";
-import { raiseWindow, turnDid, turnDone, turnScripts } from "./browser-turn.mjs";
 
 /** When browse.mjs names no version (an older gallery), the runner image's. */
 export const PLAYWRIGHT_FALLBACK = "1.63.0";
@@ -145,13 +144,37 @@ export function windowSetting(/** @type {{ home: string }} */ paths) {
   }
 }
 
+/** The browser the person's AI app should normally use (owner, 25 Dec 2026), or null: not chosen, so the app asks once.
+ *  chrome: their own, through the extension. window: the one here. cloud. app: Claude Desktop's pane, which only the
+ *  setup script turns on. A preference, never a wall. */
+export const FIRST_BROWSERS = /** @type {const} */ ({ chrome: "your own Chrome, through the extension", window: "a separate Chrome window on this computer", cloud: "a browser in the cloud, on your credits", app: "the browser pane of the Claude app" });
+
+/** Read fresh each time: another app or a terminal may have changed it. @returns {keyof typeof FIRST_BROWSERS | null} */
+export function firstBrowser(/** @type {{ home: string }} */ paths) {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(paths.home, "settings.json"), "utf8"))?.first;
+    return Object.hasOwn(FIRST_BROWSERS, v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Save the choice; "ask" forgets it (throws when it could not be written). */
+export function setFirstBrowser(/** @type {{ home: string }} */ paths, /** @type {string} */ v) {
+  saveSetting(paths, { first: v === "ask" ? undefined : v });
+}
+
 /** Save the window setting (throws when it could not be written). */
 export function setWindowSetting(/** @type {{ home: string }} */ paths, /** @type {"shown" | "hidden"} */ v) {
+  saveSetting(paths, { window: v });
+}
+
+function saveSetting(/** @type {{ home: string }} */ paths, /** @type {Record<string, string | undefined>} */ change) {
   const f = path.join(paths.home, "settings.json");
   let cur = {};
   try { cur = JSON.parse(fs.readFileSync(f, "utf8")) ?? {}; } catch {}
   fs.mkdirSync(paths.home, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(f, JSON.stringify({ ...cur, window: v }, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(f, JSON.stringify({ ...cur, ...change }, null, 2) + "\n", { mode: 0o600 });
 }
 
 /** The environment one call runs with; `label` names who drives it (FOL-451). */
@@ -892,7 +915,7 @@ const textResult = (text, isError = false) => ({ content: [{ type: "text", text 
  * One tool call → its MCP result.
  * @param {{ browse: string, paths: ReturnType<typeof browserPaths> }} ctx
  */
-export async function callTool(ctx, name, args = {}, { sleep = (ms) => new Promise((r) => setTimeout(r, Math.ceil(ms))), now = () => Date.now(), raise = raiseWindow } = {}) {
+export async function callTool(ctx, name, args = {}, /** @type {{ sleep?: (ms: number) => Promise<any>, now?: () => number, raise?: typeof import("./browser-turn.mjs").raiseWindow }} */ { sleep = (ms) => new Promise((r) => setTimeout(r, Math.ceil(ms))), now = () => Date.now(), raise } = {}) {
   const live = ["--live", "true"];
   switch (name) {
     case "browser_open": {
@@ -967,9 +990,18 @@ async function probe(ctx, args, look = "") {
   }
 }
 
+const WAIT_FIELDS = /** @type {any} */ (TOOLS.find((t) => t.name === "browser_wait_for_person")).inputSchema.properties;
+
 const CLOSED = "the person closed the Chrome window — ask them whether they finished, then browser_open the page again (logins they made are kept)";
 
-async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
+async function waitForPerson(ctx, args, { sleep, now, raise: raised }) {
+  // Loaded for this one tool, not at the start of every session.
+  const { raiseWindow, turnDid, turnDone, turnScripts } = await import("./browser-turn.mjs");
+  const raise = raised ?? raiseWindow;
+  // Claude Desktop calls a tool before it has read its fields: it sent `message`, and the bar said only "Your turn:
+  // your part" (25 Dec 2026). Another field is not used as the reason: it may hold a name or a password, and the page
+  // can read the bar.
+  if (typeof args.reason !== "string" || !args.reason.trim()) return textResult(`browser_wait_for_person needs reason: ${WAIT_FIELDS.reason.description}. Nothing was shown to the person yet; call it again with a reason.`, true);
   const timeout = Math.min(900, Math.max(15, Number(args.timeout_seconds) || 300)) * 1000;
   if (!(await windowOpen(ctx.paths))) return textResult("the Chrome window is not open — browser_open the page to hand over first", true);
   // The page's own bar says whose turn it is: the program's label would say "done — waiting for the next step" there.
@@ -991,7 +1023,7 @@ async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
   const shown = windowSetting(ctx.paths) !== "hidden";
   if (shown) await toFront(ctx.paths, first.url, raise);
   const start = first.url;
-  const reason = args.reason ?? "their part";
+  const { reason } = args;
   let last = first;
   const deadline = now() + timeout;
   while (now() < deadline) {
@@ -1013,7 +1045,7 @@ async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
     if (how) return over(p, `${how} (${reason}) — on ${p.url}`);
   }
   if (last.turn) await runBrowse(quiet, ["--live", "true", "--actions", JSON.stringify([{ eval: end }])], { timeoutMs: 30_000 });
-  return textResult(`still waiting after ${Math.round(timeout / 1000)}s for: ${args.reason ?? "the person"}. So far ${turnDid(last.turn)}; the page is ${last.url}.${shown ? "" : " The window is set to run hidden, so they cannot see it: `foldrun browser window shown`, then open the page again."} Ask them in the chat whether they are done or stuck; call this again to keep waiting.`);
+  return textResult(`still waiting after ${Math.round(timeout / 1000)}s for: ${reason}. So far ${turnDid(last.turn)}; the page is ${last.url}.${shown ? "" : " The window is set to run hidden, so they cannot see it: `foldrun browser window shown`, then open the page again."} Ask them in the chat whether they are done or stuck; call this again to keep waiting.`);
 }
 
 /** The window in front of the other programs, on the tab the person is asked to use. Never fails. */
@@ -1111,6 +1143,24 @@ export function localWebDefinition(browse, readFront) {
 // headers, permissions and geolocation to it, so the context's own settings (device, user_agent, locale,
 // timezone, video) are not applied to the window kept open here; the locks are, by request routing.
 const BLOCK_HERE = ["deny", "boundaries", "webgpu", "ignore_https_errors", "cookie_domain", "storage_origin"];
+/** Keys of the browser's environment (core BROWSE_ENVIRONMENT) the window kept open here cannot be given. */
+const ENVIRONMENT_CLOUD = {
+  clock: "is set before a page opens, and the window on this computer is open already",
+  cores: "is given to a browser as it starts, and the window on this computer is open already",
+  fonts: "are installed for one browser on foldrun's Linux machines",
+  client_certificate: "uses a secret from foldrun's vault, which this computer does not have",
+  client_certificate_origin: "goes with client_certificate, a secret from foldrun's vault",
+  // The window is the person's own to use too: every site they open in it would meet the test device.
+  camera: "would replace the camera in the window you use yourself",
+  microphone: "would replace the microphone in the window you use yourself",
+};
+/** @param {unknown} env @returns {string | null} */
+function environmentNotHere(env) {
+  let o = env;
+  if (typeof o === "string") { try { o = JSON.parse(o); } catch { return null; } } // the browse program says what is wrong with it
+  const k = o && typeof o === "object" ? Object.keys(ENVIRONMENT_CLOUD).find((key) => key in /** @type {object} */ (o)) : undefined;
+  return k ? `${k} ${/** @type {Record<string, string>} */ (ENVIRONMENT_CLOUD)[k]} — browse in the cloud for it` : null;
+}
 /** Settings this computer cannot honour, and why: a call is refused while the agent's block names one. */
 const BLOCK_CLOUD = {
   cookies: "a vault secret's sign-in cookies — this computer has no vault; sign in in the window instead",
@@ -1158,6 +1208,12 @@ export function localBrowseBlock(read, toEnv) {
     }
     if (k in BLOCK_CLOUD) return { problem: `this agent's web.browse ${k} is ${/** @type {Record<string, string>} */ (BLOCK_CLOUD)[k]} — it runs in the cloud, not on this computer` };
     if (k in BLOCK_NOTED) { notes.push(/** @type {Record<string, string>} */ (BLOCK_NOTED)[k]); continue; }
+    if (k === "environment") {
+      const no = environmentNotHere(v);
+      if (no) return { problem: `this agent's web.browse ${no}` };
+      kept[k] = v;
+      continue;
+    }
     if (BLOCK_HERE.includes(k)) kept[k] = v;
     else return { problem: `this agent's web.browse ${k} is not known on this computer — browse in the cloud for it` };
   }
@@ -1178,11 +1234,13 @@ export function localWebArgv(input, def) {
     const why = notHere(k, def.help[k] ?? "");
     if (why) return { problem: why };
     if (!def.names.includes(k)) return { problem: `web action=browse does not take ${k}` };
+    const no = k === "environment" ? environmentNotHere(v) : null;
+    if (no) return { problem: `environment: ${no}` };
     if ((k === "browser" || k === "engine") && !/^(chrome|chromium)$/i.test(String(v))) return { problem: `${k}: ${String(v)} — this computer drives Google Chrome; ${String(v)} runs in the cloud` };
     if (k === "browser" || k === "engine") continue;
     if (k === "live" && String(v) !== "true" && String(v) !== "end") return { problem: "live: on this computer the page always stays open between calls (true); end closes the window" };
     if (k === "live") continue;
-    const value = k === "actions" && typeof v !== "string" ? JSON.stringify(humanise(/** @type {any[]} */ (Array.isArray(v) ? v : [v]))) : String(v);
+    const value = k === "actions" && typeof v !== "string" ? JSON.stringify(humanise(/** @type {any[]} */ (Array.isArray(v) ? v : [v]))) : k === "environment" && typeof v === "object" ? JSON.stringify(v) : String(v);
     argv.push(`--${k}`, value);
   }
   const ending = String(input?.live ?? "") === "end";
@@ -1197,6 +1255,10 @@ export function localWebArgv(input, def) {
  */
 export async function runLocalWeb(ctx, argv, { signal, timeoutMs = 180_000, env = {} } = {}) {
   if (signal?.aborted) return { code: 1, stdout: "", stderr: "stopped before it started\n", timedOut: false, started: false };
+  // The browse program comes from the platform: one from before the environment would drop it without a word.
+  if (env.FOLDRUN_BROWSER_ENVIRONMENT && !fs.readFileSync(ctx.browse, "utf8").includes("FOLDRUN_BROWSER_ENVIRONMENT")) {
+    return { code: 1, stdout: "", stderr: `not run: this agent's web.browse sets ${Object.keys(JSON.parse(env.FOLDRUN_BROWSER_ENVIRONMENT)).join(", ")}, which the platform's browse tool does not know yet\n`, timedOut: false, started: false };
+  }
   // A link in what a call may upload from or write to could point anywhere on this computer (Codex).
   // The whole of work/: a call may upload from, or download to, anywhere in it. Looked at under the window's
   // lock, right before the call: no other call is writing there then (FOL-580).
@@ -1548,6 +1610,15 @@ export async function browserCmd(positional, flags, deps) {
       return 0;
     }
 
+    case "first": {
+      if (arg !== undefined && arg !== "ask" && !Object.hasOwn(FIRST_BROWSERS, arg)) throw new Error("`foldrun browser first` takes chrome (your own Chrome), window (a separate Chrome window), cloud (uses credits) or ask (Claude asks you once)");
+      if (arg !== undefined) setFirstBrowser(paths, arg);
+      const now = firstBrowser(paths);
+      console.log(`\n  ${arg === undefined ? "" : `${c.green("✓")} `}Claude first uses ${now ? `${c.bold(now)} ${c.dim(`— ${FIRST_BROWSERS[now]}`)}` : `${c.bold("ask")} ${c.dim("— nothing chosen: it asks you once, then keeps the answer")}`}`);
+      console.log(`  ${c.dim("foldrun browser first chrome | window | cloud | ask — a browser you name for a task comes before it")}\n`);
+      return 0;
+    }
+
     case "doctor":
     case "status":
     case undefined: {
@@ -1564,12 +1635,13 @@ export async function browserCmd(positional, flags, deps) {
       console.log(`  ${c.dim("·")} profile            ${live?.root ?? paths.chrome}${live && live.root !== paths.chrome ? c.amber("  (temp folder: this platform's browser program predates a fixed profile)") : ""}`);
       const open = await windowOpen(paths);
       console.log(`  ${c.dim("·")} shown              ${windowSetting(paths)} ${c.dim("(foldrun browser window shown | hidden)")}`);
+      console.log(`  ${c.dim("·")} Claude first uses  ${firstBrowser(paths) ?? "ask"} ${c.dim("(foldrun browser first chrome | window | cloud | ask)")}`);
       console.log(`  ${c.dim("·")} window             ${open ? `open ${c.dim(`(pid ${live?.pid})`)}` : live?.alive ? `closed ${c.dim("(Chrome still running with no window; the next call opens one)")}` : "closed"}`);
-      console.log(`\n  ${c.dim("verbs: setup, open [url], close, reset, mcp — `foldrun browser --help`")}\n`);
+      console.log(`\n  ${c.dim("verbs: setup, open [url], close, reset, first, mcp — `foldrun browser --help`")}\n`);
       return chrome && p.browse && have === want ? 0 : 1;
     }
 
     default:
-      throw new Error(`\`foldrun browser ${verb}\` — the verbs are setup, open [url], close, reset, window, doctor and mcp`);
+      throw new Error(`\`foldrun browser ${verb}\` — the verbs are setup, open [url], close, reset, window, first, doctor and mcp`);
   }
 }

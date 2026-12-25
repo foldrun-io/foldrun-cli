@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, onlyInitTemplate, startPrompt, startPromptText, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
-import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput, windowFor, letGoWindow, clientBadge } from "./browser.mjs";
+import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, firstBrowser, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput, windowFor, letGoWindow, clientBadge } from "./browser.mjs";
 import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, cloudWeb, cloudWebBody, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
@@ -4619,6 +4619,10 @@ const literalText = (/** @type {unknown} */ text) =>
   String(text).replace(/[\\\x00-\x09\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (ch) =>
     ch === "\\" ? "\\\\" : ch === "\t" ? "\\t" : ch === "\r" ? "\\r" : ch.charCodeAt(0) > 0xff ? `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}` : `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`);
 
+/** What another person wrote, as they wrote it, without the marks that turn a line's direction (they could reorder what
+ *  is printed after them); the joiner a Persian word is written with stays. */
+const theirText = (/** @type {unknown} */ text) => codeText(text).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+
 /** plainText for code and diffs (FOL-356): tabs kept, so a change to one can be drawn (Codex). */
 const codeText = (/** @type {unknown} */ text) => plainText(String(text).replace(/\t/g, "\uE000")).replace(/\uE000/g, "\t");
 
@@ -5085,7 +5089,7 @@ function brandNow(/** @type {any} */ flags = {}) {
 // A command to copy in a session line names the usable executable (ownExe): foldrun's, kept, where the brand's is
 // not usable here (Codex).
 // koder's own commands (run()'s), less the words prose also says after "foldrun" (use, home, run, new, open...).
-const SESSION_VERBS = /\bfoldrun(?= (?:(?:login|logout|whoami|signup|doctor|api|keys|gateway|audit|customers|profiles|switch|init|pull|export|import|snapshot|status|projects|extract|deploy|eval|promote|proposals|proposal|observe|usage|organization|project|notify|webhooks|notifications|flags|repo|restore|backups|onboarding|probe|connect|secrets|logs|runs|approvals|issues|inbox|mcp|insights|approve|reject|report|stop|answer|sessions|rerun|identity|jobs|schedule|triggers|guide|docs|billing|library|preferences|changelog|gallery|browser|storage|runtimes|invoke|update)\b|code (?:--|again)))/g;
+const SESSION_VERBS = /\bfoldrun(?= (?:(?:login|logout|whoami|signup|doctor|api|keys|gateway|audit|customers|profiles|switch|init|pull|export|import|snapshot|status|projects|extract|deploy|eval|promote|proposals|proposal|observe|usage|organization|project|notify|webhooks|notifications|flags|repo|restore|backups|onboarding|probe|connect|secrets|logs|runs|approvals|issues|support|inbox|mcp|insights|approve|reject|report|stop|answer|sessions|rerun|identity|jobs|schedule|triggers|guide|docs|billing|library|preferences|changelog|gallery|browser|storage|runtimes|invoke|update)\b|code (?:--|again)))/g;
 const sessionWords = (/** @type {string} */ text, /** @type {any} */ flags = {}) =>
   sessionCommands(text, brandNow(flags));
 const sessionCommands = (/** @type {string} */ text, /** @type {any} */ brand) => {
@@ -9386,8 +9390,9 @@ function writeClaudeSettingsLocked(/** @type {typeof import("./claude-commands.m
   const record = readOwnership(credentialsDir());
   const was = record?.settings === path.resolve(file) ? record.picker : null;
   const put = commands.withCommands({ ...settings, env }, path.dirname(file), gatewayExe(runs), wordsBrand().name, runsThisCopy(runs));
+  const plugin = runsThisCopy(runs) ? commands.putPlugin(put.settings, path.dirname(file), gatewayExe(runs), wordsBrand().name) : { settings: put.settings, did: "failed" };
   // A copy: the status line below is set on it.
-  const next = { ...commands.withModels(put.settings, picker, was) };
+  const next = { ...commands.withModels(plugin.settings, picker, was) };
   const ours = picker?.options.length && JSON.stringify(next.modelPicker) === JSON.stringify(picker) ? picker : null;
   // The key's spend under Claude Code's input box — unless a status line of
   // the person's own is set, which is theirs and stays.
@@ -9414,7 +9419,7 @@ function writeClaudeSettingsLocked(/** @type {typeof import("./claude-commands.m
   // What we wrote, so a later move of the address knows it is ours (FOL-402).
   // The rows we wrote are remembered by the next setup and refresh; a lineup of theirs is never put on record as ours.
   const kept = ours ?? (was && JSON.stringify(next.modelPicker) === JSON.stringify(was) ? was : null);
-  try { writeOwnership(credentialsDir(), { file, baseUrl, key, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? Date.now() : 0, installed: Object.keys(put.done).filter((n) => put.done[n] === "added") } }); } catch { /* no record: a move is then only made on clear evidence */ }
+  try { writeOwnership(credentialsDir(), { file, baseUrl, key, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? Date.now() : 0, installed: [...Object.keys(put.done).filter((n) => put.done[n] === "added"), ...(plugin.did === "added" ? [DESKTOP_PLUGIN] : [])] } }); } catch { /* no record: a move is then only made on clear evidence */ }
   return { file, dropped, backup, statusLine, usage: put.done.usage, commands: put.done, models: ours ? ours.options.length : 0 };
 }
 
@@ -9455,6 +9460,9 @@ function startClaudeRefresh() {
   } catch { /* a later draw tries again */ }
 }
 
+/** In the record of what koder put in Claude Code, beside the commands' names. */
+const DESKTOP_PLUGIN = "desktop plugin";
+
 /**
  * Our commands and model rows in Claude Code, kept as this version writes them: after an update of koder its new
  * commands come by themselves, and once a day the model rows. What a person took out stays out until the next setup.
@@ -9463,7 +9471,7 @@ async function refreshClaudeCommands(now = Date.now()) {
   const due = claudeRefresh(now);
   if (!due) return;
   const { dir, file, r, newer, stale, runs } = due;
-  const { CLAUDE_COMMANDS, readModels, stillThere, withCommands, withModels } = await import("./claude-commands.mjs");
+  const { CLAUDE_COMMANDS, pluginStays, putPlugin, readModels, stillThere, withCommands, withModels } = await import("./claude-commands.mjs");
   // Only the pair Claude Code handed this status line, at the address on record: a key never goes elsewhere.
   const key = String(process.env.ANTHROPIC_AUTH_TOKEN ?? "").trim();
   const picker = stale && key && originOfUrl(process.env.ANTHROPIC_BASE_URL) === r.baseUrl ? await readModels({ base: r.baseUrl, key, userAgent: USER_AGENT, timeout: 5000 }) : null;
@@ -9481,8 +9489,9 @@ async function refreshClaudeCommands(now = Date.now()) {
     if (newer) {
       const list = CLAUDE_COMMANDS.filter((c) => !installed.includes(c.name) || stillThere(settings, path.dirname(file), c));
       const put = withCommands(settings, path.dirname(file), gatewayExe(runs), wordsBrand().name, true, list);
-      next = put.settings;
-      installed = [...new Set([...installed, ...Object.keys(put.done).filter((n) => put.done[n] === "added")])];
+      const plugin = !installed.includes(DESKTOP_PLUGIN) || pluginStays(settings, path.dirname(file)) ? putPlugin(put.settings, path.dirname(file), gatewayExe(runs), wordsBrand().name) : { settings: put.settings, did: "out" };
+      next = plugin.settings;
+      installed = [...new Set([...installed, ...Object.keys(put.done).filter((n) => put.done[n] === "added"), ...(plugin.did === "added" ? [DESKTOP_PLUGIN] : [])])];
     }
     return rec.picker && settings.modelPicker === undefined ? next : withModels(next, picker, rec.picker);
   }, (/** @type {any} */ on) => {
@@ -9724,7 +9733,10 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   const { readUsage, usageHookAnswer } = await import("./claude-usage.mjs");
   const say = (/** @type {string} */ text) => { console.log(hook ? usageHookAnswer(text) : text); return 0; };
   const typed = hook ? await statusLineSession() : null;
-  if (typed) {
+  // Ours by its full name (`cloudagent:feedback`, the plugin Desktop shows): nobody else's command is meant.
+  const full = typeof typed?.command_name === "string" ? /^[a-z0-9-]{1,40}:([a-z-]{1,40})$/.exec(typed.command_name)?.[1] : undefined;
+  if (full) typed.command_name = full;
+  else if (typed) {
     const name = typeof typed.command_name === "string" && /^[a-z-]{1,40}$/.test(typed.command_name) ? typed.command_name : what;
     const { projectsOwn, whose, dropOurs } = await import("./claude-commands.mjs");
     // A command of the person's own, made since ours was put there: ours goes, and theirs answers from now on (no
@@ -10324,14 +10336,14 @@ async function claudeSignInHere(/** @type {string} */ base) {
 
 /** `/logout`: our address, key, commands, model rows and status line out of Claude Code's settings; the rest stays. */
 async function claudeLogout(/** @type {string} */ name, /** @type {string} */ dashboard) {
-  const { withoutHooks, withoutChoice, removeSkills } = await import("./claude-commands.mjs");
+  const { withoutHooks, withoutChoice, withoutPlugin, removePlugin, removeSkills } = await import("./claude-commands.mjs");
   const file = claudeSettingsPath(process.env);
   const dir = credentialsDir();
   const record = readOwnership(dir);
   const did = editOurSettings({ dir, file }, (settings) => {
     const { ANTHROPIC_BASE_URL: _b, ANTHROPIC_AUTH_TOKEN: _k, ...env } = settings.env;
     // A model only our gateway has would leave Claude Code unable to answer anywhere else.
-    const next = { ...withoutChoice(withoutHooks(settings), record?.picker), env };
+    const next = { ...withoutChoice(withoutPlugin(withoutHooks(settings), path.dirname(file)), record?.picker), env };
     if (!Object.keys(env).length) delete next.env;
     if (ourStatusLine(next.statusLine?.command)) delete next.statusLine;
     if (record?.picker && JSON.stringify(next.modelPicker) === JSON.stringify(record.picker)) delete next.modelPicker;
@@ -10340,6 +10352,7 @@ async function claudeLogout(/** @type {string} */ name, /** @type {string} */ da
   if (did === "busy") return "Claude Code's settings are being written by another program, so nothing was changed. Try again.";
   if (did === "not-ours") return `Claude Code's settings on this computer hold no ${name} key that koder wrote, so nothing was changed.\nIf you put one there yourself, take ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN out of ${plainText(file)}.`;
   removeSkills(path.dirname(file));
+  removePlugin(path.dirname(file));
   try { dropOwnership(dir); } catch { /* a record of a key that is gone moves nothing */ }
   const exe = shownCommand(gatewayExe(statusLineCommand()));
   return `${name} is out of Claude Code on this computer. Sessions already open keep using the key until you close them.\nThe key itself still works: remove it in the dashboard, ${dashboard}, under API keys.\nTo come back: ${exe} login`;
@@ -16284,11 +16297,30 @@ async function mcpCmd(positional, flags) {
   const fail = (id, code, message) => send({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
   const web = webTools ? await import("./web-mcp.mjs") : null;
+  const localWindow = web && !cloudOnly ? windowFor(flags, { credentialsDir, remoteUrl, remoteCall, galleryCacheDir, writeGalleryCache, explain }) : null;
+  const person = web?.personThere() ?? true;
+  /** The person's choice of browser, read fresh, and what the app was last told it is. */
+  const chosen = () => (localWindow ? firstBrowser(localWindow.paths) : null);
+  let toldChoice = chosen();
+  const which = () => web?.whichBrowser((toldChoice = chosen()), person) ?? "";
+  /** The browsers this app was already told it uses. @type {Set<string>} */
+  const toldPlaces = new Set();
+  /** What goes before a browse's answer: where it ran, once a place, and a choice changed since. @param {"here" | "cloud"} place */
+  const heard = (place) => {
+    if (cloudOnly) return "";
+    const said = toldPlaces.has(place) ? [] : [web?.ranIn(place)];
+    toldPlaces.add(place);
+    if (chosen() !== toldChoice) {
+      said.push(`[The choice of browser changed. ${which()}]`);
+      send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+    }
+    return said.map((l) => `${l}\n`).join("");
+  };
   const offered = cloudOnly ? [CLOUD_BROWSE_TOOL] : web?.WEB_TOOLS ?? [];
   /** Our own words, in the person's brand. @param {string} text */
   const own = (text) => web?.inOurWords(text) ?? text;
   const hungUp = new AbortController();
-  const here = web && !cloudOnly ? windowFor(flags, { credentialsDir, remoteUrl, remoteCall, galleryCacheDir, writeGalleryCache, explain }).served() : null;
+  const here = localWindow?.served() ?? null;
   /** The window's calls run one at a time: there is one window. */
   let windowQueue = Promise.resolve();
   let appName = "";
@@ -16329,7 +16361,7 @@ async function mcpCmd(positional, flags) {
       const r = await cloudBrowse({ ...door, inline: true }, call.body, stop.signal);
       // The door names the page it was asked for, not the one the steps led to.
       const moved = !r.isError && Array.isArray(input.steps) && input.steps.length ? "The page after your steps. The address is the one first opened, and may have changed.\n" : "";
-      if (!stop.signal.aborted) say(moved + told(r), r.isError, r.image);
+      if (!stop.signal.aborted) say((r.isError ? "" : heard("cloud")) + moved + told(r), r.isError, r.image);
     } catch (err) {
       if (!stop.signal.aborted) say(own(`the cloud could not be reached: ${explain(err)}; no page was opened`));
     } finally {
@@ -16356,6 +16388,8 @@ async function mcpCmd(positional, flags) {
         windowQueue = turn.then(() => undefined, () => undefined);
         result = await turn;
       }
+      const before = result && name === "web_browse" && !result.isError && !stop.signal.aborted ? heard("here") : "";
+      if (before) result = { ...result, content: result.content[0]?.type === "text" ? [{ type: "text", text: before + result.content[0].text }, ...result.content.slice(1)] : [{ type: "text", text: before.trimEnd() }, ...result.content] };
       if (result && !stop.signal.aborted) send({ jsonrpc: "2.0", id: msg.id, result });
     } catch (err) {
       if (!stop.signal.aborted) send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: own(explain(err)) }], isError: true } });
@@ -16383,13 +16417,21 @@ async function mcpCmd(positional, flags) {
         const asked = msg.params?.protocolVersion;
         appName = msg.params?.clientInfo?.name ?? "";
         return answer({
-          protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: {} },
+          protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: cloudOnly ? {} : { listChanged: true } },
           serverInfo: { name: cloudOnly ? "cloud-browser" : "web", title: cloudOnly ? "Cloud browser" : "The web", version: USER_AGENT.match(/\d+\.\d+\.\d+/)?.[0] ?? "0.0.0" },
-          instructions: cloudOnly ? "The cloud browser: web_browse opens a public page in a browser in the cloud, and nothing on this computer. For a site the person is signed in to, use a browser on this computer." : web?.WEB_INSTRUCTIONS,
+          instructions: cloudOnly ? "The cloud browser: web_browse opens a public page in a browser in the cloud, and nothing on this computer. For a site the person is signed in to, use a browser on this computer." : `${which()} ${web?.WEB_INSTRUCTIONS}`,
         });
       }
       if (msg.method === "ping") return answer({});
-      if (msg.method === "tools/list") return answer({ tools: offered });
+      if (msg.method === "tools/list") return answer({ tools: cloudOnly ? offered : web?.webTools(which()) });
+      if (msg.method === "tools/call" && localWindow && web && msg.params?.name === "web_browse" && Object(msg.params.arguments).remember !== undefined) {
+        const r = web.remember(localWindow.paths, msg.params.arguments);
+        if (!r.rest) {
+          if (chosen() !== toldChoice) { which(); send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }); }
+          return answer({ content: [{ type: "text", text: r.text }], isError: r.isError });
+        }
+        msg.params.arguments = r.rest;
+      }
       if (msg.method === "tools/call" && offered.some((t) => t.name === msg.params?.name)) return cloudOnly || web?.placeOf(msg.params.name, msg.params.arguments) === "cloud" ? runCloud(msg) : runHere(msg);
       return msg.method === "tools/call" ? fail(id, -32602, `no tool ${msg.params?.name}`) : fail(id, -32601, `no method ${msg.method}`);
     }
@@ -16670,6 +16712,96 @@ function printIssue(i, full) {
     for (const e of i.history) console.log(`      ${c.dim(`${when(e.at)} ${e.action} by ${e.by}${e.until ? ` until ${when(e.until)}` : ""}${e.note ? ` — ${e.note}` : ""}`)}`);
   }
   console.log();
+}
+
+const CASE_WAITS = { open: "waiting for support", pending: "waiting for you", closed: "closed" };
+const CASE_FILE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", pdf: "application/pdf", txt: "text/plain", log: "text/plain", md: "text/plain", csv: "text/csv", json: "application/json" };
+
+/** `--file <path>` (repeatable) as a support case takes them: at most three of 2 MB, read before anything is sent. */
+function caseFilesOf(flags) {
+  if ([flags.file].flat().includes(true)) throw new Error("which file? `--file ./screenshot.png`");
+  const given = many(flags.file);
+  if (given.length > 3) throw new Error("a message carries at most 3 files");
+  return given.map((p) => {
+    const abs = path.resolve(p.startsWith("~") ? path.join(os.homedir(), p.slice(1)) : p);
+    const type = CASE_FILE_TYPES[path.extname(abs).slice(1).toLowerCase()];
+    if (!type) throw new Error(`--file ${p}: images, PDF, text, CSV and JSON only`);
+    const at = fs.statSync(abs, { throwIfNoEntry: false });
+    if (!at?.isFile()) throw new Error(`--file ${p}: no such file here`);
+    if (at.size > 2 * 1024 * 1024) throw new Error(`--file ${p}: over 2 MB`);
+    return { name: path.basename(abs), type, data: fs.readFileSync(abs).toString("base64") };
+  });
+}
+
+/** `foldrun support`: the cases the platform's own support answers, the same as the dashboard's Support page. */
+async function supportCmd(positional, flags) {
+  const url = platformFor(flags, "support");
+  const [verb, id, more] = positional;
+  const verbs = ["ls", "show", "open", "write", "close", "reopen", "file"];
+  if (verb && !verbs.includes(verb)) throw unknownVerb("support", verb, verbs);
+  const out = (value) => (console.log(JSON.stringify(value, null, 2)), 0);
+  const post = (at, body) => remoteCall(url, flags, at, { method: "POST", body: JSON.stringify(body), headers: { "idempotency-key": crypto.randomUUID() } });
+  const line = (k) => `${c.bold(`#${k.number}`)} ${theirText(k.subject)}  ${c.dim(`${k.severity} · ${CASE_WAITS[k.status] ?? k.status}${k.answerDueAt ? ` · first answer by ${when(k.answerDueAt)}` : ""} · ${k.id}`)}`;
+  if (!verb || verb === "ls") {
+    const q = new URLSearchParams();
+    for (const k of ["status", "limit", "before"]) if (flags[k] !== undefined) q.set(k, String(flags[k]));
+    const page = await remoteCall(url, flags, `/v1/support-cases${q.size ? `?${q}` : ""}`);
+    if (flags.json === true) return out(page);
+    if (!page.cases.length) console.log(`\n  ${c.dim("no support cases — `foldrun support open \"<subject>\" --category technical --message \"…\"` opens one")}\n`);
+    else console.log(`\n${page.cases.map((k) => `  ${line(k)}`).join("\n")}\n${page.more ? `  ${c.dim(`more: --before ${page.cases.at(-1).id}`)}\n` : ""}`);
+    return 0;
+  }
+  if (verb === "open") {
+    if (!id) throw new Error("`foldrun support open \"<subject>\" --category account|billing|technical|agents|models|security|other --message \"…\"`");
+    if (typeof flags.category !== "string") throw new Error("--category is one of account, billing, technical, agents, models, security, other");
+    if (typeof flags.message !== "string") throw new Error("say what happened: --message \"…\"");
+    const { case: made } = await post("/v1/support-cases", { subject: id, category: flags.category, ...(typeof flags.severity === "string" ? { severity: flags.severity } : {}), body: flags.message, files: caseFilesOf(flags) });
+    if (flags.json === true) return out(made);
+    console.log(`\n  ${c.green("✓")} ${line(made)}\n`);
+    return 0;
+  }
+  if (!id || !/^sc_[A-Za-z0-9_-]{4,64}$/.test(id)) throw new Error(`\`foldrun support ${verb} <case-id>\` — the id is the sc_… on each line of \`foldrun support\``);
+  if (verb === "show") {
+    const { case: k, messages } = await remoteCall(url, flags, `/v1/support-cases/${id}`);
+    if (flags.json === true) return out({ case: k, messages });
+    console.log(`\n  ${line(k)}\n`);
+    for (const m of messages) {
+      console.log(`  ${c.bold(m.from === "support" ? "support" : literalText(m.author ?? "an API key"))} ${c.dim(when(m.createdAt))}`);
+      for (const text of theirText(m.body).split("\n")) console.log(`      ${text}`);
+      for (const f of m.files) console.log(`      ${c.dim(`file ${f.id}  ${literalText(f.name)} (${Math.max(1, Math.round(f.size / 1024))} KB)`)}`);
+      console.log();
+    }
+    return 0;
+  }
+  if (verb === "file") {
+    if (!more || !/^[A-Za-z0-9_-]{4,64}$/.test(more)) throw new Error("`foldrun support file <case-id> <file-id>` — the file's id is on its line of `foldrun support show <case-id>`");
+    // The name to save under is ours or the person's, never one the other side chose a path in.
+    const { messages } = await remoteCall(url, flags, `/v1/support-cases/${id}`);
+    const file = messages.flatMap((m) => m.files).find((f) => f.id === more);
+    if (!file) throw new Error(`no file ${more} on ${id}`);
+    const to = path.resolve(typeof flags.out === "string" ? flags.out : path.basename(String(file.name).replace(/[\\/\u0000-\u001f]/g, "_")).replace(/^\.+/, "_") || more);
+    const res = await remoteFetch(url, `/v1/support-cases/${id}/files/${more}`, { method: "GET" }, { token: await renewedToken(url, flags), seconds: timeoutSeconds(flags) });
+    if (!res.ok) throw new Error(`the file could not be read (HTTP ${res.status})`);
+    try {
+      fs.writeFileSync(to, Buffer.from(await res.arrayBuffer()), { flag: "wx" });
+    } catch (err) {
+      if (/** @type {NodeJS.ErrnoException} */ (err).code === "EEXIST") throw new Error(`${to} is already there — --out <path> saves it elsewhere`);
+      throw err;
+    }
+    console.log(`  ${c.green("✓")} ${literalText(to)}`);
+    return 0;
+  }
+  let done;
+  if (verb === "write") {
+    if (typeof flags.message !== "string") throw new Error(`\`foldrun support write ${id} --message "…"\``);
+    done = await post(`/v1/support-cases/${id}/messages`, { body: flags.message, files: caseFilesOf(flags) });
+  } else if (verb === "close") {
+    if (flags.solved !== undefined && !["yes", "no"].includes(String(flags.solved))) throw new Error("--solved is yes or no");
+    done = await post(`/v1/support-cases/${id}/close`, flags.solved === undefined ? {} : { solved: flags.solved === "yes" });
+  } else done = await post(`/v1/support-cases/${id}/reopen`, {});
+  if (flags.json === true) return out(done.case);
+  console.log(`\n  ${c.green("✓")} ${line(done.case)}\n`);
+  return 0;
 }
 
 async function approvalsCmd(flags) {
@@ -45220,6 +45352,8 @@ export async function run(command, positional, flags, workspace, layout) {
       return approvalsCmd(flags);
     case "issues":
       return issuesCmd(positional, flags, layout);
+    case "support":
+      return supportCmd(positional, flags);
     case "inbox":
       return inboxCmd(positional, flags);
     case "mcp":

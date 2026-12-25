@@ -432,6 +432,10 @@ const HELP = `foldrun — agents are just folders
   foldrun issues            what went wrong, grouped, open until resolved (--to <project>, --all, --status, --json)
   foldrun issues show|ack|snooze|resolve|reopen <id>  one issue — snooze --for 1d, --until <ISO time> or --times 5, --note "…"
   foldrun issues doctor <id>  the run doctor on the issue's newest run, in its project: why, and the fix as diffs, saved on yes (--yes, --dry-run, --json)
+  foldrun support           your support cases with the hosted platform (--status open|pending|closed, --limit, --before <id>, --json)
+  foldrun support open "<subject>"  ask the people who run it: --category account|billing|technical|agents|models|security|other --message "…" (--severity low|normal|high|urgent, --file <path> repeatable)
+  foldrun support show|write|close|reopen <id>  one case — write --message "…" (--file <path>), close --solved yes|no
+  foldrun support file <id> <file-id>  save a file somebody attached (--out <path>)
   foldrun approve <run-id>  release a waiting gate — asks first, --yes means it, --note "…" steers the agent; --payload releases a wait: event
   foldrun reject <run-id>   refuse one, with --note as the reason; --event-wait rejects an agent waiting on wait: event (it fails, the run ends)
   foldrun stop <run-id>     kill a run in flight — asks first, --yes means it
@@ -482,7 +486,7 @@ const HELP = `foldrun — agents are just folders
   foldrun billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   foldrun billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   foldrun billing card      Stripe's page for saving a card for auto top-up (owner only)
-  foldrun browser           a real Google Chrome on this computer for an AI app (Claude Code, Cursor, Codex), driven by the gallery's own browser program: setup (checks Chrome, installs Playwright once), open [url] (sign in to sites yourself — logins stay in its own profile), close, reset (signs out of everything, asks), window shown | hidden (a window you see, the default, or in the background), doctor, mcp (the MCP server: \`claude mcp add --scope user foldrun-browser -- foldrun browser mcp\`). One window for every session: later calls reuse the open Chrome (a page of its own is a tab of it); it closes when the last session that used it ends
+  foldrun browser           a real Google Chrome on this computer for an AI app (Claude Code, Cursor, Codex), driven by the gallery's own browser program: setup (checks Chrome, installs Playwright once), open [url] (sign in to sites yourself — logins stay in its own profile), close, reset (signs out of everything, asks), window shown | hidden (a window you see, the default, or in the background), first chrome | window | cloud | ask (which browser Claude normally uses; ask, the default: it asks once), doctor, mcp (the MCP server: \`claude mcp add --scope user foldrun-browser -- foldrun browser mcp\`). One window for every session: later calls reuse the open Chrome (a page of its own is a tab of it); it closes when the last session that used it ends
   foldrun gallery           the platform's built-in tools (web, docs, video) and skills (modern-website, motion-video, xlsx, docx, pptx, pdf, data-analysis and more), and whether you keep your own copy — also pull (a copy for offline runs), upgrade <name>, --json
   foldrun identity          what your cloud must trust for keyless identities: the issuer and each agent's subject (--to <project>, --json)
   foldrun jobs              the four jobs — governance, guardrail, observability, evaluation — and what each has set (--to <project>, --json)

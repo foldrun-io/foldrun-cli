@@ -904,7 +904,8 @@ web:
 
 Cloud browsing defaults to Google Chrome stable (`chrome`). The standalone
 tool defaults to `chromium`. You can also set `engine` to `firefox`, `safari`,
-`lightpanda` or `obscura`. A call names the same setting `browser=` or
+`lightpanda`, `obscura`, or `edge` where Microsoft Edge is installed (not in
+the cloud). A call names the same setting `browser=` or
 `engine=`. See [Engines](tools#engines) for what each can do and which
 combinations `check` refuses. `version` picks a build (`stable`/`beta`/`dev`
 for Chrome, or a binary installed in the image). `live: true` keeps the page
@@ -919,6 +920,15 @@ takes a vendor name on its own (`web: {browse: browserbase}`), and inside a
 block that is `via:`. It cascades like the clock — agent, project, organization
 — and a call argument overrides it for one call. Full table and the reasons:
 [Tools](tools#how-this-agents-browser-presents-itself).
+
+The environment a page is tested in goes in the same block, and in
+`identities:`: `screen`, `scale`, `mobile`, `touch`, `cores`,
+`reduced_motion`, `contrast`, `forced_colors`, `media`, `network`,
+`cpu_slowdown`, `clock`, `javascript`, `text_size`, `vision`, `posture`,
+`sensors`, `idle`, `client_certificate` (a vault name) with
+`client_certificate_origin`, `camera: test`, `microphone: test` and `fonts`
+(the project's own font files). `check` refuses one the engine cannot do. See
+[The environment a page is tested in](tools#the-environment-a-page-is-tested-in).
 
 The same block says what the agent may do with its browser, and those keys
 are locks, not defaults: `allowed_domains:` (the only hosts it can reach — a

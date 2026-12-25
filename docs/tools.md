@@ -927,8 +927,8 @@ are what turn a list of clicks into something a flow can trust.
 Around that it carries what a real browser carries: a named `session` so a
 login done once holds for the rest of the run, `state` so it holds for the
 next run too, `cookies` from a secret for sites that sign in without a
-password, six engines (`browser=chrome` — the cloud default — `| chromium |
-firefox | safari | lightpanda | obscura`; the last two are light browsers of
+password, seven engines (`browser=chrome` — the cloud default — `| chromium |
+firefox | safari | lightpanda | obscura | edge`; Lightpanda and Obscura are light browsers of
 their own, and what each can do is the table under [Engines](#engines)),
 phone emulation, `block` to drop images and trackers on heavy pages, `proxy` and
 `auth` and `headers` from secrets, `capture` to save the JSON a page fetches
@@ -1392,7 +1392,7 @@ exactly as it always did.
 | `session` | a name; cookies and logins persist across calls in the run |
 | `cookies` | the NAME of a secret holding a site's sign-in cookies |
 | `cookie_domain` | the domain those cookies belong to |
-| `browser` | `chrome` (Google Chrome stable, the cloud default), `chromium` (the open-source build), `firefox`, `safari` (WebKit; `webkit` also works), `lightpanda` (runs the JavaScript, never draws) or `obscura` (as light, draws, cannot intercept requests). What each cannot do is under [Engines](#engines); a call that asks for it is refused by name |
+| `browser` | `chrome` (Google Chrome stable, the cloud default), `chromium` (the open-source build), `firefox`, `safari` (WebKit; `webkit` also works), `lightpanda` (runs the JavaScript, never draws) `obscura` (as light, draws, cannot intercept requests) or `edge` (Microsoft Edge, only where it is installed: not in the cloud). What each cannot do is under [Engines](#engines); a call that asks for it is refused by name |
 | `engine` | the same setting, under the name the `web.browse:` block uses; either on a call, both only if they agree |
 | `device` | a device to emulate by Playwright name: `"iPhone 15"`, `"Pixel 7"` |
 | `block` | resource types and host globs not to load: `"image,font,*.doubleclick.net"` |
@@ -1413,11 +1413,12 @@ exactly as it always did.
 | `dialogs` | `accept` or `dismiss` (default) for alert, confirm and prompt |
 | `dialog_text` | what to answer a `prompt()` with, when accepting |
 | `color_scheme` | `light` or `dark` |
+| `environment` | a JSON object: screen, touch, preferences, speed, clock, sensors, a test camera and more, for this call — [the environment a page is tested in](#the-environment-a-page-is-tested-in) |
 | `limit` | `map` and `crawl`: the most pages (500 and 50 by default, up to 5000) |
 | `interactive` | with `mode=aria`: `true` lists only the numbered things you can act on, one per line |
 | `expect` | a JSON array of claims checked after the actions, each the shape of an `expect` action; every one is reported, any failure fails the call |
 | `routes` | a JSON array of `mock` actions in place before the first request |
-| `identity` | a name from the agent's `web: {browse: identities:}` map — engine, device, locale, timezone, user agent, proxy, headers, cookies as one word |
+| `identity` | a name from the agent's `web: {browse: identities:}` map — engine, device, locale, timezone, user agent, proxy, headers, cookies, environment as one word |
 | `state` | a name; the login (cookies and localStorage) is loaded from `project/state/browser/<name>.json` first and saved back at the end — across runs. Refused with `cookies` or `storage` from a secret |
 | `har` | `"true"` or a `.har` path — every request and response with bodies, as an HTTP Archive |
 | `live` | `"true"` keeps the page open for the agent's next call; `"end"` closes it |
@@ -1596,14 +1597,14 @@ line each, so an empty page comes with its reason. A crawl retries a wire
 error, a 5xx or a 429 once before recording it.
 
 Not there, on purpose: reading cookies or localStorage back (a `get` of
-storage is refused where a secret seeded it), an `edge` engine (it is
-Chromium), and anything that helps a page not look automated — `"human":
-true` moves the pointer like a person, and changes nothing else about
+storage is refused where a secret seeded it), a claimed operating system,
+chip or graphics card, and anything else that helps a page not look automated
+— `"human": true` moves the pointer like a person, and changes nothing else about
 the browser.
 
 ### Engines
 
-Six engines, and this table is the one place that says what each can do.
+Seven engines, and this table is the one place that says what each can do.
 The agent's file names the engine as `engine:` in its `web.browse:` block;
 a call names it as `browser=` (or `engine=`, the same setting). Both take
 every spelling below, and `webkit` is accepted for `safari`.
@@ -1636,6 +1637,10 @@ triggers a switch. The tool never repeats a page action to change engines.
 | `live`, `webgpu`, `webmcp`, `cpu_profile` | ✓ | ✓ | — | — | — | — |
 | unpacked `extensions` | ✓ | switches to Chromium | — | — | — | — |
 | `foldrun login --engine` | ✓ | ✓ (real Chrome when installed, else Chromium — it says which) | ✓ | ✓ | — | — |
+
+`edge` is Microsoft Edge itself and does what `chrome` does (it is the same
+engine). foldrun's cloud does not carry it, and nothing stands in for it: where it is not
+installed the call is refused, saying so.
 
 A call that asks an engine for something marked — is refused before a browser opens, in a
 sentence naming what and why (`video needs a browser that renders;
@@ -1670,6 +1675,88 @@ one **fails** rather than shipping without it, and its first error line
 names the missing engine (`runner image: MISSING ENGINES on x86_64:
 chrome`); on another arch the gap is recorded and the image ships.
 
+### The environment a page is tested in
+
+How does the page look on a slow phone, to a person who asked for less
+motion, on New Year's Day 2030? These keys set that. They go flat in
+`web.browse:` or in one of its `identities:`, and a call takes the same keys
+as one JSON object, `environment`. Key by key, the call wins over the
+identity, and the identity over the block.
+
+```yaml
+web:
+  browse:
+    screen: 1440x900
+    scale: 2
+    identities:
+      slow-phone:
+        screen: 390x844
+        mobile: true
+        touch: true
+        network: slow-3g
+        cpu_slowdown: 4
+```
+
+`environment: {"screen": "390x844", "reduced_motion": true}` is the same on
+one call. A `device` still sets screen, scale, touch and user agent
+together; a key beside it changes that one thing.
+
+| key | value | engines |
+|---|---|---|
+| `screen` | `1440x900`, in CSS pixels | all four full engines |
+| `scale` | device pixels per CSS pixel, 0.5–4 | all four |
+| `mobile` | `true`: the page is laid out as on a phone | not `firefox` |
+| `touch` | `true`: touch events and a coarse pointer | all four |
+| `reduced_motion` · `forced_colors` | `true` or `false` | all four |
+| `contrast` | `more` | all four |
+| `media` | `print` or `screen` | all four |
+| `javascript` | `false`: the page with scripts turned off | all four |
+| `clock` | an ISO date and time the page starts at, UTC unless it says; time then runs on. Workers keep the real time | all four |
+| `client_certificate` + `client_certificate_origin` | the NAME of a secret, and the one `https://` site it is for | all four |
+| `fonts` | project paths of `.ttf`, `.otf` or `.ttc` files, installed for this browser alone | all four, in the cloud |
+| `network` | `slow-3g`, `fast-3g`, `4g` (Chrome's own presets), or `offline` | speeds: Chromium; `offline`: all four |
+| `cpu_slowdown` | 1–20: scripts run this many times slower | Chromium |
+| `cores` | 1–128: the processor cores a page and its workers count | Chromium |
+| `text_size` | the system's text size, 0.5–3. Only a page that follows it (`<meta name="text-scale" content="scale">`) changes | Chromium |
+| `vision` | `blurred`, `reduced-contrast`, `deuteranopia`, `protanopia`, `tritanopia`, `achromatopsia`: screenshots show what that person sees | Chromium |
+| `posture` | `folded` or `continuous`, for a foldable. It arrives just after the page opens, as a change | Chromium |
+| `sensors` | `{tilt: [alpha, beta, gamma], movement: [x, y, z]}`: degrees, and m/s² | Chromium |
+| `idle` | `active`, `idle` or `locked`, for a page that asks whether the person is there | Chromium |
+| `camera` · `microphone` | `test`: a moving picture, a beep, and the page's permission for just that one | Chromium |
+
+Chromium here is `chromium`, `chrome` and `edge`; the four full engines add
+`firefox` and `safari`. Lightpanda and Obscura take none of these.
+
+**Refused by name, never dropped.** `foldrun check`, the deploy and the call
+all refuse a wrong value, a key the engine cannot do, and a place that cannot
+honour it:
+
+- A `live` session's page is open already, so
+  it takes no `clock`, `cores`, `fonts` or client certificate. `camera` and
+  `microphone` go with the call that starts it. The rest is set again on
+  each call and ends with it, so give it in the block or on every call.
+- A vendor's browser runs on the vendor's machine: no `fonts`, `camera`,
+  `microphone` or client certificate. ZenRows keeps its own screen too.
+- `fonts`, `camera`, `microphone`, `cores`, `cpu_slowdown` and a network
+  speed run the browser in the agent's sandbox, not in the organization's
+  browser pod.
+
+**The client certificate** is a secret like `cookies:`. The file holds its
+NAME, declared under `secrets:`; the value is the certificate and its private
+key as PEM text, or JSON `{"cert", "key"}` or `{"pfx"}` (base64), with a
+`"passphrase"` if it has one. The browser shows it to that one site. No page
+and no answer ever holds it. A site bound to a secret (`foldrun secrets
+sites`) is opened by the egress proxy, so a certificate cannot reach it
+there.
+
+`network: offline` holds from the start, so an ordinary page does not open at
+all. To open a page and then go offline, use the `{"offline": true}` action.
+
+**It is not a disguise.** There is no key for the operating system, the
+chip, the graphics card or the platform name, and there will not be one.
+These settings change how a page behaves; they do not hide what the browser
+is or that a program drives it.
+
 ### How this agent's browser presents itself
 
 Engine, user agent, device, locale and timezone are the browser's identity,
@@ -1691,6 +1778,7 @@ web:
     device: "Pixel 7"          # optional: viewport, scale, touch and its own UA
     locale: en-AU
     timezone: Australia/Sydney
+    screen: 1440x900           # optional: the environment, key by key — see above
     via: browserbase           # optional: render on a vendor's machines
 ---
 ```
