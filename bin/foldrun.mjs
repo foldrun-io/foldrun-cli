@@ -474,16 +474,16 @@ const HELP = `foldrun — agents are just folders
   foldrun storage text <path>  a file in a project's storage as text, read by the platform (PDF, scan, document, sheet, recording) — printed, and written beside it as <path>.txt unless --no-write (--lang, --ocr, --engine, --wait, --json; --to or --project <ws>)
   foldrun storage ls --all  every project's storage, as the organization's Storage page: a block per project, busiest first ([prefix], --json)
   foldrun runtimes          the environments a deployed project's agents need (python, pip and npm packages) and whether each is built — failed ones with the installer's error (--wait holds on while any is building)
-  foldrun billing           balance, welcome credits left and their expiry, recent ledger entries (--limit <n>)
+  foldrun billing           the credits left, what ends and when, what pays now, recent ledger entries (--limit <n>)
   foldrun billing statement [YYYY-MM]  a month of the ledger (--csv for the file, --file <path> to save it)
   foldrun billing invoices  the plan's tax invoices from Stripe (number, date, amount, status, link) and every credit purchase with its receipt (--json)
-  foldrun billing wallet    burn, runway, auto top-up — also set auto-top-up --threshold <usd> --amount <usd> | off, set email <address>
+  foldrun billing wallet    the credits left, burn, runway, auto top-up — also set auto-top-up --threshold <usd> --amount <usd> | off, set email <address>
   foldrun billing wallet clear email  no receipt or low-balance email (set auto-top-up off keeps the threshold and refill for next time)
   foldrun billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   foldrun billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   foldrun billing portal    a link to Stripe's billing portal (owner only)
-  foldrun billing plans     wallet spending and monthly limit, plus subscription usage where available (CloudAgent). Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
-  foldrun billing limit <usd|none>  set or clear the monthly wallet spending limit (asks first)
+  foldrun billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  foldrun billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   foldrun billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   foldrun billing card      Stripe's page for saving a card for auto top-up (owner only)
   foldrun browser           a real Google Chrome on this computer for an AI app (Claude Code, Cursor, Codex), driven by the gallery's own browser program: setup (checks Chrome, installs Playwright once), open [url] (sign in to sites yourself — logins stay in its own profile), close, reset (signs out of everything, asks), window shown | hidden (a window you see, the default, or in the background), first chrome | window | cloud | ask (which browser Claude normally uses; ask, the default: it asks once), doctor, mcp (the MCP server: \`claude mcp add --scope user foldrun-browser -- foldrun browser mcp\`). One window for every session: later calls reuse the open Chrome (a page of its own is a tab of it); it closes when the last session that used it ends

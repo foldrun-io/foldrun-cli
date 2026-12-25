@@ -8,6 +8,7 @@
 // three rows; what does not fit in three is left off from the end.
 
 import { displayWidth, clipCells } from "./code-session.mjs";
+import { walletField } from "./one-wallet.mjs";
 
 /** The status line's word while /permissions bypass is on. */
 export const BYPASS_FIELD = "BYPASS: nothing is asked";
@@ -153,12 +154,14 @@ export function boxLayout(o) {
  * when there is no room ("plan used up · pay as you go" when the wallet carries on). An account on its wallet alone:
  * "1,240 credits left". Without the wallet (a project-scoped member is not shown it, an older platform): "plan Pro · credit
  * 7% used", else "plan Pro · month 42% used", the window nearest its limit. Null when the platform said nothing.
+ * With one wallet (`wallet.one`, 24 Dec 2026) the platform's own parts say it: "Pro · 2,140 credits left · weekly limit 32%".
  * @param {any} u
- * @param {{ totalUsd?: unknown, creditsPerUsd?: unknown, payg?: unknown, lowCredits?: boolean, walletOnly?: unknown } | null} [wallet]
+ * @param {{ totalUsd?: unknown, creditsPerUsd?: unknown, payg?: unknown, lowCredits?: boolean, walletOnly?: unknown, one?: import("./one-wallet.mjs").OneWallet | null } | null} [wallet]
  */
 export function planField(u, wallet = null) {
   const cr = u?.credits && typeof u.credits === "object" ? u.credits : null;
   const name = typeof cr?.plan?.name === "string" ? cr.plan.name.replace(/[\x00-\x1f\x7f-\x9f]/g, "").trim().slice(0, 24) : "";
+  if (wallet?.one) return walletField(wallet.one, { plan: name, low: wallet.lowCredits === true });
   const windows = Array.isArray(cr?.allowance?.windows) ? cr.allowance.windows.filter((/** @type {any} */ w) => Number.isInteger(w?.usedPct) && typeof w?.name === "string" && /^[a-z]{1,12}$/.test(w.name)) : [];
   // A plan with credit counts in it (the wallet's), as `billing` shows it: its windows only for a plan without (Codex).
   const credit = cr?.allowance?.credit;

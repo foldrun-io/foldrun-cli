@@ -492,7 +492,7 @@ test("no credits: the platform's words whole, the top-up page once, what is stil
       assert.equal(r.result.isError, true);
       assert.ok(text.includes(message), text);
       assert.equal(text.split(top).length, 2, "the top-up page, once");
-      assert.match(text, /do not say the plan is used up/);
+      assert.match(text, /do not say the plan or its weekly limit is used up unless it does/);
       assert.match(text, /Still free, on this computer: web_fetch and web_browse/);
       assert.doesNotMatch(text, /The cloud may manage it/);
     }

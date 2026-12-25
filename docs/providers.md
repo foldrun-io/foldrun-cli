@@ -60,18 +60,15 @@ such as `opus` runs the new model. Cloud runs, agents and calls paid from
 top-ups keep the newest model with its own price, and naming the new one
 there is refused with `model_unavailable` when no route can serve it.
 
-Eligible direct Claude calls (including local koder) use subscription credit
-on the login pool. Once that credit runs out, the key and organization must
-allow wallet spending. Cloud runs, agents, flows, eval judges,
-the dashboard assistant, second opinions and koder cloud turns use wallet
-top-ups, even for subscribers. With wallet Bedrock enabled, batches also
-require wallet top-ups. Without it, eligible standard-speed Claude batch
-requests served by the shared login pool can use subscription credit.
+Every call is paid from the organization's credits, wherever it runs: direct
+calls, cloud runs, agents, flows, eval judges, the dashboard assistant and
+koder. The key and the organization must allow the spending.
 See [usage and billing](budgets-and-billing.md#foldruns-models).
 
-Wallet calls use Amazon Bedrock. An organization with **Anthropic via gateway**
-tries the login pool first for wallet Claude. If the pool is busy or exhausted
-before output, Bedrock can serve the same call at the same wallet price.
+Calls paid from top-ups use Anthropic's API or Amazon Bedrock, in the order the
+operator set. An organization with **Anthropic via gateway**
+tries the login pool first for Claude paid from top-ups. If the pool is busy or
+exhausted before output, the next route serves the same call at the same price.
 A busy subscription waits. It never starts a wallet charge.
 Bedrock requests originate in Ohio. US profiles can process requests in other
 US regions and global profiles can process them outside the US.

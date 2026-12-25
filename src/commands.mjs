@@ -27,6 +27,7 @@ import { trace, traceProcess, turnTrace, plainUrl, atEnd, otherListeners, endNow
 import * as feedback from "./code-feedback.mjs";
 import { bounded, watchedFetch, endsOnAbort, quietWatch, cloudQuietWatch, askBounded, limits as hangLimits } from "./code-hang.mjs";
 import { cloudStart } from "./code-cloud-start.mjs";
+import { oneWalletOf, walletStateOf, walletRows, whoPays, claudePriceSaid, changeSaid, creditsSaid, endsSaid, topUpPays, walletBars, firstTime } from "./one-wallet.mjs";
 import { statusFields, wrapFields, BYPASS_FIELD, boxLayout, boxWidth, planField, BOX_MIN_COLS } from "./code-statusline.mjs";
 import { handedOver, sessionCheck, stagedUpdate, installedBin, actingFor, HANDED_OVER, autoUpdateSetting, setAutoUpdate, checkAndUpdate, isGlobalInstall, announcement, notOnBun, installedRunsHere, bunInstall, failedFix, sourceName, ownerRoot, semverNewer, bundleHeldBack } from "./self-update.mjs";
 import { listConversation, listedConversations, searchWords, searchConversations, resolveSessionRef, MAX_WORDS } from "./code-search.mjs";
@@ -4558,7 +4559,9 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
  * @param {any} body
  */
 export function billingRefusalHint(body) {
-  const code = body?.error?.code ?? body?.code ?? body?.error?.type ?? body?.errorType ?? body?.type;
+  const given = body?.error?.code ?? body?.code ?? body?.error?.type ?? body?.errorType ?? body?.type;
+  // One wallet (24 Dec 2026): there is no separate subscription credit to wait for; the sentence names the limit.
+  const code = given === "subscription_credit_used" && (oneWalletOf(body?.error?.wallet ?? body?.wallet) || walletStateOf(body?.error?.walletState ?? body?.walletState)) ? "credits_empty" : given;
   const hints = {
     credits_empty: "add credits with `foldrun billing top-up <usd>`",
     subscription_credit_used: "add credits with `foldrun billing top-up <usd>` or wait for your next monthly subscription credit",
@@ -10408,7 +10411,9 @@ export async function gatewayWindows(env = process.env, flags = {}, now = Date.n
   const pick = (/** @type {any} */ u) => {
     // An account-wide answer (leftUsd) shows the plan's caps alone: its `limits` are the login pool's, which do not
     // bind the plan, as the gateway's own line leaves them out (Codex). A key-only answer: its own limits.
-    const list = u?.leftUsd !== undefined ? (Array.isArray(u?.caps) ? u.caps : []) : Array.isArray(u?.limits) ? u.limits : [];
+    // One wallet (24 Dec 2026): the week and the period, from the platform's own parts.
+    const one = oneWalletOf(u?.wallet);
+    const list = one ? walletBars(one) : u?.leftUsd !== undefined ? (Array.isArray(u?.caps) ? u.caps : []) : Array.isArray(u?.limits) ? u.limits : [];
     const out = list
       .filter((/** @type {any} */ w) => w && typeof w.name === "string" && typeof w.percent === "number")
       .slice(0, 4)
@@ -13654,6 +13659,29 @@ async function accountModelCmd(url, positional, flags) {
  * broken platform from the terminal. The balance goes first, and a negative
  * one is said in words.
  */
+/**
+ * One wallet, everything in credits: the total, its parts and what pays now (one-wallet.mjs). `body` is a billing
+ * route's answer; a member limited to some projects is sent no figure, and reads the sentence alone.
+ * @param {any} body @param {import("./one-wallet.mjs").WalletState} state @param {any} plan the live plan, or null
+ */
+function printWallet(body, state, plan) {
+  const w = oneWalletOf(body.wallet);
+  const live = plan?.status === "active" ? plan : null;
+  const ok = state.paidFrom !== "none";
+  const off = body.enabled === false ? `  ${c.dim("billing off — nothing is charged on this install")}` : "";
+  console.log(`\n  ${ok ? c.green("✓") : c.red("✗")} ${w ? `${c.bold(creditsSaid(w.leftCredits))} left` : ok ? "credits available" : "no credits left"}${off}`);
+  if (w) {
+    const rows = walletRows(w, { topUps: body.topUps, ...(live ? { plan: planTitle(live.plan) } : {}) });
+    const width = Math.max(0, ...rows.map(([k]) => k.length));
+    for (const [k, v] of rows) console.log(`    ${pad(k, width)}  ${v}`);
+  }
+  // A full limit, or nothing left, is in the platform's notices on GET /v1/billing: said once, not twice.
+  const told = (Array.isArray(body.notices) ? body.notices : []).some((/** @type {any} */ n) => /subscription credits are used|no credits left/.test(String(n)));
+  if (!told) console.log(`    ${c.dim(whoPays(state, { subscriber: Boolean(live || w?.subscription) }))}`);
+  const claude = claudePriceSaid(w);
+  if (claude) console.log(`    ${c.dim(claude)}`);
+}
+
 async function billingCmd(flags) {
   const url = platformFor(flags, "billing");
   const body = await remoteCall(url, flags, "/v1/billing");
@@ -13665,8 +13693,17 @@ async function billingCmd(flags) {
   const usd = (/** @type {unknown} */ n) => (rate ? moneyAt(Number(n ?? 0), rate) : fmtUsd(Number(n ?? 0), 2));
 
   const credits = typeof body.paysFrom?.creditsUsd === "number" ? body.paysFrom.creditsUsd : balance;
-  console.log(`\n  ${credits > 0 ? c.green("✓") : c.red("✗")} credits ${c.bold(usd(credits))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
-  for (const line of welcomeCreditLines(body.welcomeCredits, rate)) console.log(`    ${line}`);
+  // One wallet (24 Dec 2026): one balance, its parts and who pays now, as the platform sends them.
+  const state = walletStateOf(body.walletState);
+  const account = body.enabled ? await remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null) : null;
+  if (state) printWallet(body, state, account?.plan);
+  else {
+    console.log(`\n  ${credits > 0 ? c.green("✓") : c.red("✗")} credits ${c.bold(usd(credits))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
+    const ends = endsSaid(body.topUps);
+    for (const line of ends.length ? ends : welcomeCreditLines(body.welcomeCredits, rate)) console.log(`    ${line}`);
+  }
+  const change = changeSaid(body.walletChange);
+  if (change) console.log(`    ${c.dim(change)}`);
   const claudeOnly = body.paysFrom && Array.isArray(body.paysFrom.plan);
   // `top-up` takes dollars; its least shown in both where credits are on.
   const least = claudeOnly && typeof body.paysFrom.minTopUpUsd === "number" ? ` (from ${fmtUsd(body.paysFrom.minTopUpUsd, 2)}${rate ? ` = ${moneyAt(body.paysFrom.minTopUpUsd, rate)}` : ""})` : "";
@@ -13674,18 +13711,17 @@ async function billingCmd(flags) {
   // "we should see the wallet and an easy way to top up").
   if (body.enabled) console.log(`    ${c.dim("top up:")} ${c.cyan("foldrun billing top-up <usd>")} ${c.dim(`${least ? `${least.trim()} · ` : ""}or ${pageHost(url, flags)}/dashboard/billing`)}`);
   if (body.enabled) {
-    const account = await remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null);
     const spending = account?.extraUsage;
     if (spending && typeof spending.capUsd === "number") {
       const spent = typeof spending.spentUsd === "number" ? ` · ${usd(spending.spentUsd)} spent` : "";
-      console.log(`    wallet cap ${usd(spending.capUsd)} a month${spent}`);
+      console.log(`    ${state ? "top-ups may pay up to" : "wallet cap"} ${usd(spending.capUsd)} a ${state && account?.plan ? "period" : "month"}${spent}`);
     }
   }
   // What the account should be told — an empty wallet, an overdraft, a
   // waiver — as the platform words it: it knows the gate, the overdraft and
   // the waivers; the numbers here do not say enough to guess.
   for (const notice of Array.isArray(body.notices) ? body.notices : []) {
-    const empty = /wallet is empty/.test(notice);
+    const empty = /wallet is empty|new runs are refused/.test(notice);
     console.log(`  ${empty ? c.red("✗") : c.amber("⏸")} ${empty ? notice : c.dim(notice)}`);
   }
 
@@ -24146,7 +24182,18 @@ export function usageBlock(/** @type {any} */ u) {
   const plan = typeof cr.plan?.name === "string" && cr.plan.name.trim() ? plainText(oneLine(cr.plan.name).trim().slice(0, 60)) : null;
   const resets = typeof cr.plan?.resetsAt === "string" && Number.isFinite(Date.parse(cr.plan.resetsAt)) ? ` — resets ${cr.plan.resetsAt.slice(0, 10)}` : "";
   lines.push(row("plan", plan ? `${plan}${resets}` : "not told by the platform"));
-  const bought = usd(cr.pots?.boughtUsd);
+  const one = oneWalletOf(cr.wallet);
+  if (one) {
+    // One wallet (24 Dec 2026): the total and its parts, in credits.
+    lines.length = 0;
+    if (plan && cr.plan?.status) lines.push(row("plan", plan));
+    lines.push(row("credits", `${creditsSaid(one.leftCredits)} left`));
+    for (const [k, v] of walletRows(one, { ...(plan ? { plan } : {}) })) lines.push(row(k, v));
+    lines.push(row("", whoPays({ paidFrom: one.paidFrom, limitReached: one.limitReached, resetsAt: one.limitReached === "week" ? one.week?.resetsAt ?? null : one.limitReached === "period" && cr.plan?.resetsAt ? one.subscription?.endsAt ?? null : null }, { subscriber: one.subscription !== null })));
+    const claude = claudePriceSaid(one);
+    if (claude) lines.push(row("", claude));
+  }
+  const bought = one ? null : usd(cr.pots?.boughtUsd);
   if (bought) lines.push(row("credits", `${bought} left`));
   lines.push(row("", "foldrun usage has the tables: by project, by model, by day"));
   return `${lines.join("\n")}\n`;
@@ -28202,6 +28249,9 @@ async function engineRoute(s, engineKey) {
 }
 
 
+/** One wallet: a refusal for want of credits that names a full plan limit, which comes back by itself. @param {unknown} code @param {string} said */
+const walletLimitSaid = (code, said) => (code === "credits_empty" || code === "subscription_credit_used") && /You've (?:hit your .{1,40} weekly limit|used all of this period's )/.test(said);
+
 export function engineModelError(/** @type {unknown} */ err, s) {
   // A call the relay gave up on (FOL-402): it may have been done; the next one goes elsewhere.
   const stalled = s.modelRelay?.takeStall?.();
@@ -28230,10 +28280,10 @@ export function engineModelError(/** @type {unknown} */ err, s) {
     s.creditsOk = false;
     s.planReadAt = 0;
     // The allowance ran out while the turn worked: what it did is in the conversation, so after the reset it carries on, not starts again (FOL-252).
-    if (code === "allowance_used" || (code === "plan_window_full" && /resets at/.test(said))) s.allowanceStop = { sent: true };
+    if (code === "allowance_used" || (code === "plan_window_full" && /resets at/.test(said)) || walletLimitSaid(code, said)) s.allowanceStop = { sent: true };
   }
   // A model paid from wallet top-ups only: the one command that fixes it (Codex review).
-  if (status === 402 && (code === "wallet_only_unfunded" || code === "credits_empty" || code === "subscription_credit_used")) return `the gateway would not pay for this: ${said}${billingRefusalHint({ code })}`;
+  if (status === 402 && (code === "wallet_only_unfunded" || code === "credits_empty" || code === "subscription_credit_used")) return `the gateway would not pay for this: ${said}${billingRefusalHint({ code: walletLimitSaid(code, said) ? "credits_empty" : code })}`;
   // No top-up yet on a team whose brand sells no plan (owner, 15 Dec 2026): the top-up is the fix (Codex).
   if ((status === 402 || status === 403) && (code === "top_up_required" || code === "login_key_retired" || code === "login_key_unfunded" || code === "plan_ended")) {
     s.creditsOk = false;
@@ -28455,7 +28505,22 @@ function walletOfPlanRead(/** @type {any} */ got) {
   const w = got?.wallet;
   // An account billing does not charge (exempt) has no credits to count (Codex).
   if (got?.entitlement?.kind === "exempt") return null;
-  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, lowCredits: w.lowCredits === true, creditsPerUsd: w.creditsPerUsd } : null;
+  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, lowCredits: w.lowCredits === true, creditsPerUsd: w.creditsPerUsd, one: oneWalletOf(w), plan: planTitle(got?.plan?.plan).slice(0, 20), renews: got?.plan?.renew === true } : null;
+}
+
+/**
+ * Said once, whichever session or turn learns it first: a plan limit is full and top-ups pay now. `n`: the gateway's
+ * own notice; without one, the same words from the last read of the wallet. To stderr for a script.
+ * @param {any} s @param {{ id: string, text: string } | null} [n]
+ */
+function sayTopUpPays(s, n = null) {
+  const own = s.account?.pinned?.account;
+  // Another team's shared project pays for itself: this wallet's limits are not said there.
+  if (s.shared && typeof own === "string" && s.shared.account !== own) return;
+  const w = s.planWallet;
+  const said = n ?? topUpPays(w?.one, { plan: w?.plan, renews: w?.renews });
+  if (!said || !firstTime(credentialsDir(), `${s.url}|${own ?? ""}`, said.id)) return;
+  (s.headless || !process.stdout.isTTY ? console.error : console.log)(`  ${c.amber("⏸")} ${c.dim(plainText(said.text))}\n`);
 }
 
 async function codingPlanRead(/** @type {any} */ s, fresh = false) {
@@ -28562,6 +28627,21 @@ async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ t
   if (found === null && s.entitlement?.kind === "none") {
     console.log(noEntitlementLine(s.entitlement));
     return false;
+  }
+  if (s.idleCompacting !== true) sayTopUpPays(s);
+  // One wallet (24 Dec 2026): the platform says who pays, whatever the model or tier. Refused only on an answer read
+  // now, naming the limit and when it ends; a full plan limit can be waited out.
+  if (s.planWallet?.one) {
+    if (s.planWallet.one.paidFrom !== "none") return true;
+    if ((await codingPlanOf(s, true)) === undefined) return true;
+    const one = s.planWallet?.one;
+    if (one?.paidFrom === "none") {
+      const freeAt = !one.limitReached ? null : one.limitReached === "week" ? one.week?.resetsAt ?? null : s.planWallet.renews ? one.subscription?.endsAt ?? null : null;
+      if (freeAt && s.codingPlan?.freeAt && s.idleCompacting !== true) s.allowanceStop = { sent: false };
+      console.log(`  ${c.red("✗")} ${c.white(whoPays({ paidFrom: "none", limitReached: one.limitReached, resetsAt: freeAt }, { subscriber: one.subscription !== null }))} ${c.cyan(`${String(appFor(s.url)).replace(/\/+$/, "")}/dashboard/billing`)}\n`);
+      return false;
+    }
+    if (one) return true;
   }
   // A model named outright: whether the plan pays for it is the gateway's
   // to say (by its provider), so with room left the call goes to it.
@@ -33390,6 +33470,8 @@ async function codeLocalTurn(s, text) {
   const ranSubAgents = (s.ledger ?? []).some((/** @type {any} */ r) => r.kind === "sub-agent" && r.turn === costTurn(s) && (r.tid ?? "") === (typeof s.turnId === "string" ? s.turnId : ""));
   if (!idle && !ranSubAgents) await platformCallCosts(s, turnRows);
   else if (!idle) s.modelRelay?.takeCallIds?.();
+  const topUpsPay = s.modelRelay?.takeTopUpNotice?.() ?? null;
+  if (topUpsPay && !idle) sayTopUpPays(s, topUpsPay);
   for (const row of turnRows) costNote(s, row);
   if (used.calls) {
     s.lastLocalEnd = Date.now();
@@ -34805,7 +34887,10 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     // A retry resumes the same turn: the message in effect (a follow-up taken in mid-turn included) stays (Codex).
     if (asked && !ownTurn && !(retried && s.lastAsked?.context === s.context)) s.lastAsked = { context: s.context, text: asked };
     // The plan's use for the box in a cloud session too (a turn on this computer reads it with its plan check).
-    if (where !== "local" && boxPrefOn()) void planUseOf(s);
+    if (where !== "local") {
+      sayTopUpPays(s);
+      if (boxPrefOn()) void planUseOf(s);
+    }
     // A turn started only to take messages in (FOL-305): with none in it at the end, nothing is sent (Codex).
     const forMessages = s.turnForMessages === true;
     delete s.turnForMessages;
@@ -34971,7 +35056,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       console.log(`  ${c.red("✗")} ${plainText(explain(err))}\n`);
       // Refused at the door for the allowance: no run was started, so the same message can go at the reset (FOL-252).
       const stopCode = err instanceof HttpError && err.status === 402 ? err.body?.error?.code ?? err.body?.code : "";
-      if (stopCode === "allowance_used" || (stopCode === "plan_window_full" && /resets at/.test(String(/** @type {any} */ (err).message)))) s.allowanceStop = { sent: false };
+      if (stopCode === "allowance_used" || (stopCode === "plan_window_full" && /resets at/.test(String(/** @type {any} */ (err).message))) || walletLimitSaid(stopCode, String(/** @type {any} */ (err).message))) s.allowanceStop = { sent: false };
     } finally {
       s.mode = home;
     }
@@ -39200,7 +39285,7 @@ async function undoLastPatch(s) {
  * row says, not one of the two.
  */
 const localPayer = (/** @type {any} */ s) =>
-  s.onPlan && s.planLabel ? `${plainText(String(s.planLabel))}'s allowance where it covers the model and has room, else your wallet` : "your wallet (pay as you go)";
+  s.planWallet?.one ? (s.planWallet.one.subscription ? "your credits: the plan's first, then top-ups" : "your credits") : s.onPlan && s.planLabel ? `${plainText(String(s.planLabel))}'s allowance where it covers the model and has room, else your wallet` : "your wallet (pay as you go)";
 
 /**
  * GET /v1/me for the sign-in this session sends now, read once and shared: the key lookup and the account
@@ -39784,7 +39869,7 @@ async function usageCmd(flags) {
   console.log(`\n  ${c.bold((u.organization ?? u.tenant) ?? "usage")}  ${c.dim("what the run records hold")}`);
   const hit = (b) => (b.cacheHitRate == null ? null : `${Math.round(b.cacheHitRate * 100)}% cached`);
   console.log(`  ${t.runs ?? 0} runs · ${agentCount(t)} steps · ${Number(t.inputTokens ?? 0).toLocaleString()} in / ${Number(t.outputTokens ?? 0).toLocaleString()} out tokens${hit(t) ? ` (${hit(t)})` : ""} · ${humanDuration((t.computeSecs ?? 0) * 1000)} compute · ${humanBytes(t.storageBytes ?? 0)} stored`);
-  console.log(`  ${c.dim(`models ${usd(t.modelUsd)} · platform ${usd(t.platformUsd)}${u.waived?.length ? ` · waived: ${u.waived.join(", ")}` : ""}${u.ledger ? ` · balance ${usd(u.ledger.balanceUsd)}` : ""}`)}`);
+  console.log(`  ${c.dim(`models ${usd(t.modelUsd)} · platform ${usd(t.platformUsd)}${u.waived?.length ? ` · waived: ${u.waived.join(", ")}` : ""}${oneWalletOf(u.credits?.wallet) ? ` · ${creditsSaid(u.credits.wallet.leftCredits)} left` : u.ledger ? ` · balance ${usd(u.ledger.balanceUsd)}` : ""}`)}`);
   const ws = ((u.projects ?? u.workspaces) ?? []).slice().sort((a, b) => b.modelUsd + b.platformUsd - (a.modelUsd + a.platformUsd));
   if (ws.length) {
     const w = Math.max(...ws.map((x) => (x.project ?? x.workspace).length));
@@ -39926,6 +40011,7 @@ function usagePeriodQuery(flags) {
  * provider and model with your own key at 0 billed (the Usage page's
  * Compute and Tokens tabs; GET /v1/organization/usage?from&to).
  */
+const figureOf = (/** @type {number} */ n) => n.toLocaleString("en-US");
 async function usageMetersCmd(flags) {
   const url = platformFor(flags, "usage meters");
   const u = await remoteCall(url, flags, `/v1/organization/usage${usagePeriodQuery(flags)}`);
@@ -39938,7 +40024,10 @@ async function usageMetersCmd(flags) {
   console.log(`\n  ${c.bold("meters")}  ${c.dim(`${u.period?.from} to ${u.period?.to}, at today's rates`)}`);
   const cr = u.credits;
   if (cr) {
-    console.log(`  ${c.dim("credits")} ${creditsText(cr.pots.boughtUsd / cr.usdPerCredit)}${cr.plan ? `  ${c.dim(`on ${cr.plan.name}${cr.plan.resetsAt ? `, next ${String(cr.plan.resetsAt).slice(0, 10)}` : ""}`)}` : ""}`);
+    const one = oneWalletOf(cr.wallet);
+    if (one) {
+      console.log(`  ${c.dim("credits")} ${creditsSaid(one.leftCredits)} left${one.subscription && cr.plan ? `  ${c.dim(`${figureOf(one.subscription.leftCredits)} from ${cr.plan.name}, ${figureOf(one.topUp.leftCredits)} from top-ups`)}` : ""}`);
+    } else console.log(`  ${c.dim("credits")} ${creditsText(cr.pots.boughtUsd / cr.usdPerCredit)}${cr.plan ? `  ${c.dim(`on ${cr.plan.name}${cr.plan.resetsAt ? `, next ${String(cr.plan.resetsAt).slice(0, 10)}` : ""}`)}` : ""}`);
   }
   // A platform that keeps traffic each way also sends the deprecated
   // both-ways row for older readers: show each way, not both.
@@ -40027,6 +40116,9 @@ async function usageCallCostsCmd(flags) {
  * the subscription's sizes, and the price list for foldrun's models (the
  * Usage page's Rates tab; GET /v1/organization/usage/rates).
  */
+/** What a plan sold on one wallet gives (GET /v1/pricing's subscriptions). @param {any} p */
+const planInCredits = (p) => `${creditsSaid(p.creditsPerMonth)}${typeof p.creditsPerWeek === "number" ? `, up to ${figureOf(p.creditsPerWeek)} a week` : ""}${typeof p.claudeDiscount === "number" && p.claudeDiscount > 1 ? ` · Claude at list price ÷ ${p.claudeDiscount}` : ""}`;
+
 async function usageRatesCmd(flags) {
   const url = platformFor(flags, "usage rates");
   const d = await remoteCall(url, flags, "/v1/organization/usage/rates");
@@ -40054,8 +40146,13 @@ async function usageRatesCmd(flags) {
     // The one subscription's sizes (27 Nov 2026); the old platform plans
     // this listed are gone (FOL-396).
     const subs = cat.subscriptions ?? [];
-    if (subs.length) console.log(`\n  ${c.bold("plans")}  ${c.dim("`foldrun billing plans` for your allowance")}`);
+    const inCredits = subs.some((/** @type {any} */ p) => typeof p.creditsPerMonth === "number");
+    if (subs.length) console.log(`\n  ${c.bold("plans")}  ${c.dim(inCredits ? "every 30 days, in credits that pay for everything; `koder billing plans` has yours" : "`foldrun billing plans` for your allowance")}`);
     for (const p of subs) {
+      if (typeof p.creditsPerMonth === "number") {
+        console.log(`  ${d.plan?.id === p.id ? c.green("●") : c.dim("○")} ${pad(p.name, 8)} ${pad(`$${p.priceUsd}`, 6)} ${planInCredits(p)}${typeof p.storageGb === "number" ? c.dim(` · ${p.storageGb} GB`) : ""}`);
+        continue;
+      }
       console.log(`  ${d.plan?.id === p.id ? c.green("●") : c.dim("○")} ${pad(p.name, 8)} ${pad(`$${p.priceUsd}/mo`, 9)} ${typeof p.storageGb === "number" ? pad(`${p.storageGb} GB`, 8) : ""}`);
     }
     if (cat.example) console.log(`\n  ${c.dim(`a default step (${cat.example.vcpu} vCPU, ${cat.example.memGiB} GiB) costs about ${creditsText(cat.example.creditsPerHour)} credits an hour`)}`);
@@ -40143,7 +40240,7 @@ async function usageComputeCmd(flags) {
 async function billingVerbCmd(positional, flags) {
   const url = platformFor(flags, "billing");
   const [verb, sub, ...rest] = positional;
-  const usd = (n) => fmtUsd(Number(n ?? 0), 2);
+  let usd = (n) => fmtUsd(Number(n ?? 0), 2);
   const ownerOnly = async (fn, what) => {
     try {
       return await fn();
@@ -40183,9 +40280,22 @@ async function billingVerbCmd(positional, flags) {
     if (!sub) {
       const w = await remoteCall(url, flags, "/v1/billing/wallet");
       const s = w.summary ?? {};
-      console.log(`\n  ${c.bold("credits")}  ${usd(s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
-      for (const line of welcomeCreditLines(s.welcomeCredits, w.creditsPerUsd)) console.log(`  ${line}`);
-      console.log(`  ${c.dim(`burn ${usd(s.burnPerDayUsd)}/day · 7d ${usd(s.spend7dUsd)} · 30d ${usd(s.spend30dUsd)} · month to date ${usd(s.monthToDateUsd)}`)}`);
+      const state = walletStateOf(w.walletState);
+      if (state) {
+        // One wallet (24 Dec 2026), then what it spends, in the same credits (an older platform's answer has no rate of its own).
+        const [plan, prices] = await Promise.all([remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null), w.creditsPerUsd > 0 ? null : remoteCall(url, flags, "/v1/pricing").catch(() => null)]);
+        printWallet(w, state, plan?.plan);
+        const per = w.creditsPerUsd > 0 ? w.creditsPerUsd : Number(prices?.creditUsd) > 0 ? 1 / Number(prices.creditUsd) : null;
+        usd = (n) => moneyAt(Number(n ?? 0), per);
+      } else {
+        console.log(`\n  ${c.bold("credits")}  ${usd(s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
+        const ends = endsSaid(w.topUps);
+        for (const line of ends.length ? ends : welcomeCreditLines(s.welcomeCredits, w.creditsPerUsd)) console.log(`  ${line}`);
+      }
+      const change = changeSaid(w.walletChange);
+      if (change) console.log(`  ${c.dim(change)}`);
+      // A member limited to some projects is sent no spend.
+      if (!state || s.burnPerDayUsd != null) console.log(`  ${c.dim(`burn ${usd(s.burnPerDayUsd)}/day · 7d ${usd(s.spend7dUsd)} · 30d ${usd(s.spend30dUsd)} · month to date ${usd(s.monthToDateUsd)}`)}`);
       if (s.daysLeft != null) console.log(`  ${s.daysLeft < 7 ? c.amber("!") : c.dim("·")} ${c.dim(`about ${Math.round(s.daysLeft)} days left at this burn${s.emptyOn ? ` — empty on ${s.emptyOn.slice(0, 10)}` : ""}${s.suggestedTopUpUsd && s.burnPerDayUsd > 0 ? `; ${usd(s.suggestedTopUpUsd)} covers about ${Math.floor(s.suggestedTopUpUsd / s.burnPerDayUsd)} days` : ""}`)}`);
       const a = w.autoTopUp;
       console.log(`  auto top-up  ${a?.enabled ? `${usd(a.amountUsd)} when the balance falls below ${usd(a.thresholdUsd)}` : c.dim(`off${a ? ` (${usd(a.amountUsd)} below ${usd(a.thresholdUsd)} kept)` : ""}`)}${w.cardSaved ? "" : c.dim(" · no card saved")}`);
@@ -42690,6 +42800,17 @@ async function billingPlansCmd(verb, arg, flags) {
     // A plan bought before keeps its lines below (its credit, its use), with no size to buy and no renewal.
     const sold = sub.plansSold !== false;
     if (!sold) return paygOnly(sub);
+    // One wallet on sale (24 Dec 2026): what each plan gives, from the public price list, and this organization's own
+    // terms. Neither answered, or an older platform: the lines as they were.
+    const [prices, held] = await Promise.all([remoteCall(url, flags, "/v1/pricing").catch(() => null), remoteCall(url, flags, "/v1/billing/wallet").catch(() => null)]);
+    /** @type {any[]} */
+    const terms = (Array.isArray(prices?.subscriptions) ? prices.subscriptions : []).filter((/** @type {any} */ p) => typeof p?.creditsPerMonth === "number");
+    const state = walletStateOf(held?.walletState);
+    if (terms.length) {
+      console.log(`\n  ${c.bold("plans")}  ${c.dim("credits every 30 days that pay for everything: models, tools, compute and storage")}`);
+      for (const p of terms) console.log(`  ${mine?.plan === p.id ? c.green("●") : c.dim("○")} ${c.bold(pad(name(p.id), 8))} ${pad(`${usd(p.priceUsd).replace(/\.00$/, "")}/30 days`, 15)} ${c.dim(planInCredits(p))}`);
+      console.log(`  ${c.dim("past a plan's limit, top-ups pay at the standard price")}`);
+    } else {
     console.log(`\n  ${c.bold("subscription")}  ${c.dim(`subscription credit for Claude on /v1/messages · credits ${usd(sub.balanceUsd)}`)}`);
     for (const id of SIZES) {
       // A platform from before Starter reports no price for it: not listed.
@@ -42705,18 +42826,23 @@ async function billingPlansCmd(verb, arg, flags) {
       const included = price != null && sub.includedCredits?.[id] > 0 ? ` · ${sub.includedCredits[id]} credits each period` : "";
       console.log(`  ${mark} ${c.bold(pad(name(id), 8))} ${pad(price == null ? "—" : `${usd(price).replace(/\.00$/, "")}/30 days`, 15)} ${note}${included}`);
     }
+    }
+    if (state) printWallet({ enabled: true, ...held }, state, mine);
     if (mine) {
       const next = mine.nextPlan && mine.nextPlan !== mine.plan ? `, then ${name(mine.nextPlan)}` : "";
       console.log(`\n  ${!sold ? c.amber(`ends ${String(mine.periodEnd).slice(0, 10)} and is not renewed`) : mine.renew ? `renews ${String(mine.periodEnd).slice(0, 10)}${next}` : c.amber(`ends ${String(mine.periodEnd).slice(0, 10)} — \`foldrun billing plan resume\` keeps it`)}`);
+      const change = changeSaid(held?.walletChange);
+      if (change) console.log(`  ${c.dim(change)}`);
       // Who pays the renewal (FOL-452): the wallet, the saved card for what
       // it lacks, or nobody yet.
       const r = sub.renewal;
       if (sold && mine.renew && r) {
         console.log(`  ${pad("renewal", 14)} ${r.walletCovers ? `${usd(r.priceUsd)} from your wallet` : r.cardBackup ? `${usd(r.priceUsd)}: your wallet holds ${usd(sub.balanceUsd)}, your saved card pays the rest` : c.amber(`${usd(r.priceUsd)}, but your wallet holds ${usd(sub.balanceUsd)} and no card pays the rest — \`foldrun billing top-up <usd>\` before then`)}`);
       }
-      const pc = sub.allowance?.credit;
+      // One wallet's own lines are above; these are the old terms' (subscription credit and its caps).
+      const pc = state ? null : sub.allowance?.credit;
       if (pc && typeof pc.usd === "number") console.log(`  ${pad("subscription credit", 14)} ${usd(pc.leftUsd)} left of ${usd(pc.usd)} ${c.dim(`· ${usd(pc.usedUsd)} spent · unused credit ends ${String(pc.endsAt).slice(0, 10)}`)}`);
-      for (const w of pc && typeof pc.usd === "number" ? [] : sub.allowance?.windows ?? []) {
+      for (const w of state || (pc && typeof pc.usd === "number") ? [] : sub.allowance?.windows ?? []) {
         console.log(`  ${pad(w.name === "month" ? "this month" : "this week", 14)} ${w.usedPct == null ? c.dim("counted, no limit") : `${w.usedPct}% used`} ${c.dim(`· resets ${String(w.resetsAt).slice(0, 16).replace("T", " ")} UTC`)}`);
       }
       // The plan's caps below its credit (FOL-776 slice 2).
@@ -42727,7 +42853,7 @@ async function billingPlansCmd(verb, arg, flags) {
       const x = sub.extraUsage;
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held`)}` : "";
       const limit = x?.capUsd != null ? ` · up to ${usd(x.capUsd)} a period` : " · no limit beyond the balance";
-      console.log(`  ${pad("wallet", 14)}${limit}${sums}`);
+      console.log(`  ${pad(state ? "top-ups" : "wallet", 14)}${limit}${sums}`);
     } else if (sub.entitlement?.kind === "active" && sub.entitlement.source === "wallet") {
       // No plan, a wallet it paid into (FOL-385): it pays as it goes.
       const x = sub.extraUsage;
@@ -42791,13 +42917,15 @@ async function billingPlansCmd(verb, arg, flags) {
     const price = sub.prices?.[want];
     if (price == null) throw new Error(`${name(want)} is not for sale here right now`);
     current(sub);
+    // A plan is paid with topped-up money, never with a plan's own credits: said so where one wallet holds both.
+    const from = oneWalletOf(sub.wallet)?.subscription ? "top-ups" : "balance";
     // The same plan again also takes a change down off: said in the question.
     const keepsDown = mine?.plan === want && mine.nextPlan && mine.nextPlan !== want ? `, and drop the move to ${name(mine.nextPlan)} at the renewal` : "";
     const ask = arg === "resume" ? `Keep ${name(want)} renewing${keepsDown}? [y/N] `
       : mine?.plan === want ? `Already on ${name(want)} — keep it renewing${keepsDown}? [y/N] `
       : mine && rank(want) < rank(mine.plan) ? `Move down to ${name(want)} at the renewal (${String(mine.periodEnd).slice(0, 10)})? [y/N] `
-      : mine ? `Move up to ${name(want)} now? The difference for the rest of the period is taken from your balance (${usd(sub.balanceUsd)}). [y/N] `
-      : `Start ${name(want)} for ${usd(price)} from your balance (${usd(sub.balanceUsd)}), renewed every 30 days? [y/N] `;
+      : mine ? `Move up to ${name(want)} now? The difference for the rest of the period is taken from your ${from} (${usd(sub.balanceUsd)}). [y/N] `
+      : `Start ${name(want)} for ${usd(price)} from your ${from} (${usd(sub.balanceUsd)}), renewed every 30 days? [y/N] `;
     if (!(await confirmed(flags, "billing plan", ask))) {
       console.log(`\n  ${c.dim("nothing changed")}\n`);
       return 0;
@@ -42826,7 +42954,7 @@ async function billingPlansCmd(verb, arg, flags) {
       throw err;
     }
     const p = r.plan ?? {};
-    console.log(`\n  ${c.green("✓")} ${p.nextPlan && p.nextPlan !== p.plan ? `${name(p.plan)} until ${String(p.periodEnd).slice(0, 10)}, then ${name(p.nextPlan)}` : `on ${name(p.plan)}${r.chargedUsd ? ` — ${usd(r.chargedUsd)} from your balance` : ""}; renews ${String(p.periodEnd).slice(0, 10)}`}\n`);
+    console.log(`\n  ${c.green("✓")} ${p.nextPlan && p.nextPlan !== p.plan ? `${name(p.plan)} until ${String(p.periodEnd).slice(0, 10)}, then ${name(p.nextPlan)}` : `on ${name(p.plan)}${r.chargedUsd ? ` — ${usd(r.chargedUsd)} from your ${from}` : ""}; renews ${String(p.periodEnd).slice(0, 10)}`}\n`);
     return 0;
   }
   if (verb === "limit") {
@@ -42835,7 +42963,9 @@ async function billingPlansCmd(verb, arg, flags) {
     const before = await readSub();
     current(before);
     const per = before.extraUsage?.wallet ? "a month" : "a period";
-    const what = cap === null ? "Remove the monthly limit? Your organization may then spend up to the whole wallet balance. [y/N] " : `Set the wallet spending limit to ${usd(cap)} ${per}? [y/N] `;
+    // One wallet with a plan: the limit is on what top-ups may pay; the plan's own credits have their weekly one.
+    const ofTopUps = Boolean(oneWalletOf(before.wallet)?.subscription);
+    const what = ofTopUps ? (cap === null ? "Remove the limit on top-ups? Past the plan, work may then spend all of them. [y/N] " : `Let top-ups pay up to ${usd(cap)} ${per}? The plan's own credits are not counted. [y/N] `) : cap === null ? "Remove the monthly limit? Your organization may then spend up to the whole wallet balance. [y/N] " : `Set the wallet spending limit to ${usd(cap)} ${per}? [y/N] `;
     if (!(await confirmed(flags, "billing limit", what))) {
       console.log(`\n  ${c.dim("nothing changed")}\n`);
       return 0;
@@ -42843,7 +42973,7 @@ async function billingPlansCmd(verb, arg, flags) {
     const body = { extraUsageCapUsd: cap };
     const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/coding-plan", { method: "PATCH", body: JSON.stringify(body) }), "setting the monthly limit");
     const saved = r.extraUsage?.capUsd ?? r.plan?.extraUsageCapUsd;
-    console.log(`\n  ${c.green("✓")} wallet ${saved != null ? `up to ${usd(saved)} ${per}` : "no limit beyond the balance"}\n`);
+    console.log(`\n  ${c.green("✓")} ${ofTopUps ? "top-ups pay" : "wallet"} ${saved != null ? `up to ${usd(saved)} ${per}` : "no limit beyond the balance"}\n`);
     return 0;
   }
   if (verb === "top-up") {

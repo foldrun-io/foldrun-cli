@@ -166,7 +166,7 @@ second_model: openai/gpt-5.5
   agent's instructions, not the project's files it did not include. It all
   goes to the provider in `second_model:`.
 - **What it costs.** That model's tokens, at its listed price, on the same
-  meter as every model call: your plan's allowance, then the wallet. No
+  meter as every model call: your organization's credits. No
   separate charge. In a cloud run each call is on the run's record with
   its cost. The run includes that cost when it checks the flow’s budget before
   the next group. If a call could exceed the agent’s own remaining budget,

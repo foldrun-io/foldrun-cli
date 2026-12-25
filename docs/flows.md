@@ -712,7 +712,7 @@ addresses may be reached:
 
 The connection is charged for the time it is open, at the platform's price
 per connection-hour (`pricing.trigger_socket_hour` in the operator console),
-from the plan credit, then the wallet. **A platform with no price set does
+from the organization's credits. **A platform with no price set does
 not sell it**: `foldrun check` and `foldrun deploy` warn
 [config/socket-not-priced](checks#config-socket-not-priced), and no
 connection is opened. An organization that cannot pay is refused the same way
@@ -1033,9 +1033,8 @@ asks at the terminal and stops at the gate if nobody can answer. Inside a
 `[[flow:…]]` line the parent run’s budget is the one that counts.
 
 
-The budget is your own cap, beside the money path: a plan's credit, then
-the wallet, still pay for every call, and an empty wallet still offers an
-upgrade or a top-up. The project's and the organization's caps over time still
+The budget is your own cap, beside the money path: your credits still pay for
+every call, and with none left you are still offered a way to add some. The project's and the organization's caps over time still
 apply on top.
 
 An agent's own `budget:` — the most it may spend in one run — still stops
