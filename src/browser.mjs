@@ -28,7 +28,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { tryFileLock } from "./credentials.mjs";
 import { otherListeners } from "./code-trace.mjs";
-import { raiseWindow, turnDid, turnDone, turnScripts } from "./browser-turn.mjs";
 
 /** When browse.mjs names no version (an older gallery), the runner image's. */
 export const PLAYWRIGHT_FALLBACK = "1.63.0";
@@ -916,7 +915,7 @@ const textResult = (text, isError = false) => ({ content: [{ type: "text", text 
  * One tool call → its MCP result.
  * @param {{ browse: string, paths: ReturnType<typeof browserPaths> }} ctx
  */
-export async function callTool(ctx, name, args = {}, { sleep = (ms) => new Promise((r) => setTimeout(r, Math.ceil(ms))), now = () => Date.now(), raise = raiseWindow } = {}) {
+export async function callTool(ctx, name, args = {}, /** @type {{ sleep?: (ms: number) => Promise<any>, now?: () => number, raise?: typeof import("./browser-turn.mjs").raiseWindow }} */ { sleep = (ms) => new Promise((r) => setTimeout(r, Math.ceil(ms))), now = () => Date.now(), raise } = {}) {
   const live = ["--live", "true"];
   switch (name) {
     case "browser_open": {
@@ -995,7 +994,10 @@ const WAIT_FIELDS = /** @type {any} */ (TOOLS.find((t) => t.name === "browser_wa
 
 const CLOSED = "the person closed the Chrome window — ask them whether they finished, then browser_open the page again (logins they made are kept)";
 
-async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
+async function waitForPerson(ctx, args, { sleep, now, raise: raised }) {
+  // Loaded for this one tool, not at the start of every session.
+  const { raiseWindow, turnDid, turnDone, turnScripts } = await import("./browser-turn.mjs");
+  const raise = raised ?? raiseWindow;
   // Claude Desktop calls a tool before it has read its fields: it sent `message`, and the bar said only "Your turn:
   // your part" (25 Dec 2026). Another field is not used as the reason: it may hold a name or a password, and the page
   // can read the bar.

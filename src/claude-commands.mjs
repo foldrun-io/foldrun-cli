@@ -23,32 +23,33 @@ import { autofixSkill, cloudSkill, feedbackSkill, motionSkill, remoteEnvSkill, r
  * may make without asking again; a small price, said once by the skill.
  * `when`: Claude may use the skill by itself for these words of a person. Claude Desktop's Code tab hides some of our
  * names from its list and cannot send them (/feedback, /bug, /ultrareview; 25 Dec 2026), and sends /schedule on as
- * plain words, so for these the words are the way in.
- * @typedef {{ name: string, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string, allow?: readonly string[], makes?: readonly string[], when?: string }} ClaudeCommand
+ * plain words, so for these the words are a way in too.
+ * `app`: Desktop has a command of that name itself, so ours is also in the plugin (`putPlugin`).
+ * @typedef {{ name: string, app?: boolean, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string, allow?: readonly string[], makes?: readonly string[], when?: string }} ClaudeCommand
  */
 /** @type {readonly ClaudeCommand[]} */
 export const CLAUDE_COMMANDS = Object.freeze([
-  { name: "usage", description: (b) => `Your ${b} usage and credits`, run: "usage", reads: true },
-  { name: "status", description: (b) => `Your ${b} key, plan and whether the service is up`, run: "status", reads: true },
+  { name: "usage", app: true, description: (b) => `Your ${b} usage and credits`, run: "usage", reads: true },
+  { name: "status", app: true, description: (b) => `Your ${b} key, plan and whether the service is up`, run: "status", reads: true },
   { name: "upgrade", description: (b) => `${b} plans and top-up`, run: "upgrade", reads: true },
   { name: "usage-credits", description: (b) => `Top up your ${b} credits`, run: "upgrade", reads: true },
   { name: "rate-limit-options", description: (b) => `Ways to go on when a ${b} limit is reached`, run: "limits", reads: true },
   { name: "privacy-settings", description: (b) => `What ${b} keeps, and who sees it`, run: "privacy", reads: true },
-  { name: "feedback", description: (b) => `Send ${b} a report`, hint: "<what happened>", run: "feedback", body: feedbackSkill, when: "the person asks to send feedback, or to report a bug or a problem to the service itself, never for a bug in their own code" },
-  { name: "bug", description: (b) => `Report a problem to ${b}`, hint: "<what happened>", run: "feedback" },
+  { name: "feedback", app: true, description: (b) => `Send ${b} a report`, hint: "<what happened>", run: "feedback", body: feedbackSkill, when: "the person asks to send feedback, or to report a bug or a problem to the service itself, never for a bug in their own code" },
+  { name: "bug", app: true, description: (b) => `Report a problem to ${b}`, hint: "<what happened>", run: "feedback" },
   { name: "login", description: (b) => `Sign in to ${b} again, or with another account`, run: "login", timeout: 30 },
   { name: "logout", description: (b) => `Take ${b} out of Claude Code on this computer`, run: "logout" },
   { name: "cloud", description: (b) => `Give a task to ${b}'s cloud, on a copy of this folder; alone, your cloud jobs`, hint: "[task]", run: "cloud", body: cloudSkill, allow: ["cloud wait", "cloud list"] },
   { name: "teleport", description: (b) => `Bring a ${b} cloud job's changes into this folder`, hint: "[job id]", run: "cloud", body: teleportSkill, allow: ["cloud wait", "cloud list"] },
-  { name: "schedule", description: (b) => `Run a task in ${b}'s cloud at set times`, hint: "[what, and when]", run: "cloud", body: scheduleSkill, allow: ["cloud list"], when: "the person says \"Set this up to run on a schedule\", or asks for something to be done every day, every week or at a set time, or to see or stop what is on a schedule" },
+  { name: "schedule", app: true, description: (b) => `Run a task in ${b}'s cloud at set times`, hint: "[what, and when]", run: "cloud", body: scheduleSkill, allow: ["cloud list"], when: "the person says \"Set this up to run on a schedule\", or asks for something to be done every day, every week or at a set time, or to see or stop what is on a schedule" },
   { name: "autofix-pr", description: (b) => `Fix a pull request's failed checks and comments with a job in ${b}'s cloud`, hint: "[pull request]", run: "cloud", body: autofixSkill, allow: ["cloud wait"] },
   { name: "remote-env", description: (b) => `The ${b} project your cloud jobs run in`, hint: "[project]", run: "cloud", body: remoteEnvSkill, allow: ["cloud projects"] },
   { name: "web-setup", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
   { name: "install-github-app", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
-  { name: "ultrareview", description: (b) => `A deep code review of this branch in ${b}'s cloud`, hint: "[pull request or base branch]", run: "cloud", body: reviewSkill, allow: ["cloud wait"], when: "the person asks for an ultrareview, or for a deep review of their code in the cloud, not for an ordinary review" },
+  { name: "ultrareview", app: true, description: (b) => `A deep code review of this branch in ${b}'s cloud`, hint: "[pull request or base branch]", run: "cloud", body: reviewSkill, allow: ["cloud wait"], when: "the person asks for an ultrareview, or for a deep review of their code in the cloud, not for an ordinary review" },
   { name: "motion", description: (b) => `Make a short video or an animation in ${b}'s cloud`, hint: "[what it should show]", run: "cloud", body: motionSkill, allow: ["cloud wait"] },
   ...["slides", "design", "whiteboard"].map((name) => ({
-    name, description: () => skillDescription(name), hint: { slides: "[what the deck is about]", design: "[what to design]" }[name] ?? "[what to draw]",
+    name, app: name === "design", description: () => skillDescription(name), hint: { slides: "[what the deck is about]", design: "[what to design]" }[name] ?? "[what to draw]",
     body: (/** @type {string} */ brand, /** @type {string} */ exe) => makeSkill(name, brand, exe), makes: name === "slides" ? ["pptx", "pdf", "png"] : ["pdf", "png"],
   })),
 ]);
@@ -131,13 +132,13 @@ export function projectsOwn(/** @type {unknown} */ cwd, /** @type {unknown} */ s
   return "";
 }
 
-/** @param {ClaudeCommand} cmd @param {string} exe "koder gateway" @param {string} brand */
-function skillText(cmd, exe, brand) {
+/** @param {ClaudeCommand} cmd @param {string} exe "koder gateway" @param {string} brand @param {boolean} [typedOnly] Claude never uses it by itself */
+function skillText(cmd, exe, brand, typedOnly = false) {
   const command = cmd.run ? `${exe} ${cmd.run}` : "";
   const head = ["---", `name: ${cmd.name}`, `description: ${cmd.description(brand)}${cmd.when ? `. Use when ${cmd.when}` : ""}`, ...(cmd.hint ? [`argument-hint: ${JSON.stringify(cmd.hint)}`] : [])];
   const runs = [...(cmd.allow ?? []).map((a) => `${exe} ${a}`), ...(cmd.makes ?? []).map((f) => `${exe.replace(/ gateway$/, "")} generate ${f}`)];
   const may = runs.flatMap((r) => [`Bash(${r}:*)`, `PowerShell(${r}:*)`]);
-  if (cmd.body) return [...head, ...(cmd.makes || cmd.when ? [] : ["disable-model-invocation: true"]), ...(may.length ? [`allowed-tools: ${may.join(", ")}`] : []), "---", SKILL_MARK, "", cmd.body(brand, exe), ""].join("\n");
+  if (cmd.body) return [...head, ...((cmd.makes || cmd.when) && !typedOnly ? [] : ["disable-model-invocation: true"]), ...(may.length ? [`allowed-tools: ${may.join(", ")}`] : []), "---", SKILL_MARK, "", cmd.body(brand, exe), ""].join("\n");
   if (cmd.reads) return [...head, "disable-model-invocation: true", `allowed-tools: Bash(${command}), PowerShell(${command})`, "---", SKILL_MARK, "", `!\`${command}\``, "", "Show me the text above exactly as it is, in a code block. Add nothing.", ""].join("\n");
   return [...head, "disable-model-invocation: true", "---", SKILL_MARK, "", `Claude Code's hooks are turned off here, so nothing was done. Tell me only this: run \`${command}${cmd.hint ? ` "${cmd.hint}"` : ""}\` in a terminal. Do not run it yourself.`, ""].join("\n");
 }
@@ -172,23 +173,28 @@ export function withCommands(settings, dir, exe, brand, knows = true, list = CLA
     }
     const file = skillFile(dir, c.name);
     try {
-      const text = skillText(c, exe, brand);
-      let had = "";
-      try { had = fs.readFileSync(file, "utf8"); } catch { /* none yet */ }
-      if (had !== text) {
-        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-        const tmp = `${file}.${process.pid}.tmp`;
-        fs.writeFileSync(tmp, text);
-        fs.renameSync(tmp, file);
-      }
+      writeIfNew(file, skillText(c, exe, brand));
       done[c.name] = "added";
     } catch {
       done[c.name] = "failed";
       continue;
     }
-    if (c.run) mine.push({ matcher: c.name, hooks: [{ type: "command", command: `${exe} ${c.run} --hook`, timeout: c.timeout ?? 15 }] });
+    if (c.run) mine.push(hookOf(c, exe, c.name));
   }
   return { settings: putHooks(settings, hooks, event, mine), done };
+}
+
+const hookOf = (/** @type {ClaudeCommand} */ c, /** @type {string} */ exe, /** @type {string} */ matcher) => ({ matcher, hooks: [{ type: "command", command: `${exe} ${c.run} --hook`, timeout: c.timeout ?? 15 }] });
+
+/** The file as `text`, whole or not at all; left alone when it already is. */
+function writeIfNew(/** @type {string} */ file, /** @type {string} */ text) {
+  let had = "";
+  try { had = fs.readFileSync(file, "utf8"); } catch { /* none yet */ }
+  if (had === text) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, file);
 }
 
 /** Ours from before go, whatever else sits beside them stays, and `mine` come last. The same settings when nothing changes. */
@@ -205,6 +211,104 @@ function putHooks(/** @type {any} */ settings, /** @type {any} */ hooks, /** @ty
   if (Object.keys(all).length) return { ...settings, hooks: all };
   const { hooks: _none, ...rest } = settings;
   return rest;
+}
+
+// ------------------------------------------------------------------ Claude Desktop
+// Desktop shows its own command where ours has the same name, but it shows a plugin's beside it: typing /feedback then
+// offers ours. The plugin is a folder of ours that the settings name as a plugin source and turn on: no store and no
+// install, read from the folder itself. Not a plugin in the skills folder: Desktop leaves those out when its policy
+// holds tool servers, which our setup writes. Its hooks are its own, since a hook in the settings does not hear
+// `cloudagent:feedback` (all measured on Windows, 25 Dec 2026).
+
+/** The plugin's name, and its source's. foldrun's own is the installed /talk plugin's, and of two with one name only one loads. */
+export const pluginName = (/** @type {string} */ brand) => { const slug = brand.toLowerCase().replace(/[^a-z0-9]+/g, "-"); return slug === "foldrun" ? "foldrun-commands" : slug; };
+const sourceDir = (/** @type {string} */ dir) => path.join(dir, "koder-plugin");
+
+/** The names under which the settings hold our folder as a plugin source, whichever brand's. */
+const ourSources = (/** @type {any} */ settings, /** @type {string} */ dir) => Object.entries(plainObject(settings.extraKnownMarketplaces) ? settings.extraKnownMarketplaces : {})
+  .filter(([, v]) => typeof v?.source?.path === "string" && path.resolve(v.source.path) === path.resolve(sourceDir(dir))).map(([name]) => name);
+
+/** Whether the person still has our plugin as we put it (turned off counts: it is theirs to turn on again). */
+export const pluginStays = (/** @type {any} */ settings, /** @type {string} */ dir) => there(sourceDir(dir)) && ourSources(settings, dir).some((n) => settings.enabledPlugins?.[`${n}@${n}`] !== undefined);
+
+/**
+ * The plugin with the commands Desktop has a name of its own for, from the same list as the skills, so the two never
+ * differ, and the settings that turn it on. A plugin source of that name that is not ours stays as it is.
+ * @returns {{ settings: any, did: "added" | "theirs" | "failed" }}
+ */
+export function putPlugin(/** @type {any} */ settings, /** @type {string} */ dir, /** @type {string} */ exe, /** @type {string} */ brand, /** @type {readonly ClaudeCommand[]} */ list = CLAUDE_COMMANDS) {
+  const name = pluginName(brand);
+  const id = `${name}@${name}`;
+  const { extraKnownMarketplaces: sources = {}, enabledPlugins: on = {} } = settings;
+  if (!plainObject(sources) || !plainObject(on)) return { settings, did: "failed" };
+  if (sources[name] !== undefined && !ourSources(settings, dir).includes(name)) return { settings, did: "theirs" };
+  const root = sourceDir(dir);
+  const plugin = path.join(root, name);
+  const mine = list.filter((c) => c.app);
+  const description = `${brand}'s commands in Claude Desktop`;
+  const json = (/** @type {any} */ v) => `${JSON.stringify(v, null, 2)}\n`;
+  /** @type {[string, string][]} */
+  const files = [
+    // Said by name only: Claude has the skill of the same name to use by itself.
+    ...mine.map((c) => /** @type {[string, string]} */ ([path.join(plugin, "skills", c.name, "SKILL.md"), skillText({ ...c, when: undefined }, exe, brand, true)])),
+    [path.join(plugin, "hooks", "hooks.json"), json({ hooks: { UserPromptExpansion: mine.flatMap((c) => (c.run ? [hookOf(c, exe, `${name}:${c.name}`)] : [])) } })],
+    [path.join(plugin, ".claude-plugin", "plugin.json"), json({ name, description })],
+    [path.join(root, ".claude-plugin", "marketplace.json"), json({ name, owner: { name: brand }, plugins: [{ name, source: `./${name}`, description }] })],
+  ];
+  try {
+    for (const [file, text] of files) writeIfNew(file, text);
+    // The folder is ours alone: what an earlier version or the other brand left goes.
+    for (const old of listed(root)) if (![name, ".claude-plugin"].includes(old)) fs.rmSync(path.join(root, old), { recursive: true, force: true });
+    for (const old of listed(path.join(plugin, "skills"))) if (!mine.some((c) => c.name === old)) fs.rmSync(path.join(plugin, "skills", old), { recursive: true, force: true });
+  } catch {
+    return { settings, did: "failed" };
+  }
+  forgetPlugin(dir, name);
+  const source = { source: { source: "directory", path: root } };
+  if (JSON.stringify(sources[name]) === JSON.stringify(source) && on[id] !== undefined && ourSources(settings, dir).length === 1) return { settings, did: "added" };
+  const rest = withoutPlugin(settings, dir);
+  // Turned off by the person: it stays off.
+  return { settings: { ...rest, extraKnownMarketplaces: { ...rest.extraKnownMarketplaces, [name]: source }, enabledPlugins: { ...rest.enabledPlugins, [id]: on[id] ?? true } }, did: "added" };
+}
+
+const listed = (/** @type {string} */ dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
+
+/** The settings without our plugin and its source; everybody else's stay. */
+export function withoutPlugin(/** @type {any} */ settings, /** @type {string} */ dir) {
+  const names = ourSources(settings, dir);
+  if (!names.length) return settings;
+  const next = { ...settings };
+  const drop = (/** @type {string} */ key, /** @type {string[]} */ gone) => {
+    if (!plainObject(next[key])) return;
+    const left = Object.fromEntries(Object.entries(next[key]).filter(([k]) => !gone.includes(k)));
+    if (Object.keys(left).length) next[key] = left;
+    else delete next[key];
+  };
+  drop("extraKnownMarketplaces", names);
+  drop("enabledPlugins", names.map((n) => `${n}@${n}`));
+  return next;
+}
+
+/** Claude Code's own lists of sources and plugins without ours, but not `keep`: left there, /plugin warns of a folder
+ *  that is gone (Windows, 25 Dec 2026). The rest of each list, and one that cannot be read, stay as they are. */
+function forgetPlugin(/** @type {string} */ dir, keep = "") {
+  const list = (/** @type {string} */ name) => path.join(dir, "plugins", name);
+  const read = (/** @type {string} */ file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+  const known = read(list("known_marketplaces.json"));
+  const gone = ourSources({ extraKnownMarketplaces: known }, dir).filter((n) => n !== keep);
+  if (!gone.length) return;
+  const without = (/** @type {any} */ o, /** @type {string[]} */ names) => Object.fromEntries(Object.entries(o).filter(([k]) => !names.includes(k)));
+  try {
+    const installed = read(list("installed_plugins.json"));
+    if (plainObject(installed?.plugins)) writeIfNew(list("installed_plugins.json"), JSON.stringify({ ...installed, plugins: without(installed.plugins, gone.map((n) => `${n}@${n}`)) }, null, 2));
+    writeIfNew(list("known_marketplaces.json"), JSON.stringify(without(known, gone), null, 2));
+  } catch { /* open on Windows: a warning in /plugin, no more */ }
+}
+
+/** Our plugin's folder off this computer, once the settings no longer name it. */
+export function removePlugin(/** @type {string} */ dir) {
+  forgetPlugin(dir);
+  try { fs.rmSync(sourceDir(dir), { recursive: true, force: true }); } catch { /* open on Windows: nothing names it any more */ }
 }
 
 /** The settings without our hooks. */
