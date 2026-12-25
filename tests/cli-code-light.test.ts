@@ -113,7 +113,9 @@ const CEILING = {
   // imports of its own) loads at the start with code-cost and code-cloud-jobs, which read run records.
   // 25 Dec 2026: 70 → 72. A flag no command reads stops it before anything runs (src/known-flags.mjs and the table it
   // reads, src/flag-table.mjs), so every start loads both (dev deploy 51785039720).
-  idle: { modules: 72, heapMb: 40, rssMb: 160 },
+  // 26 Dec 2026: 72 → 73, and the turn 99 → 100. one-wallet.mjs (170 lines, imports only node:fs and node:path): the
+  // status line says the wallet's credits from the first screen, and the relay reads its notice.
+  idle: { modules: 73, heapMb: 40, rssMb: 160 },
   // 4 Dec 2026: 80 → 82. koder's site (src/site.mjs, 253 lines, nothing new under it) is read by
   // commands.mjs; CI's turn count went to 81. Still nothing of NEVER below.
   // 5 Dec 2026: 82 → 83. The same crash-report writer (#590, src/code-feedback.mjs), loaded at the session's start
@@ -128,7 +130,8 @@ const CEILING = {
   // symlinks kept inside the workspace), which brings copy-back, input-text, kinds, platform and trigger-filter,
   // and grep-types (Grep's type: table). CI's turn count went to 97 (dev deploy 50832400269). Still nothing of NEVER.
   // 25 Dec 2026: 97 → 99. The same two (see idle).
-  turn: { modules: 99, heapMb: 60, rssMb: 200 },
+  // 26 Dec 2026: 99 → 100 (see idle).
+  turn: { modules: 100, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
 const NEVER = [/@foldrun\/core\/dist\/index\.js$|core[^/]*\/dist\/index\.js$/, /engine-mcp\.js$/, /step-exec\.js$/, /runner\.js$/];
