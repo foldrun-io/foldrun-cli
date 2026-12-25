@@ -122,7 +122,7 @@ function bulkPlatform(matched: Record<string, string[]>) {
   for (const ws of ["blog-desk", "rank-desk"]) {
     routes[`POST /v1/projects/${ws}/runs/bulk`] = (b) => {
       const body = JSON.parse(b);
-      if (body.dryRun) return { ok: true, dryRun: true, matched: matched[ws] ?? [] };
+      if (body.dryRun) return { ok: true, dryRun: true, matched: body.status?.join() === "stopped" ? [] : matched[ws] ?? [] };
       return { ok: true, runs: body.runIds.map((id: string) => ({ runId: id, ok: true, ...(body.action === "rerun" ? { newRunId: `${id}-again` } : {}) })) };
     };
   }

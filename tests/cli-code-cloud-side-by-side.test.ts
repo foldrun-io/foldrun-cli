@@ -355,3 +355,29 @@ test("report --apply on a side-by-side run: files a session took one by one are 
     console.log = log;
   }
 });
+
+test("report --apply twice on a repository with CRLF: put in with its CRLF kept, then known to be in, whichever endings were sent", async () => {
+  const { applySideBySide, cloudJobPlaces } = await import("../src/commands.mjs");
+  const root = folder();
+  const plat = path.join(root, "foldrun-platform");
+  const repos = (cloudJobPlaces(root, cloudJobsInput({ tasks: ["a"], path: "foldrun-platform", with: ["foldrun-core"] }, cloud) as any) as any).sets[0].repos;
+  const layout = { root: fs.realpathSync(root), repos };
+  const log = console.log;
+  console.log = () => {};
+  try {
+    for (const [f, end] of [["lf.txt", "\n"], ["crlf.txt", "\r\n"]] as const) {
+      fs.writeFileSync(path.join(plat, f), "a\r\nb\r\nc\r\n");
+      const sent = `a${end}b${end}c${end}`;
+      const id = (t: string) => execFileSync("git", ["-C", plat, "hash-object", "--stdin", "--no-filters"], { input: t, encoding: "utf8" }).trim();
+      const line = end === "\n" ? "" : "\r";
+      const p = `foldrun-platform/${f}`;
+      const patch = Buffer.from(`diff --git a/${p} b/${p}\nindex ${id(sent)}..${id(`a${end}B\nc${end}`)} 100644\n--- a/${p}\n+++ b/${p}\n@@ -1,3 +1,3 @@\n a${line}\n-b${line}\n+B\n c${line}\n`);
+      for (const _ of [1, 2]) {
+        assert.equal(await applySideBySide(root, patch, { yes: true }, "run-e", layout), 0);
+        assert.equal(fs.readFileSync(path.join(plat, f), "utf8"), "a\r\nB\r\nc\r\n", f);
+      }
+    }
+  } finally {
+    console.log = log;
+  }
+});

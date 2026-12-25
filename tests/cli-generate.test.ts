@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cli, serve, at } from "./fake-platform.ts";
+import { cli, serve, at, raw } from "./fake-platform.ts";
 
 test("generate help and input validation work offline", async () => {
   assert.match((await cli(["generate", "--help"])).out, /generate <format>.*--dry-run/);
@@ -102,4 +102,94 @@ test("PNG generation sends Markdown and SVG according to the source", async t =>
     });
     assert.equal(result.code, 0, result.out);
   }
+});
+
+// ------------------------------------------------------------------ --here: what /slides and /design run
+
+const inFolder = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gen-here-")));
+const made = (body: string) => ({ id: "generate_1", tool: "generate", status: "succeeded", result: { name: "x", usd: 0.0264, size: Buffer.byteLength(body), base64: Buffer.from(body).toString("base64") }, usage: { requests: 1 } });
+const here = (url: string, cwd: string, ...args: string[]) => cli(["generate", ...args, "--here"], { cwd, env: { ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: "fr_gw_k", FOLDRUN_HOME: inFolder(), FOLDRUN_URL: "", FOLDRUN_TOKEN: "" } });
+
+test("--here: the deck goes with its pictures on Claude Code's key, and the file lands in the folder", async (t) => {
+  const s = await serve({ "POST /v1/generate": () => made("DECK"), "GET /v1/pricing": () => ({ creditUsd: 0.01 }) });
+  t.after(() => s.close());
+  const dir = inFolder();
+  fs.writeFileSync(path.join(dir, "logo.png"), "PNG");
+  fs.writeFileSync(path.join(dir, "معرفی.json"), JSON.stringify({ slides: [{ title: "سلام", image: "logo.png" }] }));
+  const res = await here(s.url, dir, "pptx", "معرفی.json", "--template", "dark");
+  assert.equal(res.code, 0, res.out);
+  assert.match(res.out, /Saved .*معرفی\.pptx · 1 KB · 2\.64 credits/);
+  assert.equal(fs.readFileSync(path.join(dir, "معرفی.pptx"), "utf8"), "DECK");
+  const call = s.seen.find((r: any) => r.method === "POST")!;
+  assert.deepEqual(JSON.parse(call.body).input, { format: "pptx", name: "معرفی.pptx", template: "dark", spec: { slides: [{ title: "سلام", image: { base64: Buffer.from("PNG").toString("base64") } }] } });
+  assert.equal(call.headers["x-api-key"], "fr_gw_k");
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["logo.png", "معرفی.json", "معرفی.pptx"].sort());
+});
+
+test("--here never writes over a file unless told, and then only once the new one is whole", async (t) => {
+  let body: any = made("NEW");
+  const s = await serve({ "POST /v1/generate": () => body, "GET /v1/pricing": () => ({}) });
+  t.after(() => s.close());
+  const dir = inFolder();
+  fs.writeFileSync(path.join(dir, "a.md"), "# a");
+  fs.writeFileSync(path.join(dir, "a.pdf"), "OLD");
+  const no = await here(s.url, dir, "pdf", "a.md");
+  assert.notEqual(no.code, 0);
+  assert.match(no.out, /already there/);
+  assert.equal(s.seen.length, 0);
+  body = { ...made("NEW"), result: { ...made("NEW").result, size: 99 } };
+  assert.match((await here(s.url, dir, "pdf", "a.md", "--replace")).out, /did not arrive whole/);
+  assert.equal(fs.readFileSync(path.join(dir, "a.pdf"), "utf8"), "OLD");
+  body = made("NEW");
+  assert.equal((await here(s.url, dir, "pdf", "a.md", "--replace")).code, 0);
+  assert.equal(fs.readFileSync(path.join(dir, "a.pdf"), "utf8"), "NEW");
+});
+
+test("--here stays in its folder, asks the price first, and waits when others are being made", async (t) => {
+  const dir = inFolder(), other = inFolder();
+  fs.writeFileSync(path.join(other, "x.json"), "{}");
+  fs.writeFileSync(path.join(other, "theirs.png"), "THEIRS");
+  fs.writeFileSync(path.join(dir, ".env"), "K=SECRET");
+  fs.writeFileSync(path.join(dir, "p.html"), "<p>");
+  fs.symlinkSync(other, path.join(dir, "away"));
+  let n = 0;
+  const asked: any[] = [];
+  const s = await serve({ "POST /v1/generate": (body: any) => {
+    if (n++ === 0) return raw(JSON.stringify({ error: { message: "busy" } }), "application/json", { "retry-after": "1" }, 503);
+    asked.push(JSON.parse(body).options);
+    return { result: { name: "p.png", usd: 0.0264, size: 3, base64: Buffer.from("PNG").toString("base64") } };
+  } });
+  t.after(() => s.close());
+  for (const [args, why] of [
+    [["png", path.join(other, "x.json")], /outside this folder/], [["png", "p.html", "--as", path.join(other, "theirs.png"), "--replace"], /outside this folder/],
+    [["png", "p.html", "--as", "away/theirs.png", "--replace"], /link out of this folder/], [["png", "away/x.json"], /link out of this folder/], [["png", ".env", "--as", "e.png"], /is not a \.json/],
+  ] as const) assert.match((await here(s.url, dir, ...args)).out, why, args.join(" "));
+  assert.equal(n, 0, "nothing was sent");
+  assert.equal(fs.readFileSync(path.join(other, "theirs.png"), "utf8"), "THEIRS");
+  const made = await here(s.url, dir, "png", "p.html#a");
+  assert.equal(made.code, 0, made.out);
+  assert.deepEqual(asked, [{ quote: true }, { max_usd: 0.0264 }]);
+  assert.equal(fs.readFileSync(path.join(dir, "p.png"), "utf8"), "PNG");
+});
+
+test("--here says why nothing was made, and sends nothing it need not", async (t) => {
+  const s = await serve({ "POST /v1/generate": () => ({ error: { type: "invalid_tool_input", message: "Slide 3: the title is too long" } }) });
+  t.after(() => s.close());
+  const dir = inFolder();
+  fs.writeFileSync(path.join(dir, "d.json"), JSON.stringify({ slides: [{ title: "x" }] }));
+  fs.writeFileSync(path.join(dir, "gone.json"), JSON.stringify({ slides: [{ image: "no.png" }] }));
+  const res = await here(s.url, dir, "pptx", "d.json");
+  assert.notEqual(res.code, 0);
+  assert.match(res.out, /d\.pptx was not made: Slide 3: the title is too long/);
+  assert.equal(s.seen.length, 1);
+  for (const [args, why] of [
+    [["pptx", "gone.json"], /no\.png is not there/],
+    [["pptx", "none.json"], /none\.json is not there/],
+    [["pptx", "d.json", "--to", "desk"], /leave out --to/],
+    [["zip", "d.json"], /made here for free/],
+    [["json", "d.json"], /write over the file it is made from/],
+    [["pptx", "d.json", "--as", "deck.pdf"], /ending in \.pptx/],
+  ] as const) assert.match((await here(s.url, dir, ...args)).out, why, args.join(" "));
+  assert.equal(s.seen.length, 1);
+  assert.match((await cli(["generate", "pptx", "d.json", "--here"], { cwd: dir, env: { ANTHROPIC_BASE_URL: "https://api.anthropic.com", ANTHROPIC_AUTH_TOKEN: "sk-ant", FOLDRUN_HOME: dir, CLAUDE_CONFIG_DIR: dir } })).out, /not set up with/);
 });

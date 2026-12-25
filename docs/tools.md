@@ -645,6 +645,9 @@ in the project, and says how to install it when it is missing.
 |---|---|
 | `modern-website` | building a modern, high-end website or app: Astro for content sites and Next.js for apps when nothing is named, the current stack, design, bundled assets, the launch checks |
 | `motion-video` | motion graphics and short videos with the `video` tool: scenes, easing, stills before renders, video on a website |
+| `slides` | a slide deck with the [`generate`](generate) tool: the story first, then layouts, charts, tables, pictures and notes, as an editable .pptx and a PDF, in Persian or English |
+| `design` | one finished page with the `generate` tool, as a picture or a PDF: posters, social posts, menus, cards, certificates |
+| `whiteboard` | an idea as one clear diagram with the `generate` tool: processes, architectures, timelines, org charts |
 | `xlsx` | Excel spreadsheets with openpyxl and pandas: live formulas, inputs in one place, number formats, tables, a recalculation check with LibreOffice when it is installed |
 | `docx` | Word documents with python-docx: styles, lists, tables, images, page setup, and edits to someone's file that keep its formatting |
 | `pptx` | slide decks with python-pptx or PptxGenJS: 16:9, text that fits, native charts, speaker notes, every slide looked at before it ships |
@@ -657,9 +660,9 @@ in the project, and says how to install it when it is missing.
 The skills carry code an agent copies; the packages they use are named in
 each one, pinned, for the agent's `runtime:` (or the `install` tool), and all
 of them are open source (MIT, BSD, Apache-2.0 and the like). The document
-skills (`xlsx`, `docx`, `pptx`, `pdf`) are the way to make those files
-today; when the planned `generate` tool ships it becomes the default for a
-standard file, and the skill stays for what a template cannot express.
+skills (`xlsx`, `docx`, `pptx`, `pdf`) write the file with code; for a
+standard one, `slides`, `design` and the [`generate`](generate) tool are
+quicker and look better, and these stay for what a template cannot express.
 
 The gallery is deliberately small: capabilities that are hard to build from
 a plain HTTP call and that agents building things keep reaching for.

@@ -18,8 +18,8 @@ Use Ask AI for a first version or a small change, with nothing to install; its
 replies use credits. Use [your own coding agent](coding-agents) for bigger work
 on your computer; there only runs use credits (koder's replies too). Both work
 on the same project: before you change it on your computer, run `foldrun pull
-<project>` in an empty folder to bring what was saved here, and deploy before
-you come back. A deploy replaces what was saved here since, so pull first.
+<project>` to bring what was saved here, and deploy before you come back. A
+deploy that would replace something saved here stops and says so.
 
 In a project that follows a repository, saving works, but the next push to its
 branch may replace what you saved unless the change is in the repository too. The

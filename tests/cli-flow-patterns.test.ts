@@ -435,6 +435,20 @@ test("flow show --to reads the deployed copy", async () => {
   assert.match(r.out, /2\.\s+writer\s+\[approve\] \[ask: Which list\?\]/);
 });
 
+test("flow show --to says which secrets are left to set, and stays quiet when the platform does not know", async () => {
+  const d = platformDesk();
+  const flowsAnswer = (secrets: unknown) => ({ ...d.routes, "/v1/projects/blog-desk/flows": () => ({ flows: [{ name: "publish", secrets }] }) });
+  const show = async (secrets: unknown) => {
+    const s = await serve(flowsAnswer(secrets) as typeof d.routes);
+    const r = await at(s.url, "flow", "show", "publish", "--to", "blog-desk");
+    s.close();
+    return r.out;
+  };
+  assert.match(await show({ needed: ["A_KEY", "B_KEY", "C_KEY"], missing: ["A_KEY", "B_KEY"] }), /2 things left: A_KEY, B_KEY · foldrun secrets set A_KEY --to blog-desk/);
+  assert.match(await show({ needed: ["A_KEY"], missing: [] }), /secrets {2}A_KEY · all set/);
+  assert.doesNotMatch(await show(null), /secrets/);
+});
+
 test("flow add command: --run is required, --off takes it off, and a removed model option beside it is ignored", () => {
   const { root, ws } = desk();
   assert.match(run(root, "flow", "add", "publish", "command", "--at", "3").stderr, /command: --run "<command>"/);

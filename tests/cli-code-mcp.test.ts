@@ -408,7 +408,7 @@ test("FOL-265: listing servers and starting none never loads the MCP engine; onl
 });
 
 test("FOL-265: a session's start does not load core's MCP engine or the MCP library — only connecting a server does", () => {
-  for (const f of fs.readdirSync(new URL("../src/", import.meta.url))) {
+  for (const f of fs.readdirSync(new URL("../src/", import.meta.url)).filter((n) => n.endsWith(".mjs"))) {
     const text = fs.readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
     assert.doesNotMatch(text, /^import [^;]*["'](@foldrun\/core\/engine-mcp|@modelcontextprotocol\/sdk[^"']*)["']/m, `${f} loads the MCP engine at start`);
     if (f === "commands.mjs") continue;

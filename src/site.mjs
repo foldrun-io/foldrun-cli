@@ -44,9 +44,10 @@ export const SITE_NAMES = Object.freeze(Object.values(BRANDS).map((b) => b.site)
 /** The brand a site name, brand id or an address on a brand's own host names; null for anything else. */
 export function brandOfSite(/** @type {unknown} */ word) {
   if (typeof word !== "string") return null;
-  const w = word.trim().toLowerCase();
+  // Written as an address (https://cloudagent.ir/): the site it is, or the brand whose host it is.
+  const w = word.trim().toLowerCase().replace(/^https:\/\/(?:www\.)?([^/?#]+)\/?$/, "$1");
   for (const b of Object.values(BRANDS)) if (w === b.site || w === b.id) return /** @type {BrandId} */ (b.id);
-  return null;
+  return /^https:\/\//i.test(word.trim()) ? brandOfUrl(word.trim()) : null;
 }
 
 /** Whether koder may use a brand's platform: it has an API address built into routes.mjs. */
@@ -334,14 +335,15 @@ export function envSiteUrl(env = process.env) {
 }
 
 /** The brand whose words koder prints, offline: KODER_SITE, else the saved site (the installer's, or the
- *  last sign-in's home brand), else foldrun. A brand not open in this release reads as foldrun. */
+ *  last sign-in's home brand), else the platform Claude Code runs this on, else foldrun. A brand not open in this
+ *  release reads as foldrun. */
 export function wordsBrand(env = process.env) {
   /** @type {BrandId | null} */
   let b = null;
   try {
     b = envSite(env);
   } catch {}
-  b ??= readSavedSite(env)?.brand ?? null;
+  b ??= readSavedSite(env)?.brand ?? brandOfUrl(env.ANTHROPIC_BASE_URL);
   const u = usable(b);
   return u === "foldrun" ? BRANDS.foldrun : { ...BRANDS[u], live: knownLive(u, env) };
 }
