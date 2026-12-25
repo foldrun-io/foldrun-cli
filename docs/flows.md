@@ -649,7 +649,9 @@ that, or `on: any` for both.
 
 A flow may not chain on itself. First sightings for `watch` record without
 firing, and a `once` instant more than six hours gone at first sighting is
-recorded and never fired.
+recorded and never fired. A watched page that cannot be read (the site refuses,
+or the address is wrong) starts nothing: the flow's trigger log says why, and it
+is tried again at the next `every:`.
 
 ### Held connections
 
