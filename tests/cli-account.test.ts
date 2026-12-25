@@ -1197,7 +1197,7 @@ test("deploy never replaces the account's own AGENTS.md unasked: a folder holdin
 
 // A coding agent's first deploy of a new folder has no terminal: it failed, and
 // said --yes, which would have put `init`'s own words over the real context.
-test("a new folder's untouched AGENTS.md never asks to replace the organization's own; one a person wrote in still does", async () => {
+test("a new folder's untouched AGENTS.md never asks to replace the organization's own; one a person wrote in is left by a one-project deploy and asked about by a whole one", async () => {
   const mine = "# Ours\n\nAnswer in Persian.\n";
   const p = await fakePlatform();
   p.accountMd.route = true;
@@ -1214,10 +1214,16 @@ test("a new folder's untouched AGENTS.md never asks to replace the organization'
     fs.renameSync(root, `${root}-2`);
     assert.equal((await foldrunAsync(`${root}-2`, "deploy", "news", "--url", p.url, "--token", "k")).status, 0);
     fs.appendFileSync(path.join(`${root}-2`, "AGENTS.md"), "\nWrite in English.\n");
-    const b = await foldrunAsync(`${root}-2`, "deploy", "news", "--url", p.url, "--token", "k");
+    // One project asked for: it is deployed, and the organization's file is left and said.
+    const one = await foldrunAsync(`${root}-2`, "deploy", "news", "--url", p.url, "--token", "k");
+    assert.equal(one.status, 0, one.stdout + one.stderr);
+    assert.match(one.stdout, /AGENTS\.md \(organization\) left as it is/);
+    // The whole folder: the file is part of the ask, so it is refused without a yes.
+    const b = await foldrunAsync(`${root}-2`, "deploy", "--url", p.url, "--token", "k");
     assert.notEqual(b.status, 0);
     assert.match(b.stdout, /pass --yes to replace it/);
     assert.equal(p.accountMd.puts.length, 0);
+    assert.equal(p.accountMd.content, mine);
   } finally {
     p.close();
   }
