@@ -131,6 +131,87 @@ test("mcp --web: web_browse drives the window here, one call per call, with no k
   assert.deepEqual(said(3).argv, ["--browser", "chrome", "--live", "true", "--mode", "text"], "no url: the open page");
 });
 
+const rpc = (id: number, method: string, params: unknown = {}) => ({ jsonrpc: "2.0", id, method, params });
+const browseWith = (id: number, args: unknown) => rpc(id, "tools/call", { name: "web_browse", arguments: args });
+/** `mcp --web` on a home, its answers by id, and the methods it sent by itself. */
+async function webServer(dir: string, url: string, msgs: unknown[], env: Record<string, string> = {}) {
+  const r = await cli(["mcp", "--web", "--url", url, "--token", "k"], { env: { FOLDRUN_HOME: dir, CLAUDE_CODE_ENTRYPOINT: "cli", ...env }, input: msgs.map((m) => JSON.stringify(m)).join("\n") + "\n" });
+  const all = r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
+  const by = (id: number) => all.find((m) => m.id === id)?.result;
+  return { by, text: (id: number) => by(id).content.map((c: any) => c.text).join("\n"), sent: all.filter((m) => m.method).map((m) => m.method) };
+}
+
+test("browser first: shows, saves, forgets and refuses, beside the window setting", async () => {
+  const dir = home();
+  const run = (...a: string[]) => cli(["browser", ...a], { env: { FOLDRUN_HOME: dir } });
+  const file = path.join(dir, "browser", "settings.json");
+  assert.match((await run("first")).out, /first uses .*ask[\s\S]*chrome \| window \| cloud \| ask/);
+  assert.equal(fs.existsSync(file), false, "looking saves nothing");
+  await run("window", "hidden");
+  for (const v of ["chrome", "window", "cloud", "app"]) {
+    assert.equal((await run("first", v)).code, 0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { window: "hidden", first: v });
+    assert.match((await run("first")).out, new RegExp(`first uses .*${v}`));
+  }
+  const bad = await run("first", "firefox");
+  assert.equal(bad.code, 1);
+  assert.match(bad.out, /takes chrome/);
+  await run("first", "ask");
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { window: "hidden" });
+});
+
+test("mcp --web tells Claude the choice: asks once when none is saved, never with nobody there, never once saved", async () => {
+  const dir = home();
+  const s = await serve({ "/v1/organization/gallery": () => gallery });
+  const told = async (first: string, env = {}) => {
+    await cli(["browser", "first", first], { env: { FOLDRUN_HOME: dir } });
+    const r = await webServer(dir, s.url, [rpc(1, "initialize", { protocolVersion: "2025-06-18" }), rpc(2, "tools/list")], env);
+    const tools = r.by(2).tools;
+    const browse = tools.find((t: any) => t.name === "web_browse").description;
+    // Claude Code cuts both at 2,048 characters.
+    assert.ok(r.by(1).instructions.length <= 2048);
+    assert.match(browse.slice(0, 2048), /say which one in one short line/);
+    for (const t of tools) if (t.name !== "web_browse") assert.doesNotMatch(t.description, /ask once|chose/, t.name);
+    assert.deepEqual([/ask once/.test(browse.slice(0, 2048)), /chose/.test(r.by(1).instructions)], [/ask once/.test(r.by(1).instructions), true]);
+    return r.by(1).instructions as string;
+  };
+  try {
+    const none = await told("ask");
+    assert.match(none, /ask once, before you open it[\s\S]*Never ask for web_search or web_fetch/);
+    for (const entry of ["sdk-cli", "sdk-ts", "sdk-py"]) assert.match(await told("ask", { CLAUDE_CODE_ENTRYPOINT: entry }), /nobody is there to ask/);
+    for (const [v, want] of [["chrome", /use the web_browse_current tools first/], ["window", /use web_browse here first/], ["cloud", /where: "cloud" first, without asking/], ["app", /browser pane of the Claude app/]] as const) {
+      const said = await told(v);
+      assert.match(said, want);
+      assert.match(said, /A browser they name for a task comes before this choice/);
+      assert.doesNotMatch(said, /ask once,/);
+    }
+  } finally { s.close(); }
+});
+
+test("web_browse says where it ran with its first answer only, and saves the choice with remember", async () => {
+  const dir = home();
+  const s = await serve({ "/v1/organization/gallery": () => gallery });
+  const file = path.join(dir, "browser", "settings.json");
+  try {
+    const r = await webServer(dir, s.url, [browseWith(1, { url: "https://example.com" }), browseWith(2, {})]);
+    assert.match(r.text(1), /^\[This ran in a separate Chrome window on this computer\..*one short line/);
+    assert.doesNotMatch(r.text(2), /This ran in/);
+    const saved = await webServer(dir, s.url, [rpc(1, "tools/list"), browseWith(2, { remember: "chrome" })]);
+    assert.match(saved.text(2), /Saved for every conversation: chrome first/);
+    assert.doesNotMatch(saved.text(2), /argv/, "no page was opened");
+    assert.deepEqual(saved.sent, ["notifications/tools/list_changed"]);
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).first, "chrome");
+    const both = await webServer(dir, s.url, [browseWith(1, { remember: "window", url: "https://example.com" })]);
+    assert.match(both.text(1), /The choice of browser changed\.[\s\S]*separate Chrome window: [\s\S]*argv/);
+    assert.doesNotMatch(both.text(1), /remember/);
+    const bad = await webServer(dir, s.url, [browseWith(1, { remember: "firefox" })]);
+    assert.equal(bad.by(1).isError, true);
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).first, "window", "a wrong word changes nothing");
+    await webServer(dir, s.url, [browseWith(1, { remember: "ask" })]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {});
+  } finally { s.close(); }
+});
+
 test("web_browse here: a failed step stays a failure, steps that ran are said, a page's words are its own", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-web-"));
   const { browseOnThisComputer } = await import("../src/web-mcp.mjs");

@@ -447,6 +447,7 @@ test("web_browse gives a screenshot as an image", async () => {
   try {
     const r = out((await mcp(s.url, [browseCall({ where: "cloud", url: "https://example.com", mode: "screenshot" })], ["--web"])).stdout)[0];
     assert.deepEqual(r.result.content[1], { type: "image", data: PNG, mimeType: "image/png" });
+    assert.match(r.result.content[0].text, /^\[This ran in a browser in the cloud, on the person's credits\./);
   } finally {
     s.close();
   }

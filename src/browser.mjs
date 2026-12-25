@@ -145,13 +145,37 @@ export function windowSetting(/** @type {{ home: string }} */ paths) {
   }
 }
 
+/** The browser the person's AI app should normally use (owner, 25 Dec 2026), or null: not chosen, so the app asks once.
+ *  chrome: their own, through the extension. window: the one here. cloud. app: Claude Desktop's pane, which only the
+ *  setup script turns on. A preference, never a wall. */
+export const FIRST_BROWSERS = /** @type {const} */ ({ chrome: "your own Chrome, through the extension", window: "a separate Chrome window on this computer", cloud: "a browser in the cloud, on your credits", app: "the browser pane of the Claude app" });
+
+/** Read fresh each time: another app or a terminal may have changed it. @returns {keyof typeof FIRST_BROWSERS | null} */
+export function firstBrowser(/** @type {{ home: string }} */ paths) {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(paths.home, "settings.json"), "utf8"))?.first;
+    return Object.hasOwn(FIRST_BROWSERS, v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Save the choice; "ask" forgets it (throws when it could not be written). */
+export function setFirstBrowser(/** @type {{ home: string }} */ paths, /** @type {string} */ v) {
+  saveSetting(paths, { first: v === "ask" ? undefined : v });
+}
+
 /** Save the window setting (throws when it could not be written). */
 export function setWindowSetting(/** @type {{ home: string }} */ paths, /** @type {"shown" | "hidden"} */ v) {
+  saveSetting(paths, { window: v });
+}
+
+function saveSetting(/** @type {{ home: string }} */ paths, /** @type {Record<string, string | undefined>} */ change) {
   const f = path.join(paths.home, "settings.json");
   let cur = {};
   try { cur = JSON.parse(fs.readFileSync(f, "utf8")) ?? {}; } catch {}
   fs.mkdirSync(paths.home, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(f, JSON.stringify({ ...cur, window: v }, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(f, JSON.stringify({ ...cur, ...change }, null, 2) + "\n", { mode: 0o600 });
 }
 
 /** The environment one call runs with; `label` names who drives it (FOL-451). */
@@ -1548,6 +1572,15 @@ export async function browserCmd(positional, flags, deps) {
       return 0;
     }
 
+    case "first": {
+      if (arg !== undefined && arg !== "ask" && !Object.hasOwn(FIRST_BROWSERS, arg)) throw new Error("`foldrun browser first` takes chrome (your own Chrome), window (a separate Chrome window), cloud (uses credits) or ask (Claude asks you once)");
+      if (arg !== undefined) setFirstBrowser(paths, arg);
+      const now = firstBrowser(paths);
+      console.log(`\n  ${arg === undefined ? "" : `${c.green("✓")} `}Claude first uses ${now ? `${c.bold(now)} ${c.dim(`— ${FIRST_BROWSERS[now]}`)}` : `${c.bold("ask")} ${c.dim("— nothing chosen: it asks you once, then keeps the answer")}`}`);
+      console.log(`  ${c.dim("foldrun browser first chrome | window | cloud | ask — a browser you name for a task comes before it")}\n`);
+      return 0;
+    }
+
     case "doctor":
     case "status":
     case undefined: {
@@ -1564,12 +1597,13 @@ export async function browserCmd(positional, flags, deps) {
       console.log(`  ${c.dim("·")} profile            ${live?.root ?? paths.chrome}${live && live.root !== paths.chrome ? c.amber("  (temp folder: this platform's browser program predates a fixed profile)") : ""}`);
       const open = await windowOpen(paths);
       console.log(`  ${c.dim("·")} shown              ${windowSetting(paths)} ${c.dim("(foldrun browser window shown | hidden)")}`);
+      console.log(`  ${c.dim("·")} Claude first uses  ${firstBrowser(paths) ?? "ask"} ${c.dim("(foldrun browser first chrome | window | cloud | ask)")}`);
       console.log(`  ${c.dim("·")} window             ${open ? `open ${c.dim(`(pid ${live?.pid})`)}` : live?.alive ? `closed ${c.dim("(Chrome still running with no window; the next call opens one)")}` : "closed"}`);
-      console.log(`\n  ${c.dim("verbs: setup, open [url], close, reset, mcp — `foldrun browser --help`")}\n`);
+      console.log(`\n  ${c.dim("verbs: setup, open [url], close, reset, first, mcp — `foldrun browser --help`")}\n`);
       return chrome && p.browse && have === want ? 0 : 1;
     }
 
     default:
-      throw new Error(`\`foldrun browser ${verb}\` — the verbs are setup, open [url], close, reset, window, doctor and mcp`);
+      throw new Error(`\`foldrun browser ${verb}\` — the verbs are setup, open [url], close, reset, window, first, doctor and mcp`);
   }
 }
