@@ -16745,7 +16745,7 @@ async function runsCmd(flags, layout) {
     }
     flags = { ...fromView, ...flags };
   }
-  if (flags.limit !== undefined && !(Number.isInteger(Number(flags.limit)) && Number(flags.limit) > 0 && flags.limit !== true)) throw new Error(`--limit is a whole number of runs, 1 or more — not "${flags.limit === true ? "" : plainText(String(flags.limit))}"`);
+  if (flags.limit !== undefined && !(typeof flags.limit !== "boolean" && Number.isInteger(Number(flags.limit)) && Number(flags.limit) > 0)) throw new Error(`--limit is a whole number of runs, 1 or more${typeof flags.limit === "boolean" ? "" : ` — not "${plainText(String(flags.limit))}"`}`);
   const names = typeof flags.to === "string" ? [flags.to] : await remoteWorkspaceNames(url, flags);
   if (!names.length) {
     if (flags.json === true) console.log(JSON.stringify({ runs: [], next: null }, null, 2));

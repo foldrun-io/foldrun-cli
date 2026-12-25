@@ -41,7 +41,7 @@ test("hook add scaffolds hook.md + run.mjs; ls lists workspace and library hooks
 
   const ls = await run(root, "hook", "ls");
   assert.equal(ls.code, 0, ls.out);
-  assert.match(ls.out, /guard\s+workspace\s+tool\.before\s+Write\|Edit/);
+  assert.match(ls.out, /guard\s+project\s+tool\.before\s+Write\|Edit/);
   assert.match(ls.out, /audit\s+library\s+agent\.after/);
   const json = JSON.parse((await run(root, "hook", "ls", "--json")).out);
   assert.deepEqual(json.map((h: { name: string; scope: string; on: string }) => [h.name, h.scope, h.on]), [["guard", "workspace", "tool.before"], ["audit", "account", "agent.after"]]);
@@ -188,7 +188,7 @@ test("hook ls --to <ws> reads the DEPLOYED workspace's hooks: who turns each on,
   assert.equal(s.seen[0].query.get("runs"), "200");
   assert.equal(s.seen[0].query.get("all"), "1");
   assert.equal(r.code, 1, "an invalid hook fails the listing, as locally");
-  assert.match(r.out, /✓ no-rm-rf\s+workspace\s+tool\.before\s+Bash\s+on for writer — refuses rm -rf/);
+  assert.match(r.out, /✓ no-rm-rf\s+project\s+tool\.before\s+Bash\s+on for writer — refuses rm -rf/);
   assert.match(r.out, /✗ audit\s+library\s+run\.mjs is missing/);
   assert.match(r.out, /2026-10-13 01:02\s+no-rm-rf deny tool\.before Bash\s+run-1 step 2 writer — rm -rf is refused/);
   assert.deepEqual(JSON.parse(j.out.slice(j.out.indexOf("{"))).hooks, doc.hooks);
