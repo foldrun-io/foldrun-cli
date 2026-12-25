@@ -79,6 +79,15 @@ const backups = {
   workspaces: [{ name: "desk", head: "abc", history: true, lastChange: { at: "2026-09-30T00:00:00Z", message: "edited 1 file" } }],
 };
 
+test("backups on the hosted platform: always backed up, and no archive promised", async () => {
+  const s = await serve({ "/v1/organization/backups": () => ({ policy: { mode: "continuous", schedule: "all the time: the database can be put back to any moment of the last 14 days", keepLocal: 0, keepOffsiteDays: null, restoreDays: 14, objectDays: 30, encrypted: true, covers: [], excludes: [] }, last: null, backups: [], requests: [], projects: [] }) });
+  const r = await at(s.url, "backups");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /all the time: .*last 14 days · a replaced or deleted file is kept 30 days · encrypted/);
+  assert.doesNotMatch(r.out, /kept on the server|snapshot/);
+});
+
 test("backups prints the policy, the last snapshot and the list", async () => {
   const s = await serve({ "/v1/organization/backups": () => backups });
   const r = await at(s.url, "backups");

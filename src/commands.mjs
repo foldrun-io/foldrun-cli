@@ -40275,10 +40275,13 @@ async function backupsCmd(positional, flags) {
     return 0;
   }
   const p = b.policy ?? {};
-  console.log(`\n  ${c.bold("Backups")}  ${c.dim(`${p.schedule ?? "—"} · the last ${p.keepLocal ?? "?"} kept on the server${p.keepOffsiteDays ? `, ${p.keepOffsiteDays} days off it` : ""}${p.encrypted ? " · encrypted before they leave the server" : ""}`)}`);
+  // The hosted platform makes no archives: its database and files are backed up as they are written.
+  const always = p.mode === "continuous";
+  if (always) console.log(`\n  ${c.bold("Backups")}  ${c.dim(`${p.schedule ?? "—"}${p.objectDays ? ` · a replaced or deleted file is kept ${p.objectDays} days` : ""}${p.encrypted ? " · encrypted" : ""}`)}`);
+  else console.log(`\n  ${c.bold("Backups")}  ${c.dim(`${p.schedule ?? "—"} · the last ${p.keepLocal ?? "?"} kept on the server${p.keepOffsiteDays ? `, ${p.keepOffsiteDays} days off it` : ""}${p.encrypted ? " · encrypted before they leave the server" : ""}`)}`);
   if (b.last) {
     console.log(`  last  ${when(b.last.at)}  ${b.last.verified ? c.green("verified") : c.yellow("not verified")}  ${b.last.offsite ? c.dim(`copied to ${b.last.offsite}`) : c.yellow("on the server only")}  ${b.last.encrypted ? c.green("encrypted") : c.yellow("not encrypted")}`);
-  } else {
+  } else if (!always) {
     console.log(`  ${c.dim("no snapshot recorded for this organization yet")}`);
   }
   if (b.backups?.length) {
@@ -40298,7 +40301,7 @@ async function backupsCmd(positional, flags) {
     console.log(`\n  ${c.dim("restore requests")}`);
     for (const r of b.requests.slice(0, 5)) console.log(`  ${when(r.at)}  ${r.what} · ${(r.project ?? r.workspace) ?? "all"} · to ${r.target}  ${c.dim(`${r.status} · ${r.by}`)}`);
   }
-  console.log(`\n  ${c.dim("runs, state/ and storage come back from a snapshot by the platform organization: foldrun backups request --what runs --at \"<when>\" [--to <project>]")}\n`);
+  console.log(`\n  ${c.dim("runs, state/ and storage are put back by the platform organization: foldrun backups request --what runs --at \"<when>\" [--to <project>]")}\n`);
   return 0;
 }
 
