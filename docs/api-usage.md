@@ -530,7 +530,14 @@ and the Admin API.
 
 Not needed: `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` — the gateway already
 leaves out the betas it does not send, and this would also turn off the ones
-it does. Everything else on Claude Code's [environment variables
+it does.
+
+Auto mode works with Claude models: Claude Code asks Claude to check each
+action (`safeguards`), and the gateway passes the request and the verdict on
+unchanged. Another model cannot make that check, so the gateway refuses the
+field there; use another permission mode with those models.
+
+Everything else on Claude Code's [environment variables
 page](https://code.claude.com/docs/en/env-vars) is your own machine's
 choice.
 

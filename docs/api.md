@@ -167,8 +167,8 @@ such as `foldrun login`). A command is always one of the CLI's own, written
 by foldrun — never text taken from the request. `error.code` stays as it was
 for a program that already reads it. A body the platform's keys cannot
 price says which check refused it in `error.code`, with the message as before:
-`unpriced_field` (a request field billed or run outside tokens, such as auto
-mode's `safeguards`), `server_tool` (a provider-run tool foldrun does not run),
+`unpriced_field` (a request field billed or run outside tokens, or auto
+mode's `safeguards` sent to a model that is not Claude), `server_tool` (a provider-run tool foldrun does not run),
 `long_cache`, `unpriced_part`, `unpriced_media`. When the gateway leaves out
 the advisor beta, it drops Claude Code's advisor tool unless `tool_choice`
 forces it or the conversation used it. On `/v1/messages` the gateway keeps
