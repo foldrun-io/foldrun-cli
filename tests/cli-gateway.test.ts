@@ -24,6 +24,11 @@ import path from "node:path";
 /** What `/usage` in Claude Code is set to (claude-route.mjs withUsage). */
 const OURS: [string, string][] = [["usage", "usage"], ["status", "status"], ["upgrade", "upgrade"], ["usage-credits", "upgrade"], ["rate-limit-options", "limits"], ["privacy-settings", "privacy"], ["feedback", "feedback"], ["bug", "feedback"], ["login", "login"], ["logout", "logout"], ["cloud", "cloud"], ["teleport", "cloud"], ["schedule", "cloud"], ["autofix-pr", "cloud"], ["remote-env", "cloud"], ["web-setup", "cloud"], ["install-github-app", "cloud"], ["ultrareview", "cloud"], ["motion", "cloud"]];
 const hookOf = ([name, run]: [string, string]) => ({ matcher: name, hooks: [{ type: "command", command: `koder gateway ${run} --hook`, timeout: name === "login" ? 30 : 15 }] });
+/** What names our plugin for Claude Desktop in the settings, whose folder sits beside them. */
+const PLUGIN = (dir: string) => ({
+  extraKnownMarketplaces: { "foldrun-commands": { source: { source: "directory", path: path.join(dir, "koder-plugin") } } },
+  enabledPlugins: { "foldrun-commands@foldrun-commands": true },
+});
 const USAGE_HOOKS = { UserPromptExpansion: OURS.map(hookOf) };
 const NOT_USAGE = OURS.slice(1).map(hookOf);
 
@@ -118,7 +123,7 @@ test("keys create --model-access --claude-code writes the URL and key into a new
   assert.equal(record.settings, path.resolve(file));
   assert.equal(record.baseUrl, "https://gateway.example.test");
   assert.doesNotMatch(JSON.stringify(record), /fr_api_cc_secret/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { hooks: USAGE_HOOKS, env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { hooks: USAGE_HOOKS, ...PLUGIN(dir), env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
   assert.match(out, /bind only calls that name an end customer/);
   assert.match(out, /statusLine: koder gateway status-line/);
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
@@ -139,7 +144,7 @@ test("--claude-code keeps every other setting, drops a competing ANTHROPIC_API_K
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
     model: "opus",
     permissions: { allow: ["Bash(ls)"] },
-    hooks: USAGE_HOOKS,
+    hooks: USAGE_HOOKS, ...PLUGIN(dir),
     env: { FOO: "1", ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" },
     statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 },
   });
@@ -277,7 +282,7 @@ test("--claude-code writes from the file as it is after the key is made, so a ch
   const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "sonnet", theme: "dark", hooks: USAGE_HOOKS, env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "sonnet", theme: "dark", hooks: USAGE_HOOKS, ...PLUGIN(dir), env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
 });
 
 test("--claude-code: a file broken after the key is made is left alone, and the lines to copy are printed", async () => {
@@ -1216,8 +1221,9 @@ test("status line after an update: new commands and models come by themselves; /
   const now = read();
   assert.deepEqual(now.hooks.UserPromptExpansion, [theirs, ...OURS.filter(([n]) => n !== "bug").map(hookOf)]);
   assert.equal(now.modelPicker.options[0].model, "openai/gpt-6-luna");
-  const plugin = path.join(cfg, "skills", "foldrun-commands");
-  assert.ok(fs.existsSync(path.join(plugin, "hooks", "hooks.json")), "Desktop's names too");
+  const plugin = path.join(cfg, "koder-plugin");
+  assert.ok(fs.existsSync(path.join(plugin, "foldrun-commands", "hooks", "hooks.json")), "Desktop's names too");
+  assert.deepEqual(now.enabledPlugins, PLUGIN(cfg).enabledPlugins);
   const asked = () => g.seen.filter((r) => r.url?.startsWith("/v1/models")).length;
   const [n, stat] = [asked(), fs.statSync(file).mtimeMs];
   await draw();
@@ -1230,17 +1236,17 @@ test("status line after an update: new commands and models come by themselves; /
   // What a person takes out stays out, after an update and a day later; a name the older version did not have comes.
   const record = path.join(home, "claude-code.json");
   const older = (installed: string[]) => fs.writeFileSync(record, JSON.stringify({ ...JSON.parse(fs.readFileSync(record, "utf8")), commands: "1.0.0", modelsAt: 0, installed }));
-  const { modelPicker: _rows, ...less } = now;
+  // As `claude plugin uninstall` and a removed source leave them.
+  const { modelPicker: _rows, enabledPlugins: _on, extraKnownMarketplaces: _from, ...less } = now;
   const without = (name: string) => ({ UserPromptExpansion: now.hooks.UserPromptExpansion.filter((h: any) => h.matcher !== name) });
   fs.writeFileSync(file, JSON.stringify({ ...less, hooks: without("usage") }));
   fs.rmSync(path.join(cfg, "skills", "usage"), { recursive: true });
-  fs.rmSync(plugin, { recursive: true });
   older(["usage", "status", "upgrade", "usage-credits", "feedback", "login", "desktop plugin"]);
   await refresh();
-  assert.equal(fs.existsSync(plugin), false, "taken out by the person");
+  assert.equal(read().enabledPlugins, undefined, "taken out by the person");
   older(["usage"]);
   await refresh();
-  assert.ok(fs.existsSync(plugin), "new to the version that ran before");
+  assert.deepEqual(read().enabledPlugins, PLUGIN(cfg).enabledPlugins, "new to the version that ran before");
   assert.deepEqual(read().hooks, without("usage"));
   assert.equal(read().modelPicker, undefined);
   assert.equal(fs.existsSync(path.join(cfg, "skills", "usage")), false);
@@ -1265,35 +1271,56 @@ test("status line after an update: new commands and models come by themselves; /
   if (process.platform !== "win32") assert.ok(fs.lstatSync(file).isSymbolicLink(), "a linked settings file stays a link");
   assert.equal(fs.readFileSync(path.join(cfg, "skills", "bug", "SKILL.md"), "utf8"), "mine");
   assert.deepEqual(fs.readdirSync(path.join(cfg, "skills")), ["bug"]);
+  assert.equal(fs.existsSync(plugin), false);
   await draw();
   assert.deepEqual(read(), { ...rest, env: { FOO: "1" } }, "a session still open puts nothing back");
   assert.match(JSON.parse((await cli(["gateway", "logout", "--hook"], { env, input: "{}" })).out).reason, /nothing was changed/);
   g.close();
 });
 
-test("Claude Desktop's own names: a plugin from the same list, with hooks of its own; a person's folder of that name stays", async () => {
-  const { CLAUDE_COMMANDS, putPlugin, removePlugin, whosePlugin } = await import("../src/claude-commands.mjs");
+test("Claude Desktop's own names: a plugin from the same list, with hooks of its own; a person's plugins stay", async () => {
+  const { CLAUDE_COMMANDS, pluginStays, putPlugin, removePlugin, withoutPlugin } = await import("../src/claude-commands.mjs");
   const cfg = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cc-")));
-  assert.equal(putPlugin(cfg, "koder gateway", "CloudAgent"), "added");
-  const root = path.join(cfg, "skills", "cloudagent");
-  const json = (...f: string[]) => JSON.parse(fs.readFileSync(path.join(root, ...f), "utf8"));
-  assert.equal(json(".claude-plugin", "plugin.json").name, "cloudagent");
+  const src = path.join(cfg, "koder-plugin");
+  const theirs = { theme: "dark", extraKnownMarketplaces: { acme: { source: { source: "github", repo: "acme/x" } } }, enabledPlugins: { "x@acme": true } };
+  const first = putPlugin(theirs, cfg, "koder gateway", "CloudAgent");
+  assert.equal(first.did, "added");
+  assert.deepEqual(first.settings, {
+    theme: "dark",
+    extraKnownMarketplaces: { ...theirs.extraKnownMarketplaces, cloudagent: { source: { source: "directory", path: src } } },
+    enabledPlugins: { "x@acme": true, "cloudagent@cloudagent": true },
+  });
+  assert.equal(putPlugin(first.settings, cfg, "koder gateway", "CloudAgent").settings, first.settings, "nothing to change, nothing written");
+  const json = (...f: string[]) => JSON.parse(fs.readFileSync(path.join(src, ...f), "utf8"));
+  assert.deepEqual(json(".claude-plugin", "marketplace.json").plugins.map((p: any) => [p.name, p.source]), [["cloudagent", "./cloudagent"]]);
+  assert.equal(json("cloudagent", ".claude-plugin", "plugin.json").name, "cloudagent");
   const names = CLAUDE_COMMANDS.filter((c) => c.app).map((c) => c.name).sort();
   assert.deepEqual(names, ["bug", "design", "feedback", "schedule", "status", "ultrareview", "usage"], "the names the app keeps for itself (Desktop, 25 Dec 2026)");
-  assert.deepEqual(fs.readdirSync(path.join(root, "skills")).sort(), names);
-  const hooks = json("hooks", "hooks.json").hooks.UserPromptExpansion;
+  assert.deepEqual(fs.readdirSync(path.join(src, "cloudagent", "skills")).sort(), names);
+  const hooks = json("cloudagent", "hooks", "hooks.json").hooks.UserPromptExpansion;
   assert.deepEqual(hooks.find((h: any) => h.matcher === "cloudagent:feedback").hooks, [{ type: "command", command: "koder gateway feedback --hook", timeout: 15 }]);
   assert.deepEqual(hooks.map((h: any) => h.matcher.split(":")[1]).sort(), names.filter((n) => n !== "design"), "each that koder answers has its hook");
-  for (const n of names) assert.match(fs.readFileSync(path.join(root, "skills", n, "SKILL.md"), "utf8"), /disable-model-invocation: true/, "Claude is told of each command once, by the skill of the same name");
+  for (const n of names) assert.match(fs.readFileSync(path.join(src, "cloudagent", "skills", n, "SKILL.md"), "utf8"), /disable-model-invocation: true/, "Claude is told of each command once, by the skill of the same name");
+
+  // Turned off by the person: it stays off, and its files still follow the version. Uninstalled: out.
+  const off = { ...first.settings, enabledPlugins: { "cloudagent@cloudagent": false } };
+  assert.equal(pluginStays(off, cfg), true);
+  assert.equal(putPlugin(off, cfg, "koder gateway", "CloudAgent", CLAUDE_COMMANDS.filter((c) => c.name !== "bug")).settings.enabledPlugins["cloudagent@cloudagent"], false);
+  assert.ok(!fs.existsSync(path.join(src, "cloudagent", "skills", "bug")), "a command that is no longer ours goes");
+  assert.equal(pluginStays(theirs, cfg), false);
 
   // Moved to the other brand: one plugin, not two. foldrun's own name is the /talk plugin's.
-  assert.equal(putPlugin(cfg, "koder gateway", "foldrun"), "added");
-  assert.deepEqual(fs.readdirSync(path.join(cfg, "skills")), ["foldrun-commands"]);
-  fs.writeFileSync(path.join(cfg, "skills", "foldrun-commands", "notes.txt"), "mine");
+  const moved = putPlugin(first.settings, cfg, "koder gateway", "foldrun").settings;
+  assert.deepEqual(Object.keys(moved.enabledPlugins), ["x@acme", "foldrun-commands@foldrun-commands"]);
+  assert.deepEqual(Object.keys(moved.extraKnownMarketplaces), ["acme", "foldrun-commands"]);
+  assert.deepEqual(fs.readdirSync(src).sort(), [".claude-plugin", "foldrun-commands"]);
+
+  assert.deepEqual(withoutPlugin(moved, cfg), theirs);
   removePlugin(cfg);
-  assert.deepEqual(fs.readdirSync(path.join(cfg, "skills", "foldrun-commands")), ["notes.txt"]);
-  assert.equal(whosePlugin(cfg, "foldrun"), "theirs");
-  assert.equal(putPlugin(cfg, "koder gateway", "foldrun"), "theirs");
+  assert.ok(!fs.existsSync(src));
+  const taken = { extraKnownMarketplaces: { cloudagent: { source: { source: "github", repo: "other/cloudagent" } } } };
+  assert.deepEqual(putPlugin(taken, cfg, "koder gateway", "CloudAgent"), { settings: taken, did: "theirs" });
+  assert.ok(!fs.existsSync(src));
 
   // Typed by its full name it is ours, whatever the project has under the short one.
   const g = await fakeGateway(() => [200, "{}"]);

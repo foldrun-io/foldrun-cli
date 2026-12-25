@@ -215,61 +215,82 @@ function putHooks(/** @type {any} */ settings, /** @type {any} */ hooks, /** @ty
 
 // ------------------------------------------------------------------ Claude Desktop
 // Desktop shows its own command where ours has the same name, but it shows a plugin's beside it: typing /feedback then
-// offers ours. A plugin is a folder in Claude Code's skills folder; it needs no store and no install, and its hooks are
-// its own, since a hook in the settings does not hear `cloudagent:feedback` (measured on Windows, 25 Dec 2026).
+// offers ours. The plugin is a folder of ours that the settings name as a plugin source and turn on: no store and no
+// install, read from the folder itself. Not a plugin in the skills folder: Desktop leaves those out when its policy
+// holds tool servers, which our setup writes. Its hooks are its own, since a hook in the settings does not hear
+// `cloudagent:feedback` (all measured on Windows, 25 Dec 2026).
 
-/** The plugin's name. foldrun's own is the installed /talk plugin's, and of two with one name only one loads. */
+/** The plugin's name, and its source's. foldrun's own is the installed /talk plugin's, and of two with one name only one loads. */
 export const pluginName = (/** @type {string} */ brand) => { const slug = brand.toLowerCase().replace(/[^a-z0-9]+/g, "-"); return slug === "foldrun" ? "foldrun-commands" : slug; };
-const PLUGIN_MARK = "written-by-koder";
-const manifestFile = (/** @type {string} */ root) => path.join(root, ".claude-plugin", "plugin.json");
-const pluginRoot = (/** @type {string} */ dir, /** @type {string} */ brand) => path.join(dir, "skills", pluginName(brand));
+const sourceDir = (/** @type {string} */ dir) => path.join(dir, "koder-plugin");
 
-const ourPlugin = (/** @type {string} */ root) => { try { return JSON.parse(fs.readFileSync(manifestFile(root), "utf8")).keywords.includes(PLUGIN_MARK) === true; } catch { return false; } };
+/** The names under which the settings hold our folder as a plugin source, whichever brand's. */
+const ourSources = (/** @type {any} */ settings, /** @type {string} */ dir) => Object.entries(plainObject(settings.extraKnownMarketplaces) ? settings.extraKnownMarketplaces : {})
+  .filter(([, v]) => typeof v?.source?.path === "string" && path.resolve(v.source.path) === path.resolve(sourceDir(dir))).map(([name]) => name);
 
-/** Whose folder of the plugin's name is there. */
-export function whosePlugin(/** @type {string} */ dir, /** @type {string} */ brand) {
-  const root = pluginRoot(dir, brand);
-  return !there(root) ? "none" : ourPlugin(root) ? "ours" : "theirs";
-}
+/** Whether the person still has our plugin as we put it (turned off counts: it is theirs to turn on again). */
+export const pluginStays = (/** @type {any} */ settings, /** @type {string} */ dir) => there(sourceDir(dir)) && ourSources(settings, dir).some((n) => settings.enabledPlugins?.[`${n}@${n}`] !== undefined);
 
 /**
  * The plugin with the commands Desktop has a name of its own for, from the same list as the skills, so the two never
- * differ. A folder of that name that is not ours stays as it is.
- * @returns {"added" | "theirs" | "failed"}
+ * differ, and the settings that turn it on. A plugin source of that name that is not ours stays as it is.
+ * @returns {{ settings: any, did: "added" | "theirs" | "failed" }}
  */
-export function putPlugin(/** @type {string} */ dir, /** @type {string} */ exe, /** @type {string} */ brand, /** @type {readonly ClaudeCommand[]} */ list = CLAUDE_COMMANDS) {
-  if (whosePlugin(dir, brand) === "theirs") return "theirs";
-  const root = pluginRoot(dir, brand);
+export function putPlugin(/** @type {any} */ settings, /** @type {string} */ dir, /** @type {string} */ exe, /** @type {string} */ brand, /** @type {readonly ClaudeCommand[]} */ list = CLAUDE_COMMANDS) {
   const name = pluginName(brand);
+  const id = `${name}@${name}`;
+  const { extraKnownMarketplaces: sources = {}, enabledPlugins: on = {} } = settings;
+  if (!plainObject(sources) || !plainObject(on)) return { settings, did: "failed" };
+  if (sources[name] !== undefined && !ourSources(settings, dir).includes(name)) return { settings, did: "theirs" };
+  const root = sourceDir(dir);
+  const plugin = path.join(root, name);
   const mine = list.filter((c) => c.app);
+  const description = `${brand}'s commands in Claude Desktop`;
+  const json = (/** @type {any} */ v) => `${JSON.stringify(v, null, 2)}\n`;
   /** @type {[string, string][]} */
   const files = [
-    // The manifest first: from then on the folder is known as ours, also when a later write fails.
-    [manifestFile(root), `${JSON.stringify({ name, description: `${brand}'s commands in Claude Desktop`, keywords: [PLUGIN_MARK] }, null, 2)}\n`],
     // Said by name only: Claude has the skill of the same name to use by itself.
-    ...mine.map((c) => /** @type {[string, string]} */ ([path.join(root, "skills", c.name, "SKILL.md"), skillText({ ...c, when: undefined }, exe, brand, true)])),
-    [path.join(root, "hooks", "hooks.json"), `${JSON.stringify({ hooks: { UserPromptExpansion: mine.flatMap((c) => (c.run ? [hookOf(c, exe, `${name}:${c.name}`)] : [])) } }, null, 2)}\n`],
+    ...mine.map((c) => /** @type {[string, string]} */ ([path.join(plugin, "skills", c.name, "SKILL.md"), skillText({ ...c, when: undefined }, exe, brand, true)])),
+    [path.join(plugin, "hooks", "hooks.json"), json({ hooks: { UserPromptExpansion: mine.flatMap((c) => (c.run ? [hookOf(c, exe, `${name}:${c.name}`)] : [])) } })],
+    [path.join(plugin, ".claude-plugin", "plugin.json"), json({ name, description })],
+    [path.join(root, ".claude-plugin", "marketplace.json"), json({ name, owner: { name: brand }, plugins: [{ name, source: `./${name}`, description }] })],
   ];
   try {
-    removePlugin(dir, root);
-    for (const old of skillFolders(root)) if (!mine.some((c) => c.name === old)) dropOurs(root, old);
     for (const [file, text] of files) writeIfNew(file, text);
-    return "added";
+    // The folder is ours alone: what an earlier version or the other brand left goes.
+    for (const old of listed(root)) if (![name, ".claude-plugin"].includes(old)) fs.rmSync(path.join(root, old), { recursive: true, force: true });
+    for (const old of listed(path.join(plugin, "skills"))) if (!mine.some((c) => c.name === old)) fs.rmSync(path.join(plugin, "skills", old), { recursive: true, force: true });
   } catch {
-    return "failed";
+    return { settings, did: "failed" };
   }
+  const source = { source: { source: "directory", path: root } };
+  if (JSON.stringify(sources[name]) === JSON.stringify(source) && on[id] !== undefined && ourSources(settings, dir).length === 1) return { settings, did: "added" };
+  const rest = withoutPlugin(settings, dir);
+  // Turned off by the person: it stays off.
+  return { settings: { ...rest, extraKnownMarketplaces: { ...rest.extraKnownMarketplaces, [name]: source }, enabledPlugins: { ...rest.enabledPlugins, [id]: on[id] ?? true } }, did: "added" };
 }
 
-const skillFolders = (/** @type {string} */ root) => { try { return fs.readdirSync(path.join(root, "skills")); } catch { return []; } };
+const listed = (/** @type {string} */ dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
 
-/** Our plugin out of Claude Code's folder, whichever brand's it is, but not `keep`; a file of the person's own in it stays. */
-export function removePlugin(/** @type {string} */ dir, keep = "") {
-  for (const root of skillFolders(dir).map((f) => path.join(dir, "skills", f))) {
-    if (root === keep || !ourPlugin(root)) continue;
-    for (const name of skillFolders(root)) dropOurs(root, name);
-    for (const file of [path.join(root, "hooks", "hooks.json"), manifestFile(root)]) try { fs.rmSync(file, { force: true }); } catch { /* open on Windows */ }
-    for (const d of ["skills", "hooks", ".claude-plugin", "."]) try { fs.rmdirSync(path.join(root, d)); } catch { /* not empty */ }
-  }
+/** The settings without our plugin and its source; everybody else's stay. */
+export function withoutPlugin(/** @type {any} */ settings, /** @type {string} */ dir) {
+  const names = ourSources(settings, dir);
+  if (!names.length) return settings;
+  const next = { ...settings };
+  const drop = (/** @type {string} */ key, /** @type {string[]} */ gone) => {
+    if (!plainObject(next[key])) return;
+    const left = Object.fromEntries(Object.entries(next[key]).filter(([k]) => !gone.includes(k)));
+    if (Object.keys(left).length) next[key] = left;
+    else delete next[key];
+  };
+  drop("extraKnownMarketplaces", names);
+  drop("enabledPlugins", names.map((n) => `${n}@${n}`));
+  return next;
+}
+
+/** Our plugin's folder off this computer, once the settings no longer name it. */
+export function removePlugin(/** @type {string} */ dir) {
+  try { fs.rmSync(sourceDir(dir), { recursive: true, force: true }); } catch { /* open on Windows: nothing names it any more */ }
 }
 
 /** The settings without our hooks. */

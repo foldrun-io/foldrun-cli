@@ -9383,9 +9383,9 @@ function writeClaudeSettingsLocked(/** @type {typeof import("./claude-commands.m
   const record = readOwnership(credentialsDir());
   const was = record?.settings === path.resolve(file) ? record.picker : null;
   const put = commands.withCommands({ ...settings, env }, path.dirname(file), gatewayExe(runs), wordsBrand().name, runsThisCopy(runs));
-  const plugin = runsThisCopy(runs) ? commands.putPlugin(path.dirname(file), gatewayExe(runs), wordsBrand().name) : "failed";
+  const plugin = runsThisCopy(runs) ? commands.putPlugin(put.settings, path.dirname(file), gatewayExe(runs), wordsBrand().name) : { settings: put.settings, did: "failed" };
   // A copy: the status line below is set on it.
-  const next = { ...commands.withModels(put.settings, picker, was) };
+  const next = { ...commands.withModels(plugin.settings, picker, was) };
   const ours = picker?.options.length && JSON.stringify(next.modelPicker) === JSON.stringify(picker) ? picker : null;
   // The key's spend under Claude Code's input box — unless a status line of
   // the person's own is set, which is theirs and stays.
@@ -9412,7 +9412,7 @@ function writeClaudeSettingsLocked(/** @type {typeof import("./claude-commands.m
   // What we wrote, so a later move of the address knows it is ours (FOL-402).
   // The rows we wrote are remembered by the next setup and refresh; a lineup of theirs is never put on record as ours.
   const kept = ours ?? (was && JSON.stringify(next.modelPicker) === JSON.stringify(was) ? was : null);
-  try { writeOwnership(credentialsDir(), { file, baseUrl, key, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? Date.now() : 0, installed: [...Object.keys(put.done).filter((n) => put.done[n] === "added"), ...(plugin === "added" ? [DESKTOP_PLUGIN] : [])] } }); } catch { /* no record: a move is then only made on clear evidence */ }
+  try { writeOwnership(credentialsDir(), { file, baseUrl, key, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? Date.now() : 0, installed: [...Object.keys(put.done).filter((n) => put.done[n] === "added"), ...(plugin.did === "added" ? [DESKTOP_PLUGIN] : [])] } }); } catch { /* no record: a move is then only made on clear evidence */ }
   return { file, dropped, backup, statusLine, usage: put.done.usage, commands: put.done, models: ours ? ours.options.length : 0 };
 }
 
@@ -9464,7 +9464,7 @@ async function refreshClaudeCommands(now = Date.now()) {
   const due = claudeRefresh(now);
   if (!due) return;
   const { dir, file, r, newer, stale, runs } = due;
-  const { CLAUDE_COMMANDS, putPlugin, readModels, stillThere, whosePlugin, withCommands, withModels } = await import("./claude-commands.mjs");
+  const { CLAUDE_COMMANDS, pluginStays, putPlugin, readModels, stillThere, withCommands, withModels } = await import("./claude-commands.mjs");
   // Only the pair Claude Code handed this status line, at the address on record: a key never goes elsewhere.
   const key = String(process.env.ANTHROPIC_AUTH_TOKEN ?? "").trim();
   const picker = stale && key && originOfUrl(process.env.ANTHROPIC_BASE_URL) === r.baseUrl ? await readModels({ base: r.baseUrl, key, userAgent: USER_AGENT, timeout: 5000 }) : null;
@@ -9482,9 +9482,9 @@ async function refreshClaudeCommands(now = Date.now()) {
     if (newer) {
       const list = CLAUDE_COMMANDS.filter((c) => !installed.includes(c.name) || stillThere(settings, path.dirname(file), c));
       const put = withCommands(settings, path.dirname(file), gatewayExe(runs), wordsBrand().name, true, list);
-      next = put.settings;
-      const plugin = (!installed.includes(DESKTOP_PLUGIN) || whosePlugin(path.dirname(file), wordsBrand().name) !== "none") && putPlugin(path.dirname(file), gatewayExe(runs), wordsBrand().name) === "added";
-      installed = [...new Set([...installed, ...Object.keys(put.done).filter((n) => put.done[n] === "added"), ...(plugin ? [DESKTOP_PLUGIN] : [])])];
+      const plugin = !installed.includes(DESKTOP_PLUGIN) || pluginStays(settings, path.dirname(file)) ? putPlugin(put.settings, path.dirname(file), gatewayExe(runs), wordsBrand().name) : { settings: put.settings, did: "out" };
+      next = plugin.settings;
+      installed = [...new Set([...installed, ...Object.keys(put.done).filter((n) => put.done[n] === "added"), ...(plugin.did === "added" ? [DESKTOP_PLUGIN] : [])])];
     }
     return rec.picker && settings.modelPicker === undefined ? next : withModels(next, picker, rec.picker);
   }, (/** @type {any} */ on) => {
@@ -10329,14 +10329,14 @@ async function claudeSignInHere(/** @type {string} */ base) {
 
 /** `/logout`: our address, key, commands, model rows and status line out of Claude Code's settings; the rest stays. */
 async function claudeLogout(/** @type {string} */ name, /** @type {string} */ dashboard) {
-  const { withoutHooks, withoutChoice, removePlugin, removeSkills } = await import("./claude-commands.mjs");
+  const { withoutHooks, withoutChoice, withoutPlugin, removePlugin, removeSkills } = await import("./claude-commands.mjs");
   const file = claudeSettingsPath(process.env);
   const dir = credentialsDir();
   const record = readOwnership(dir);
   const did = editOurSettings({ dir, file }, (settings) => {
     const { ANTHROPIC_BASE_URL: _b, ANTHROPIC_AUTH_TOKEN: _k, ...env } = settings.env;
     // A model only our gateway has would leave Claude Code unable to answer anywhere else.
-    const next = { ...withoutChoice(withoutHooks(settings), record?.picker), env };
+    const next = { ...withoutChoice(withoutPlugin(withoutHooks(settings), path.dirname(file)), record?.picker), env };
     if (!Object.keys(env).length) delete next.env;
     if (ourStatusLine(next.statusLine?.command)) delete next.statusLine;
     if (record?.picker && JSON.stringify(next.modelPicker) === JSON.stringify(record.picker)) delete next.modelPicker;
