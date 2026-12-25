@@ -9,9 +9,9 @@ let months;
 try {
   const r = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: { "user-agent": "foldrun-site-build" } });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  months = (await r.json()).topUpMonths;
+  months = /** @type {any} */ (await r.json()).topUpMonths;
 } catch (err) {
-  console.error(`terms-live: ${url} did not answer (${err.message}); not published`);
+  console.error(`terms-live: ${url} did not answer (${err instanceof Error ? err.message : err}); not published`);
   process.exit(1);
 }
 if (!(typeof months === "number" && months > 0)) {
