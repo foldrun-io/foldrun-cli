@@ -16,6 +16,8 @@ test("cloudBrowseBlock: the site locks are kept, other settings named, a vendor 
   assert.match((cloudBrowseBlock({ settings: { allowed_domains: ["example.com"] } }) as any).problem, /names example\.com alone[\s\S]*\*\.example\.com/, "an exact host is never widened to its sub-domains");
   assert.match((cloudBrowseBlock({ settings: {}, rest: "steel" }) as any).problem, /vendor/);
   assert.match((cloudBrowseBlock({ error: "bad" }) as any).problem, /bad/);
+  assert.match((cloudBrowseBlock({ settings: { environment: { screen: "390x844", touch: true } } }) as any).problem, /sets screen, touch, which the cloud browse door does not take/);
+  assert.match((cloudBrowseBlock({ settings: { engine: "edge" } }) as any).problem, /Microsoft Edge/);
 });
 
 test("a supported call overrides an unsupported default while keeping both locks", () => {
