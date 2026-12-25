@@ -18,7 +18,7 @@ import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, c
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
-import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
+import { patchSections, joinSections, allCrlf, crlfSection, asWritten, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS, usd as inputUsd } from "./code-hints.mjs";
@@ -9729,8 +9729,10 @@ async function cloudEnv(/** @type {any} */ flags, /** @type {string | undefined}
   const brand = wordsBrand().name;
   if (!name) return envText({ brand, now: await cloudProject(flags), projects });
   if (name !== CLOUD_PROJECT && !projects.includes(name)) throw new Error(`there is no project ${plainText(name).slice(0, 128)} in this organization; /remote-env shows them`);
+  const agents = name === CLOUD_PROJECT ? null : await remoteCall(url, flags, `/v1/projects/${enc(name)}/agents`).catch(() => null);
+  const has = !Array.isArray(agents?.agents) || agents.agents.some((/** @type {any} */ a) => a.name === "coder");
   noteEnv(credentialsDir(), { ws: name, url, org: await signedInOrganization(url, flags) });
-  return `${brand} cloud jobs run in ${name} from now on. Jobs already on a schedule stay in their project: /cloud shows them.`;
+  return `${brand} cloud jobs run in ${name} from now on. ${has ? "" : `It has no agent called coder, which does the work: the first /cloud job adds one, and changes none of its other agents. `}Jobs already on a schedule stay in their project: /cloud shows them.`;
 }
 
 /** `/web-setup`: what GitHub is connected, and the address that connects it. The person opens it, signed in as themselves. */
@@ -9749,7 +9751,11 @@ async function cloudGithub(/** @type {any} */ flags) {
 /** The platform `/cloud` works with: the one signed in to, and the same Claude Code runs on, or another account pays. */
 function cloudPlatform(/** @type {any} */ flags) {
   const url = remoteUrl(flags);
-  if (!url) throw new Error("this computer is not signed in: `foldrun login`, or /login in Claude Code");
+  if (!url) {
+    // Where Claude Code runs on our gateway, the sign-in that goes to that same platform: a plain login may guess another.
+    const login = loginAddress(claudeDoor().base) ? `${shownCommand(gatewayExe(statusLineCommand()))} login` : "foldrun login";
+    throw new Error(`this computer is not signed in: \`${login}\`, or /login in Claude Code`);
+  }
   const main = (/** @type {string} */ u) => { const m = groupOf(apiOf(u))?.main ?? originOfUrl(u); return Object.values(BRAND_APIS).some((l) => m !== null && l.includes(m)) ? "hosted" : m; };
   const claude = loginAddress((process.env.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""));
   if (claude && main(claude) !== main(url)) throw new Error(`Claude Code runs on ${plainText(claude)} and this computer is signed in to ${plainText(url)}, so another account would pay: /login signs in to the one Claude Code runs on`);
@@ -9775,9 +9781,10 @@ async function sameOrganization(/** @type {string} */ url, /** @type {any} */ fl
   if (theirs && mine && theirs !== mine) throw new Error(`Claude Code works for the organization ${plainText(theirs)} and this computer is signed in to ${plainText(mine)}, so ${plainText(mine)} would pay: /login in Claude Code makes them the same`);
 }
 
-/** The project a paid job goes to, with its coder. Only the usual one is made when it is not there: one the person
- *  chose, and that is gone, is never made again under the same name. */
-async function readyCloudProject(/** @type {string} */ url, /** @type {any} */ flags) {
+/** The project a paid job goes to. Only the usual one is made when it is not there: one the person chose, and that is
+ *  gone, is never made again under the same name. `coder`: the job is the coder's, so a project without one gets it, as
+ *  the other commands add their own agents: /remote-env said so, and there is nobody here to ask. */
+async function readyCloudProject(/** @type {string} */ url, /** @type {any} */ flags, coder = false) {
   const { CLOUD_PROJECT } = await import("./claude-cloud.mjs");
   const ws = await cloudProject(flags);
   const usual = ws === CLOUD_PROJECT;
@@ -9787,7 +9794,8 @@ async function readyCloudProject(/** @type {string} */ url, /** @type {any} */ f
       throw err;
     }
   }
-  await ensureCodeAgent(url, flags, ws, "coder", usual && await ensureCodeProject(url, flags, ws, "coder", true));
+  const made = usual && await ensureCodeProject(url, flags, ws, "coder", true);
+  if (made || coder) await ensureCodeAgent(url, flags, ws, "coder", true);
   return ws;
 }
 
@@ -9820,6 +9828,26 @@ async function cloudList(/** @type {any} */ flags) {
   } catch { /* the jobs are still worth showing */ }
   const brand = wordsBrand();
   return listText({ brand: brand.name, project: ws, dashboard: `${brand.dashboard}/dashboard`, exe: shownCommand(gatewayExe(statusLineCommand())), runs, scheduled, jobs: readJobs(credentialsDir()) });
+}
+
+/** Why git did not answer, when it is not that the folder is in no repository: it is not installed, with how to get it,
+ *  or its own words (a folder another user owns). Null when it is only that. */
+function gitMissing(/** @type {{ status: number | null, stderr?: any, error?: Error }} */ r) {
+  const said = String(r.stderr ?? "");
+  // A Mac without Apple's tools has a git that only says to install them.
+  if (/** @type {any} */ (r.error)?.code === "ENOENT" || /xcode-select|xcrun/.test(said)) {
+    const how = process.platform === "win32" ? "get it from https://git-scm.com/download/win" : process.platform === "darwin" ? "`xcode-select --install` installs it" : "install the package called git, e.g. `sudo apt install git`";
+    return `git is not installed on this computer, or this program cannot find it: ${how}, then close this window and open it again`;
+  }
+  return !r.error && /not a git repository/i.test(said) ? null : `git could not read this folder: ${plainText(gitWhy(r))}`;
+}
+
+/** The top of the repository this was typed in. `need`: what is lost without one. */
+function repositoryTop(/** @type {string} */ need) {
+  // In English, whatever this computer speaks: its words are read.
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  if (top.status !== 0) throw new Error(gitMissing(top) ?? `${process.cwd()} is not in a git repository, ${need}`);
+  return top.stdout.replace(/\r?\n$/, "");
 }
 
 /**
@@ -9856,12 +9884,10 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   if (what === "start") {
     const task = (rest.join(" ") || (process.stdin.isTTY ? "" : await readAllStdin())).replace(/^\uFEFF/, "").trim();
     if (!task) throw new Error('what should be done? `foldrun gateway cloud start "<task>"`, or the task on stdin');
-    const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
-    if (top.status !== 0) throw new Error(`${process.cwd()} is not in a git repository, and the cloud needs one to send a copy and bring the changes back: \`git init\` makes it one`);
-    const dir = top.stdout.replace(/\r?\n$/, "");
+    const dir = repositoryTop("and the cloud needs one to send a copy and bring the changes back: `git init` makes it one");
     // Packed first: a folder that cannot go (a key in it, too big) makes no project.
     const { packed, left, unscanned } = await packFolder(dir);
-    const ws = await readyCloudProject(url, flags);
+    const ws = await readyCloudProject(url, flags, true);
     const sent = await pushPacked(url, flags, ws, packed);
     const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/coder/run`, { method: "POST", body: JSON.stringify({ task, snapshot: String(sent.snapshotId) }) });
     if (!body?.runId) throw new Error("the platform started no run");
@@ -9987,9 +10013,7 @@ async function bringMade(url, flags, job, run) {
 async function cloudReview(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string[]} */ rest, /** @type {string} */ exe) {
   const { REVIEW_AGENT, REVIEW_FILE, REVIEW_NAME, noteJob, reviewTask, startedText } = await import("./claude-cloud.mjs");
   if (rest.length > 1) throw new Error("foldrun gateway cloud review [base branch or commit], with a note about the change on stdin");
-  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
-  if (top.status !== 0) throw new Error(`${process.cwd()} is not in a git repository, so there is no change to review`);
-  const dir = top.stdout.replace(/\r?\n$/, "");
+  const dir = repositoryTop("so there is no change to review");
   const note = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
   if (note.length > 8000) throw new Error("the note is too long: 8,000 characters at most");
   const { base, diff } = await reviewChange(dir, rest[0]);
@@ -20947,7 +20971,8 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
   if (others.error || others.status !== 0) throw new Error(`could not list the files git does not track yet in ${dir}, so the folder is not sent (${gitWhy(others)})`);
   const notTracked = new Set(others.stdout.toString("utf8").split("\0").filter(Boolean));
   const { filtered, hidden } = await gitHides(dir, git.stdout);
-  const entries = [];
+  /** @type {{ path: string, mode: number, content: Buffer }[]} */
+  const all = [];
   const left = [];
   let total = 0;
   const realDir = fs.realpathSync(dir);
@@ -21038,13 +21063,15 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
       budget.files -= 1;
       if (budget.bytes < 0 || budget.files < 0) throw new Error(`the repositories together are past ${SNAPSHOT_LIMITS.maxTotalBytes} bytes or ${SNAPSHOT_LIMITS.maxFiles} files — send fewer side by side, or leave out build output and dependencies (.gitignore)`);
     }
-    const oid = hidden.get(rel);
-    if (oid && crypto.createHash(oid.length === 64 ? "sha256" : "sha1").update(`blob ${content.length}\0`).update(content).digest("hex") !== oid) {
-      left.push(`${rel} (changed here, and git was told not to look at it)`);
-      continue;
-    }
-    entries.push({ path: rel, mode: Number(st.mode) & 0o111 ? 0o755 : 0o644, content });
+    all.push({ path: rel, mode: Number(st.mode) & 0o111 ? 0o755 : 0o644, content });
   }
+  await committedEndings(dir, all);
+  const entries = all.filter((e) => {
+    const oid = hidden.get(e.path);
+    if (!oid || blobId(e.content, oid.length) === oid) return true;
+    left.push(`${e.path} (changed here, and git was told not to look at it)`);
+    return false;
+  });
   if (!entries.length && left.length) throw new Error(`nothing to send — every file in ${dir} was left out: ${left.slice(0, 5).map(oneLine).join(", ")}${left.length > 5 ? `, and ${left.length - 5} more` : ""}`);
   if (!entries.length) throw new Error(`nothing to send — git sees no files in ${dir}`);
   // A frame drawn before the scan and the packing, which run as one block each.
@@ -21103,11 +21130,8 @@ async function gitHides(dir, names) {
   const filtered = new Set();
   const hidden = new Map();
   const cannot = (/** @type {any} */ r) => new Error(`git could not say which files in ${dir} it keeps in another form, so the folder is not sent (${gitWhy(r)})`);
-  const drivers = await gitListing(dir, ["config", "-z", "--get-regexp", "^filter\\..*\\.(clean|process)$"]);
-  // 1: none is set.
-  if (drivers.error || (drivers.status !== 0 && drivers.status !== 1)) throw cannot(drivers);
-  // "<key>\n<value>" each; an empty value is no filter.
-  const active = new Set(drivers.stdout.toString("utf8").split("\0").filter((x) => /\n[^]/.test(x)).map((x) => x.slice(0, x.indexOf("\n"))).map((k) => k.slice("filter.".length, k.lastIndexOf("."))));
+  const { names: active, failed } = await gitFilters(dir);
+  if (failed) throw cannot(failed);
   active.delete("lfs");
   if (active.size) {
     const got = await gitListing(dir, ["check-attr", "-z", "--stdin", "filter"], names);
@@ -21133,19 +21157,59 @@ async function rewritten(/** @type {string} */ dir, /** @type {string[]} */ name
   if (!files.length) return files;
   // `-c` cannot name a filter with "=" in it.
   if ([...drivers].some((d) => d.includes("="))) return files;
+  const [on, without] = await Promise.all([blobIds(dir, files), blobIds(dir, files, drivers)]);
+  return on && without ? files.filter((_, i) => on[i] !== without[i]) : files;
+}
+
+/** The id git gives each file as it would commit it, with the filters in `off` left out; null when it cannot say. */
+async function blobIds(/** @type {string} */ dir, /** @type {string[]} */ files, /** @type {Set<string>} */ off = new Set()) {
   // hash-object reads its paths from the top of the repository, one a line.
   const prefix = await gitListing(dir, ["rev-parse", "--show-prefix"]);
-  if (prefix.error || prefix.status !== 0) return files;
+  if (prefix.error || prefix.status !== 0) return null;
   const under = prefix.stdout.toString("utf8").replace(/\n$/, "");
   // One that starts with a quote is written as git quotes it.
   const line = (/** @type {string} */ f) => (f.startsWith('"') ? `"${f.replace(/[\\"]/g, "\\$&")}"` : f);
-  const input = Buffer.from(files.map((f) => `${line(under + f)}\n`).join(""));
-  const off = [...drivers].flatMap((d) => ["-c", `filter.${d}.clean=`, "-c", `filter.${d}.process=`, "-c", `filter.${d}.required=false`]);
-  const [on, without] = await Promise.all([[], off].map(async (more) => {
-    const r = await gitListing(dir, [...more, "hash-object", "--stdin-paths"], input);
-    return r.error || r.status !== 0 ? [] : r.stdout.toString("utf8").trim().split("\n");
-  }));
-  return on.length === files.length && without.length === files.length ? files.filter((_, i) => on[i] !== without[i]) : files;
+  const more = [...off].flatMap((d) => ["-c", `filter.${d}.clean=`, "-c", `filter.${d}.process=`, "-c", `filter.${d}.required=false`]);
+  const r = await gitListing(dir, [...more, "hash-object", "--stdin-paths"], Buffer.from(files.map((f) => `${line(under + f)}\n`).join("")));
+  const ids = r.error || r.status !== 0 ? [] : r.stdout.toString("utf8").trim().split("\n");
+  return ids.length === files.length ? ids : null;
+}
+
+/** The names of the clean filters set here (Git LFS and the like). */
+async function gitFilters(/** @type {string} */ dir) {
+  const r = await gitListing(dir, ["config", "-z", "--get-regexp", "^filter\\..*\\.(clean|process)$"]);
+  // "<key>\n<value>" each; an empty value is no filter. 1: none is set.
+  const names = new Set(r.stdout.toString("utf8").split("\0").filter((x) => /\n[^]/.test(x)).map((x) => x.slice(0, x.indexOf("\n"))).map((k) => k.slice("filter.".length, k.lastIndexOf("."))));
+  return { names, failed: r.error || (r.status !== 0 && r.status !== 1) ? r : null };
+}
+
+/** git's id of these bytes as a file, `length` hex digits long as the repository's ids are. */
+const blobId = (/** @type {Buffer} */ content, /** @type {number} */ length) => crypto.createHash(length === 64 ? "sha256" : "sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
+
+/** Gives each file whose lines end in CRLF here the line endings git would commit it with. Windows has CRLF on disk
+ *  where a commit has LF; sent as on disk, a job that adds LF lines leaves a file with both. git decides which files
+ *  (core.autocrlf, .gitattributes, what is binary): its id is that of the bytes with LF, or they go as they are.
+ *  @param {string} dir @param {{ path: string, content: Buffer }[]} entries */
+async function committedEndings(dir, entries) {
+  // git is given the names one a line.
+  const some = entries.filter((e) => e.content.includes("\r\n") && !e.path.includes("\n"));
+  if (!some.length) return;
+  const { names } = await gitFilters(dir);
+  const ids = await blobIds(dir, some.map((e) => e.path), new Set([...names].filter((n) => !n.includes("="))));
+  if (!ids) return;
+  const changed = some.flatMap((entry, i) => {
+    const lf = Buffer.from(entry.content.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
+    return blobId(lf, ids[i].length) === ids[i] ? [{ entry, lf }] : [];
+  });
+  // Where git only guesses that a file is text, one already committed with CRLF stays so. hash-object does not look there.
+  // A few at a time: a command line on Windows holds 32,000 characters.
+  for (let i = 0; i < changed.length; i += 50) {
+    const part = changed.slice(i, i + 50);
+    const r = await gitListing(dir, ["--literal-pathspecs", "ls-files", "--eol", "-z", "--cached", "--", ...part.map((x) => x.entry.path)]);
+    if (r.error || r.status !== 0) return;
+    const stay = new Set(r.stdout.toString("utf8").split("\0").flatMap((l) => { const m = /^i\/(?:crlf|mixed) +w\/\S* +attr\/(?:text=auto[^\t]*?)? *\t([^]+)$/.exec(l); return m ? [m[1]] : []; }));
+    for (const x of part) if (!stay.has(x.entry.path)) x.entry.content = x.lf;
+  }
 }
 
 /** Throws away what is waiting in the terminal: keys pressed before a
@@ -21381,12 +21445,37 @@ function patchPreview(/** @type {string} */ dir, /** @type {Buffer | string} */ 
   if (top.status !== 0 || pre.status !== 0) return { error: `${dir} is not in a git repository` };
   const root = top.stdout.replace(/\r?\n$/, "");
   const prefix = pre.stdout.replace(/\r?\n$/, "").replace(/\/$/, "");
-  const git = (/** @type {string[]} */ ...more) => gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...more], patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const fit = patchForFolder(root, prefix, patch);
+  const git = (/** @type {string[]} */ ...more) => gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...fit.args, ...more], fit.patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const check = git("--check");
   if (check.status !== 0 || check.error) return { error: plainText(String(check.stderr || check.error?.message || "")).trim() };
   const odd = patchTypeProblems(String(patch));
   if (odd.length) return { error: `it makes or changes a link, a submodule, a rename or a copy: ${oneLine(odd.slice(0, 5).join("; "))}` };
   return { stat: String(git("--stat").stdout).trimEnd().split("\n").filter((l) => l.trim()).map((l) => gutterStat(l)) };
+}
+
+/** A patch as `git apply` is given it for this folder: a file whose every line ends in CRLF here keeps that, also where
+ *  the job wrote LF. The change's own lines are made CRLF, so that git finds them as they are on disk, and /undo, which
+ *  asks here too, takes back the same. `patch` itself when there is no such file.
+ *  @param {string} root @param {string} prefix @param {Buffer | string} patch */
+export function patchForFolder(root, prefix, patch) {
+  const same = { patch, args: /** @type {string[]} */ ([]) };
+  const text = patchText(patch);
+  const pieces = patchSections(text);
+  if (!pieces.length || joinSections(pieces) !== (text.endsWith("\n") ? text : `${text}\n`)) return same;
+  const read = gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), "--numstat", "-z"], patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const files = read.status !== 0 || read.error ? [] : String(read.stdout).split("\0").filter(Boolean);
+  if (files.length !== pieces.length) return same;
+  const fitted = pieces.map((piece, i) => {
+    if (files[i].startsWith("-\t")) return piece; // binary
+    try {
+      const at = path.join(root, numstatPaths(files[i])[0]);
+      return fs.lstatSync(at).isFile() && allCrlf(fs.readFileSync(at).toString("latin1")) ? crlfSection(piece) : piece;
+    } catch { return piece; } // not there yet
+  });
+  if (fitted.every((f, i) => f === pieces[i])) return same;
+  // git may be told to refuse or cut a CR at the end of a line.
+  return { patch: patchBytes(joinSections(fitted)), args: ["--whitespace=nowarn"] };
 }
 
 /** `git apply <args>` reading a patch, from the repository's top as applyPatch runs it; null when the folder is in no repository or git cannot read it. */
@@ -21734,9 +21823,9 @@ async function choosePatchFiles(dir, patch, ask, pad = "  ") {
  */
 /** @param {{ asked: boolean, onAsk?: Set<() => void>, beforeAsk?: () => Promise<void> } | null} [cancel] a turn's Ctrl-C state: pressed means "do not apply" */
 export async function applyPatch(dir, patch, flags, label, cancel = null, /** @type {{ patch?: Buffer | string, taken?: string[], refused?: string[] } | null} */ part = null, /** @type {string | undefined} */ repoId = undefined) {
-  const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
   const pre = spawnSync("git", ["-C", dir, "rev-parse", "--show-prefix"], { encoding: "utf8" });
-  if (top.status !== 0 || pre.status !== 0) throw new Error(`${dir} is not in a git repository — the patch is applied with git`);
+  if (top.status !== 0 || pre.status !== 0) throw new Error((top.status !== 0 ? gitMissing(top) : null) ?? `${dir} is not in a git repository — the patch is applied with git`);
   // Only git's own line ending is taken off: a folder whose name starts or
   // ends with a space is still that folder, not its neighbour (Codex).
   const root = top.stdout.replace(/\r?\n$/, "");
@@ -21747,7 +21836,8 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
   // The patch goes to git on stdin, from memory: the bytes checked are the
   // bytes applied, and no file in a shared temp folder can be swapped or
   // aimed elsewhere in between (Codex).
-  const git = (...more) => gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...more], patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  let fit = patchForFolder(root, prefix, patch);
+  const git = (...more) => gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...fit.args, ...more], fit.patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const check = git("--check");
   if (check.status !== 0 || check.error) {
     const kept = keepPatch(patch, label);
@@ -21822,6 +21912,7 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
         // From here the patch is the files taken: what git applies, what is kept, what /undo takes back.
         const whole = patch;
         patch = picked.patch;
+        fit = patchForFolder(root, prefix, patch);
         if (part) Object.assign(part, { patch: picked.patch, taken: picked.taken, refused: picked.refused });
         console.log(`  ${c.dim(`left out: ${picked.refused.map((f) => plainText(f)).join(", ")} — the whole patch is kept at ${keepPatch(whole, label)}`)}`);
         answer = "y";
@@ -22047,7 +22138,13 @@ function partStillToGo(dir, patch) {
           const h = spawnSync("git", ["-C", dir, "hash-object", "--no-filters", "--", at], { encoding: "utf8" });
           const got = String(h.stdout ?? "").trim();
           const want = index[2] ?? "";
-          isIn = h.status === 0 && !!got && (got.startsWith(want) || want.startsWith(got));
+          const is = (/** @type {string} */ id) => id.startsWith(want) || want.startsWith(id);
+          isIn = h.status === 0 && !!got && is(got);
+          // Put in with this folder's CRLF kept: the bytes the change made are these with its own endings.
+          if (h.status === 0 && !isIn) {
+            const here = fs.readFileSync(at).toString("latin1");
+            isIn = allCrlf(here) && asWritten(here, piece).some((t) => is(blobId(Buffer.from(t, "latin1"), got.length)));
+          }
         }
       }
       if (isIn && mode) isIn = !!st && st.isFile() && ((st.mode & 0o100) !== 0) === (mode[1] === "100755");
@@ -22526,7 +22623,8 @@ async function codeTurn(s, task, include = []) {
     // Its text as sent must be the packed file's (Codex): edited in between, it is not sent.
     if (agreed && extra && typeof extra.raw === "string" && extra.rel && pack.paths.includes(extra.rel)) {
       // The whole file, header included: a tool limit added in between must not ride on the old text (Codex).
-      if (typeof pack.kept !== "string" || pack.kept !== extra.raw) {
+      // (Its line endings may differ: the packed file has a commit's.)
+      if (typeof pack.kept !== "string" || pack.kept.replaceAll("\r\n", "\n") !== extra.raw.replaceAll("\r\n", "\n")) {
         const why = `${plainText(extra.file)} changed while it was being sent — not sent; run it again`;
         if (typeof s.flags?.task === "string") s.scriptRefused = why;
         console.log(`  ${c.red("✗")} ${c.dim(why)}\n`);
@@ -38264,7 +38362,8 @@ async function undoLastPatch(s) {
     return;
   }
   const prefix = String(pre.stdout).replace(/\r?\n$/, "").replace(/\/$/, "");
-  const git = (...more) => gitStdin(["-C", root, "apply", "-R", ...(prefix ? [`--directory=${prefix}`] : []), ...more], last.patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const fit = patchForFolder(root, prefix, last.patch);
+  const git = (...more) => gitStdin(["-C", root, "apply", "-R", ...(prefix ? [`--directory=${prefix}`] : []), ...fit.args, ...more], fit.patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const check = git("--check");
   if (check.status !== 0 || check.error) {
     console.log(`  ${c.red("✗")} the folder has changed since that change was applied, so it cannot be taken back as a whole. git said:\n  ${plainText(String(check.stderr)).trim()}\n  ${c.dim(`the patch is at ${keepPatch(last.patch, last.runId)} — git apply -R takes back what still matches`)}\n`);

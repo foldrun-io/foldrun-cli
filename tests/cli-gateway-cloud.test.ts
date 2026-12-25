@@ -11,7 +11,8 @@ import { execFileSync } from "node:child_process";
 import { REVIEW_FILE, reviewSkill, reviewTask, autofixSkill, cloudSkill, endedText, jobState, listText, madeBySchedule, SCHEDULED_AGENT, noteEnv, noteJob, readEnv, readJobs, scheduleFlow, scheduleSkill, shellWord, teleportSkill } from "../src/claude-cloud.mjs";
 import { CLAUDE_COMMANDS, SKILL_MARK, withCommands } from "../src/claude-commands.mjs";
 import { writeOwnership } from "../src/claude-route.mjs";
-import { packFolder } from "../src/commands.mjs";
+import { applyPatch, packFolder, patchForFolder } from "../src/commands.mjs";
+import { patchSections } from "../src/code-patch.mjs";
 import { serve, cli, failing } from "./fake-platform.ts";
 
 /** As from Claude Code: signed in, and no flag that says where or as whom. */
@@ -632,5 +633,153 @@ test("/slides, /design and /whiteboard: the gallery's text, how to make the file
     assert.doesNotMatch(file, /foldrun|FONT_LIST/i, "the brand is CloudAgent, and nothing is left to fill in");
     assert.equal((body.match(/^name: /gm) ?? []).length, 0);
     assert.match(makeSkill(name, "B", "koder gateway"), /B credits/);
+  }
+});
+
+/** What a job does with the copy it was sent: an LF line at the end of every text file, as a patch the platform makes. */
+function jobPatch(archive: Buffer, edit: (dir: string) => void) {
+  const dir = tmp();
+  git(dir, "init", "-q");
+  for (const [k, v] of [["user.email", "t@example.com"], ["user.name", "t"], ["core.autocrlf", "false"]]) git(dir, "config", k!, v!);
+  fs.writeFileSync(path.join(dir, "..", `${path.basename(dir)}.tgz`), archive);
+  execFileSync("tar", ["-xzf", path.join(dir, "..", `${path.basename(dir)}.tgz`), "-C", dir]);
+  const sent = Object.fromEntries(fs.readdirSync(dir).filter((f) => f !== ".git").map((f) => [f, fs.readFileSync(path.join(dir, f), "latin1")]));
+  git(dir, "add", "-Af");
+  // The platform compares bytes: no attribute of the folder's own has a say.
+  fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "* -text\n*.bin binary\n");
+  git(dir, "add", "-Af", "--renormalize", ".");
+  git(dir, "commit", "-qm", "sent");
+  edit(dir);
+  git(dir, "add", "-Af");
+  return { sent, patch: git(dir, "diff", "--cached", "--no-renames", "--full-index", "--binary", "HEAD") };
+}
+
+test("a folder with CRLF goes as git would commit it, and a job's LF lines come back as CRLF: no file with both", async () => {
+  const quiet = console.log;
+  for (const [autocrlf, attributes] of [["true", ""], ["input", ""], ["false", ""], ["false", "*.txt text=auto\n"], ["false", "*.txt text\n"], ["true", "*.txt -text\n"], ["false", "*.txt eol=crlf\n"], ["true", "*.txt eol=lf\n"]] as const) {
+    const said = `core.autocrlf=${autocrlf} ${attributes.trim()}`;
+    const dir = tmp();
+    git(dir, "init", "-q");
+    for (const [k, v] of [["user.email", "t@example.com"], ["user.name", "t"], ["core.autocrlf", "false"], ["core.safecrlf", "false"]]) git(dir, "config", k!, v!);
+    const put = (f: string, t: string) => fs.writeFileSync(path.join(dir, f), t, "latin1");
+    // Committed with CRLF, before anybody set anything.
+    put("old.txt", "a\r\nb\r\nc\r\n");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "one");
+    git(dir, "config", "core.autocrlf", autocrlf);
+    if (attributes) put(".gitattributes", attributes);
+    const here: Record<string, string> = { "lines.txt": "one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n", "open.txt": "x\r\ny", "lf.txt": "x\ny\n", "mixed.txt": "x\r\ny\nz\r\n", "pic.bin": "\x89PNG\r\n\x1a\n\0\r\n", "caf\u00e9.txt": "caf\xe9\r\n" };
+    for (const [f, t] of Object.entries(here)) put(f, t);
+    git(dir, "add", "lines.txt", "lf.txt");
+    git(dir, "commit", "-qm", "two");
+    // Changed since, and not in a commit; the others are not tracked.
+    here["lines.txt"] = `zero\r\n${here["lines.txt"]}`;
+    put("lines.txt", here["lines.txt"]!);
+    const got = await packFolder(dir);
+    const { sent, patch } = jobPatch(got.packed.archive, (d) => {
+      for (const f of ["old.txt", "lines.txt", "open.txt", "caf\u00e9.txt"]) fs.appendFileSync(path.join(d, f), f === "open.txt" ? "\nadded\n" : "added\n");
+      fs.appendFileSync(path.join(d, "pic.bin"), "\0\n");
+      fs.writeFileSync(path.join(d, "new.txt"), "n\n");
+    });
+    console.log = () => {};
+    try { assert.equal(await applyPatch(dir, patch, { yes: true }, "job"), true, said); } finally { console.log = quiet; }
+    const now = (f: string) => fs.readFileSync(path.join(dir, f), "latin1");
+    assert.equal(now("lines.txt"), `${here["lines.txt"]}added\r\n`, said);
+    assert.equal(now("old.txt"), "a\r\nb\r\nc\r\nadded\r\n", said);
+    assert.equal(now("open.txt"), "x\r\ny\r\nadded\r\n", said);
+    assert.equal(now("caf\u00e9.txt"), "caf\xe9\r\nadded\r\n", said);
+    assert.equal(now("lf.txt"), here["lf.txt"], said);
+    assert.equal(now("mixed.txt"), here["mixed.txt"], said);
+    assert.equal(now("pic.bin"), `${here["pic.bin"]}\0\n`, said);
+    // Taken back whole, as /undo does.
+    const fit = patchForFolder(dir, "", patch);
+    execFileSync("git", ["-C", dir, "apply", "-R", ...fit.args], { input: fit.patch });
+    for (const [f, t] of Object.entries({ ...here, "old.txt": "a\r\nb\r\nc\r\n" })) assert.equal(now(f), t, `${said}: ${f} taken back`);
+    // The truth is git's own: what it puts in the index now.
+    git(dir, "add", "-A");
+    for (const [f, t] of Object.entries(sent)) assert.equal(git(dir, "show", `:${f}`).toString("latin1"), t, `${said}: ${f} as sent`);
+  }
+});
+
+test("a job asked for other line endings is left its way, and a file git was told not to look at still goes with CRLF", async () => {
+  const dir = tmp();
+  git(dir, "init", "-q");
+  for (const [k, v] of [["user.email", "t@example.com"], ["user.name", "t"], ["core.autocrlf", "true"], ["core.safecrlf", "false"]]) git(dir, "config", k!, v!);
+  fs.writeFileSync(path.join(dir, "a.txt"), "a\r\nb\r\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "one");
+  git(dir, "update-index", "--skip-worktree", "a.txt");
+  const kept = await packFolder(dir);
+  assert.deepEqual(kept.left, []);
+  git(dir, "update-index", "--no-skip-worktree", "a.txt");
+  git(dir, "config", "core.autocrlf", "false");
+  const { patch } = jobPatch((await packFolder(dir)).packed.archive, (d) => fs.writeFileSync(path.join(d, "a.txt"), "a\nb\n"));
+  assert.equal(patchSections(patch.toString()).length, 1);
+  const quiet = console.log;
+  console.log = () => {};
+  try { await applyPatch(dir, patch, { yes: true }, "job"); } finally { console.log = quiet; }
+  assert.equal(fs.readFileSync(path.join(dir, "a.txt"), "utf8"), "a\nb\n");
+});
+
+test("a chosen project without a coder: said when it is chosen, and the first job adds one beside the agents that are there", async () => {
+  const dir = tmp();
+  git(dir, "init", "-q");
+  fs.writeFileSync(path.join(dir, "a.js"), "1\n");
+  const agents = [{ name: "writer" }];
+  const s = await serve({
+    "GET /v1/me": () => ({ organization: "acme" }),
+    "GET /v1/projects": () => ({ projects: [{ name: "shop" }] }),
+    "GET /v1/projects/shop": () => ({ name: "shop" }),
+    "GET /v1/projects/shop/agents": () => ({ agents }),
+    "PUT /v1/projects/shop/source": (body: string) => (agents.push({ name: JSON.parse(body).path.split("/")[1] }), { ok: true }),
+    "POST /v1/projects/shop/snapshots": () => ({ snapshotId: "a".repeat(64) }),
+    "POST /v1/projects/shop/agents/coder/run": () => ({ ok: true, runId: "run-c1" }),
+  });
+  const env = { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: tmp() };
+  const chosen = await cli(["gateway", "cloud", "project", "shop"], { env });
+  assert.match(chosen.out, /run in shop from now on\. It has no agent called coder[^.]*the first \/cloud job adds one, and changes none of its other agents\./);
+  assert.ok(s.seen.every((x: any) => x.method === "GET"), "choosing writes nothing");
+  for (const _ of [1, 2]) {
+    const r = await cli(["gateway", "cloud", "start", "x"], { cwd: dir, env });
+    assert.equal(r.code, 0, r.out);
+  }
+  const wrote = s.seen.filter((x: any) => x.method === "PUT").map((x: any) => JSON.parse(x.body));
+  assert.deepEqual(wrote.map((w: any) => [w.path, w.ifMatch]), [["agents/coder/agent.md", null]]);
+  assert.doesNotMatch((await cli(["gateway", "cloud", "project", "shop"], { env })).out, /no agent called coder/);
+  s.close();
+});
+
+test("no git on this computer is said as that, with how to get it; a folder in no repository as before", async () => {
+  const bin = tmp();
+  const none = { PATH: bin, Path: bin };
+  const s = await serve({ "GET /v1/me": () => ({ organization: "acme" }), [`GET ${P}/runs/run-c1`]: () => run("completed", { snapshot: { id: "a".repeat(64) } }), [`GET ${P}/runs/run-c1/archive`]: (_b: string, q: URLSearchParams) => (q.get("path") === "snapshot.json" ? { status: "changed", modified: ["a.js"], added: [], deleted: [] } : "diff --git a/a.js b/a.js\n") });
+  const env = { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: tmp() };
+  const dir = tmp();
+  for (const args of [["gateway", "cloud", "start", "x"], ["gateway", "cloud", "review"], ["report", "run-c1", "patch", "--to", "claude-code", "--apply", "--yes"]]) {
+    const r = await cli(args, { cwd: dir, env: { ...env, ...none } });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /git is not installed on this computer[^]*(git-scm\.com|xcode-select --install|apt install git)/, args.join(" "));
+    assert.doesNotMatch(r.out, /not in a git repository|git init/);
+    assert.match((await cli(args, { cwd: dir, env })).out, /is not in a git repository/, args.join(" "));
+  }
+  // The job's answer still comes.
+  assert.match((await cli(["gateway", "cloud", "wait", "run-c1"], { cwd: dir, env: { ...env, ...none } })).out, /Fixed the login check\./);
+  s.close();
+  // A Mac without Apple's tools; a folder another user owns.
+  if (process.platform === "win32") return;
+  for (const [text, want] of [["xcode-select: note: No developer tools were found", /git is not installed/], ["fatal: detected dubious ownership in repository at '/x'", /git could not read this folder: fatal: detected dubious ownership/]] as const) {
+    fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho "${text}" >&2\nexit 1\n`, { mode: 0o755 });
+    assert.match((await cli(["gateway", "cloud", "start", "x"], { cwd: dir, env: { ...env, ...none, FOLDRUN_URL: s.url } })).out, want);
+  }
+});
+
+test("a key and no sign-in: the way to sign in is the one of the brand Claude Code runs on", async () => {
+  for (const [base, cmd] of [["https://api.cloudagent.ir", "koder gateway login"], ["", "foldrun login"]] as const) {
+    const env = { KODER_SITE: "", ANTHROPIC_BASE_URL: base, ANTHROPIC_AUTH_TOKEN: "k", FOLDRUN_HOME: tmp(), CLAUDE_CONFIG_DIR: tmp(), PATH: tmp() };
+    for (const args of [["start", "x"], ["list"], ["--hook"]]) {
+      const r = await cli(["gateway", "cloud", ...args], { env, input: JSON.stringify({ command_name: "cloud", command_args: "" }) });
+      assert.ok(r.out.includes(`not signed in: \`${cmd}\``), `${base} ${args}: ${r.out}`);
+      if (base) assert.doesNotMatch(r.out, /foldrun/i);
+    }
   }
 });

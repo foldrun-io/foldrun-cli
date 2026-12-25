@@ -334,14 +334,15 @@ export function envSiteUrl(env = process.env) {
 }
 
 /** The brand whose words koder prints, offline: KODER_SITE, else the saved site (the installer's, or the
- *  last sign-in's home brand), else foldrun. A brand not open in this release reads as foldrun. */
+ *  last sign-in's home brand), else the platform Claude Code runs this on, else foldrun. A brand not open in this
+ *  release reads as foldrun. */
 export function wordsBrand(env = process.env) {
   /** @type {BrandId | null} */
   let b = null;
   try {
     b = envSite(env);
   } catch {}
-  b ??= readSavedSite(env)?.brand ?? null;
+  b ??= readSavedSite(env)?.brand ?? brandOfUrl(env.ANTHROPIC_BASE_URL);
   const u = usable(b);
   return u === "foldrun" ? BRANDS.foldrun : { ...BRANDS[u], live: knownLive(u, env) };
 }
