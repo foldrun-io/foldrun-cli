@@ -890,7 +890,7 @@ So a search that returns twenty links becomes twenty reads by adding one line
 to the flow, not by passing twenty URLs to one call:
 
 ```markdown
-1. [[researcher]] — Find pages about {{topic}}.
+1. [[researcher]] — Find pages about the topic you are given.
 2. [[reader]] — Read this page and pull out what matters.
    each: lines
    max: 20

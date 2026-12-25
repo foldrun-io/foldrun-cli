@@ -123,11 +123,10 @@ run, which the lease store never holds, so the proxy opens an agent's
 credentials only when that agent presents its token — and a lease nobody but the worker could
 have signed is refused.
 
-Backups are encrypted before they leave the server. The nightly archive —
-every project, run record and the database — and the server's key file
-are encrypted with age to a public key whose private half is not on the
-server, so a copy of the backup bucket opens nothing; the job refuses to run
-rather than ship anything unencrypted. See [Backups and restore](backups-and-restore).
+Backups are encrypted where they are kept: the database's, which go back to any
+moment of the last 14 days, and the old copies of replaced or deleted files,
+kept for 30 days. The root key that opens your secrets is kept apart from
+both. See [Backups and restore](backups-and-restore).
 
 Wherever an agent's child processes run on the host itself rather than in a sandbox
 — a script tool, a `verify:` shell, the model's own Bash tool on a laptop

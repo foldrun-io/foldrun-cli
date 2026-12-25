@@ -1,67 +1,34 @@
 # Backups and restore
 
-Two different things get called "a backup" here, and they bring back
-different things:
+Your work is backed up all the time, and there is nothing to switch on. There
+are two ways to get something back:
 
 | | What it brings back | Who does it | How far back |
 |---|---|---|---|
-| **A project's history** | its agents, flows, knowledge, skills, tools — the markdown | you, from Settings → Advanced → Backups, `foldrun restore` or the API | every change it ever had |
-| **A database dump before a migration** | the database: people, API keys, the ledger and every balance, the queue, the audit log | the platform operator, when you ask | the last 10 deploys that changed the schema |
+| **A project's history** | its agents, flows, knowledge, skills, tools: the markdown | you, from Settings → Advanced → Backups, `foldrun restore` or the API | every change it ever had |
+| **A restore by the platform** | everything else: run records, `state/`, `storage/` files, secrets, people, keys and balances | the platform operator, when you ask | any moment of the last 14 days |
 
-A revision containing loose scripts or an agent’s `scripts:` field fails restore validation. Recover the complete files from the live project source or a backup before migrating the programs and grants. History shows at most 262,144 characters of each before or after value and can silently truncate a longer program. For a text file missing from the live project, request a restore preview with its revision ID and `dryRun: true`. In its file diff, join the `text` of the `same` and `add` entries, in order, with newlines to recover the revision’s version.
+## What is backed up
 
-You do not need to switch either on.
+- **The database**, continuously. It can be put back to any moment of the last
+  14 days. It holds the people, API keys, the ledger and every balance, the
+  queue, the audit log, run records, your encrypted secrets, and the list of
+  every file and version you have.
+- **The files**: project source and its versions, `state/`, `memory/`, `storage/`
+  files, what runs wrote, and the organization's git repository. When a file is
+  replaced or deleted, the old copy is kept for 30 days.
 
-## There is no nightly snapshot
+Both are encrypted where they are kept.
 
-The hosted platform today is a development server, and since 11 October 2026
-it takes **no nightly backup**. Run records, `state/`, storage's index and
-the vault are on its data volume and are not copied anywhere on a schedule.
-The last full archive is from 7 October 2026 (`foldrun-data-20261007-0330`,
-in Cloudflare R2), encrypted with [age](https://age-encryption.org) to a key
-the server does not hold.
+The database is what says which kept copy was which file, and it goes back 14
+days. So **ask within 14 days** of losing a file. After that the copy may still
+be there, but nothing says which file it was.
 
-What remains is the **database dump taken before every deploy that runs a
-new migration**. It is checked with `pg_restore --list` before it is kept,
-encrypted to the same off-server key (the server can write it and cannot
-read it), and the deploy refuses to go ahead without it, because a migration
-has no way back. The newest 10 are kept on the server and a copy goes to R2.
-It holds the database only, not the data volume.
+### What is not backed up
 
-### What it does not hold
-
-- Project files, run records, `state/`, `memory/`, the vault and each
-  project's history: the data volume is not backed up. A project's
-  source can still be restored from its own history (below).
-- **Storage file bytes.** These live in object storage (R2), not on the data
-  volume. *Unverified:* whether a storage file deleted by mistake can still
-  be recovered from object storage. Ask, and say when it was deleted.
-- Anything that only existed inside a sandbox while an agent ran.
+- Anything that only existed inside a sandbox while an agent ran. Save what you
+  want to keep in `storage/`, `state/` or `memory/`.
 - What model providers and connected services hold on their side.
-
-A self-hosted install backs up however its operator set it up; this page
-describes the hosted platform. `foldrun-infra/dev/ci/premigrate-backup.sh`
-is the pre-migration dump, if you want the same for yours: it needs `age` and
-`FOLDRUN_BACKUP_RECIPIENT` (your age public key) and will not run without them.
-
-## Seeing your snapshots
-
-Settings → Advanced → **Backups** and `foldrun backups` list the archives recorded for
-your organization. With the nightly job gone, nothing new is added to that list:
-it ends at the last nightly run, on 7 October 2026.
-
-```sh
-foldrun backups                          # the same, in the terminal
-```
-
-```http
-GET /v1/organization/backups
-```
-
-An organization sees only the archives it is in, and its own name as the only
-entry in `organizations`. Each record says `encrypted` and names the key it was
-encrypted to by fingerprint (`recipient`, `sha256:` and 16 hex digits of the
-public key).
 
 ## Restoring a project yourself
 
@@ -114,24 +81,26 @@ The project's Versions page lists every revision; open one and **Roll back
 to this** does the same restore, by revision instead of by time, with its
 preview first.
 
-## Asking for a restore from a snapshot
+A revision containing loose scripts or an agent’s `scripts:` field fails restore validation. Recover the complete files from the live project source or a backup before migrating the programs and grants. History shows at most 262,144 characters of each before or after value and can silently truncate a longer program. For a text file missing from the live project, request a restore preview with its revision ID and `dryRun: true`. In its file diff, join the `text` of the `same` and `add` entries, in order, with newlines to recover the revision’s version.
 
-Run records, `state/`, storage and the organization's records (people, keys,
-balances) come back only from an archive: the database from a pre-migration
-dump, the rest only from the last full archive (7 October 2026). That restore
-replaces a volume and a database every organization shares, and the key that opens the
-sealed half of the archive is deliberately not on the server, so it is done
-by the platform operator rather than by a button.
+## Asking for a restore
+
+Run records, `state/`, `storage/` files, secrets and the organization's records
+(people, keys, balances) are put back by the platform operator, not by a
+button: the database is shared by every organization. The operator brings it
+back in a separate place, as it was at the time you name, and copies only your
+organization's part. Nobody else is affected, and your current work is not
+rolled back.
 
 Settings → Advanced → Backups → **Request a restore**: what (run records, `state/`,
-storage, or everything), which project (or all), the time you want back,
-optionally the snapshot, and a note. The request is recorded, mailed to the
-platform operator and written to the audit log (`backup.restore_requested`); the
-page lists your earlier requests. Asking needs the admin role and access to
-every project.
+storage, or everything), which project (or all), the time you want back, and
+a note. The request is recorded, mailed to the platform operator and written to
+the audit log (`backup.restore_requested`); the page lists your earlier
+requests. Asking needs the admin role and access to every project.
 
 ```sh
 foldrun backups request --what runs --at "2026-09-28 14:00" --to sales --note "a run record was deleted"
+foldrun backups requests        # every request, and where each stands
 ```
 
 ```http
@@ -139,13 +108,27 @@ POST /v1/organization/backups/requests
 { "what": "runs", "project": "sales", "target": "2026-09-28 14:00", "note": "…" }
 ```
 
-Nothing is restored automatically. The organization restores the archive somewhere
-else first and copies back only your organization's paths, so a restore for you
-does not roll back anyone else.
+Nothing is restored automatically.
 
-## On AWS
+## Seeing how you are backed up
 
-The AWS production design (`foldrun-infra/prod`) backs up differently —
-database point-in-time recovery, nightly EFS snapshots kept 35 days, both
-copied to a second region. It has not been built yet; this page will change
-when it is.
+Settings → Advanced → **Backups** and `foldrun backups` say how the organization
+is backed up and what is included.
+
+```http
+GET /v1/organization/backups
+```
+
+`policy.mode` is `continuous` here: `restoreDays` is how far back the database
+goes and `objectDays` how long a replaced or deleted file is kept. There are no
+nightly archives, so `backups` is normally empty and `last` is null.
+
+## On your own server
+
+A self-hosted install is backed up the way its operator sets it up; see
+[Self-hosting](self-hosting#backups). `policy.mode` is `nightly` there: the page
+describes archives made once a night (`schedule`, `keepLocal`,
+`keepOffsiteDays`) and lists the ones that hold your organization, newest first,
+once a backup job records them. Each says whether it was `verified`, copied off
+the server (`offsite`) and `encrypted`, and names the key by its fingerprint
+(`recipient`). An organization sees only the archives it is in.

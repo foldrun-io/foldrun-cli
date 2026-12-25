@@ -79,7 +79,7 @@ export const FLAGS_BY_COMMAND = Object.freeze({
   "secrets": "all audience authorize-param authorize-url base-url basic-password basic-user cert-file clear client-id client-secret conversation dpop dry-run export file generate-key header host if-projects issuer json key-file kind local no-pkce none oauth2 organization page passphrase port profile projects provider quiet requested-token-type revoke-url scopes site step subject subject-secret task timeout to token token-auth token-url url user value with-client yes",
   "sessions": "ask base base-url calls check context events file force format from header here home ids json key limit no-wait note off print profile provider quiet reason sent settings step stop take timeout to token url use wait waiting with yes",
   "signup": "json profile step timeout token url",
-  "snapshot": "dry-run force json out profile quiet snapshot step timeout to token url",
+  "snapshot": "before dry-run force json limit out profile quiet snapshot step timeout to token url yes",
   "source": "agent check dry-run empty file json language library message no-references online overwrite platform profile quiet step task template timeout to token url yes",
   "status": "days history json platform profile quiet step timeout token url",
   "stop": "agent dry-run flow from instruction local profile quiet since status step task timeout to token until url wait yes",
