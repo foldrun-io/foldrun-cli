@@ -126,7 +126,7 @@ test("mcp --web: web_browse drives the window here, one call per call, with no k
   const answers = new Map(r.out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).map((m: any) => [m.id, m]));
   const said = (id: number) => JSON.parse(answers.get(id).result.content[0].text.split("\n").find((l: string) => l.startsWith("{")));
   assert.deepEqual(said(2).argv, ["--browser", "chrome", "--live", "true", "--url", "https://example.com", "--actions", JSON.stringify([{ click: "text=Tea >> visible=true", human: true }]), "--mode", "aria"], r.out);
-  assert.equal(said(2).label, "claude-code · web_browse");
+  assert.equal(said(2).label, "Claude Code · web_browse");
   assert.ok(said(2).env.every((n: string) => n.startsWith("FOLDRUN_BROWSER_")), "no token, no key reaches a call");
   assert.deepEqual(said(3).argv, ["--browser", "chrome", "--live", "true", "--mode", "text"], "no url: the open page");
 });
@@ -437,8 +437,9 @@ test("FOL-451: a call names who drives the window, the caller says it and an age
   // The page can read the badge: koder shows only an id foldrun made, an app only a plain program name.
   assert.equal(koderBadge("code-1a2b3c4d5e6f7a8b"), "koder · code-1a2b3c4d5e6f7a8b");
   for (const c of ["my-bank-taxes", "code-XYZ", undefined, "code-1a2b3c4d5e6f7a8b "]) assert.equal(koderBadge(c), "koder", String(c));
-  assert.equal(clientBadge("claude-code"), "claude-code · foldrun browser");
-  assert.equal(clientBadge("claude-code", "web_browse"), "claude-code · web_browse", "the tool's own name under every brand");
+  assert.equal(clientBadge("cursor-vscode"), "cursor-vscode · foldrun browser");
+  assert.equal(clientBadge("claude-code", "web_browse"), "Claude Code · web_browse", "the tool's own name under every brand");
+  for (const n of ["claude-desktop-3p", "claude-desktop", "claude-ai", "local-agent-mode-web"]) assert.equal(clientBadge(n, "web_browse"), "Claude Desktop · web_browse", `${n}: the name a person knows`);
   for (const n of ["Claude\u202eedoc", "x".repeat(41), "<b>hi</b>", "", null]) assert.equal(clientBadge(n), "an AI app · foldrun browser", String(n));
 });
 
@@ -696,4 +697,112 @@ test("FOL-580: a call that will not stop when its time is up is made to, and the
   fs.writeFileSync(path.join(g.dir, "run.mjs"), `console.log("ok");\n`);
   const next: any = await runLocalWeb({ browse: g.browse, paths }, ["--action", "browse"], { timeoutMs: 5_000 });
   assert.equal(next.code, 0, next.stderr);
+});
+
+// ---------------------------------------------- the person's turn (25 Dec 2026)
+
+const { turnDone, turnDid, turnScripts, raiseCommand, raiseWindow } = await import("../src/browser-turn.mjs");
+const { withoutTrace } = await import("../src/browser.mjs");
+
+const turn = (o = {}) => ({ page: "p", done: false, clicks: 0, typed: 0, sent: false, idle: null, field: false, ...o });
+
+test("the person's turn: Done, a form, a new page or a rest after acting ends it; nothing done does not", () => {
+  assert.equal(turnDone(turn(), turn()), null);
+  assert.equal(turnDone(turn(), null), null);
+  assert.match(turnDone(turn(), turn({ done: true }))!, /pressed Done/);
+  assert.equal(turnDone(turn(), turn({ sent: true, idle: 500, typed: 6 })), null, "the page is given a moment to answer");
+  assert.match(turnDone(turn(), turn({ sent: true, idle: 2_500, typed: 6 }))!, /sent the form/);
+  assert.match(turnDone(turn(), turn({ page: "q" }))!, /loaded again/);
+  assert.equal(turnDone(turn(), turn({ clicks: 1, idle: 10_000 })), null);
+  assert.equal(turnDone(turn(), turn({ typed: 3, idle: 40_000, field: true })), null, "a code being looked up");
+  assert.match(turnDone(turn(), turn({ clicks: 2, typed: 3, idle: 80_000, field: true }))!, /^the person clicked 2 times and typed in the window, then nothing for 80s, so their part may be done/);
+  assert.match(turnDid(turn()), /nothing in the window yet/);
+  assert.match(turnDid(null), /could not be seen/, "never 'they did nothing' when we could not look");
+});
+
+/** A browser program whose page answers what the test says next: `next.json` holds the probe's answer. */
+function turnWindow() {
+  const paths = browserPaths(() => home());
+  const live = path.join(paths.chrome, "live-live");
+  fs.mkdirSync(live, { recursive: true });
+  fs.mkdirSync(paths.work, { recursive: true });
+  const chrome = fakeChrome(`--user-data-dir=${path.join(live, "profile")}`);
+  fs.writeFileSync(path.join(live, "live.json"), JSON.stringify({ pid: chrome.pid, endpoint: "http://127.0.0.1:9" }));
+  const browse = path.join(paths.work, "fake.mjs");
+  fs.writeFileSync(browse, `import fs from "node:fs";
+const a = process.argv.slice(2);
+const steps = a.includes("--actions") ? JSON.parse(a[a.indexOf("--actions") + 1]) : null;
+fs.appendFileSync("calls.jsonl", JSON.stringify({ steps, label: process.env.FOLDRUN_BROWSER_LABEL ?? null }) + "\\n");
+if (!steps) console.log("THE PAGE"); else {
+  const n = JSON.parse(fs.readFileSync("next.json", "utf8"));
+  if (n.noScript && steps.some((s) => s.eval)) process.exit(1);
+  console.log(JSON.stringify(steps.map((s) => ({ value: s.eval ? n.turn : s.get === "url" ? n.url : s.what === "count" ? n.count : n.visible }))));
+}
+`);
+  const raised: number[] = [];
+  const next = (o: any) => fs.writeFileSync(path.join(paths.work, "next.json"), JSON.stringify({ url: "https://a.example/", turn: turn(), count: 1, visible: false, ...o }));
+  const calls = () => fs.readFileSync(path.join(paths.work, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const wait = async (args: any, then: any[]) => {
+    let t = 0;
+    then = [...then];
+    next(then.shift());
+    const r: any = await callTool({ browse, paths, label: "Claude Desktop · web_browse" } as any, "browser_wait_for_person", { reason: "enter the code", timeout_seconds: 15, ...args }, { now: () => t, sleep: async (ms: number) => { t += ms; if (then.length) next(then.shift()); }, raise: async (pid: number) => { raised.push(pid); return true; } });
+    return r.content[0].text as string;
+  };
+  return { calls, wait, raised, chrome };
+}
+
+test("browser_wait_for_person: says whose turn it is on the page, sees what they do there, and never calls a person who acted idle", { skip: process.platform === "win32" }, async (t) => {
+  const w = turnWindow();
+  t.after(() => { w.chrome.kill("SIGKILL"); });
+  await new Promise((r) => setTimeout(r, 300));
+  const done = await w.wait({}, [{}, {}, { turn: turn({ done: true }) }]);
+  assert.match(done, /^the person pressed Done \(enter the code\) — on https:\/\/a\.example\/\nTHE PAGE/);
+  assert.deepEqual(w.raised, [w.chrome.pid], "the window comes to the front, once");
+  const calls = w.calls();
+  const looks = calls.filter((c: any) => c.steps?.some((s: any) => /Your turn/.test(s.eval ?? "")));
+  assert.ok(looks.length >= 3 && looks.every((c: any) => c.label === null), "while it waits the program's own label (done — waiting for the next step) is not there");
+  assert.match(looks[0].steps.at(-1).eval, /"Claude Desktop", "enter the code"/);
+  assert.match(calls.at(-2).steps[0].eval, /delete w\[key\]/, "the bar goes before the page is read");
+  assert.deepEqual([calls.at(-1).steps, calls.at(-1).label], [null, "Claude Desktop · web_browse"]);
+  assert.match(await w.wait({}, [{}, { url: "https://a.example/home" }]), /now on https:\/\/a\.example\/home/);
+  assert.match(await w.wait({}, [{}, { turn: turn({ typed: 6, idle: 3_000, sent: true }) }]), /sent the form/);
+  const late = await w.wait({}, [{}, { turn: turn({ typed: 4, clicks: 1, idle: 100, field: true }) }]);
+  assert.match(late, /still waiting after 15s for: enter the code\. So far the person clicked once and typed in the window; the page is https:\/\/a\.example\//);
+  assert.match(await w.wait({}, [{}]), /has done nothing in the window yet/);
+  // A condition is what was asked for: a click does not end it, their word does.
+  assert.match(await w.wait({ until_gone: "#pw" }, [{}, { turn: turn({ clicks: 1, idle: 90_000 }) }]), /still waiting/);
+  assert.match(await w.wait({ until_gone: "#pw" }, [{}, { turn: turn({ done: true }) }]), /pressed Done .*condition given is not met/);
+  assert.match(await w.wait({ until_gone: "#pw" }, [{}, { count: 0 }]), /the person is done/);
+  assert.match(await w.wait({ until_visible: "#in" }, [{ visible: true }]), /^already done/);
+  // A page that runs no script of ours (a PDF): the address still counts, and nothing is claimed about the person.
+  assert.match(await w.wait({}, [{ noScript: true }, { noScript: true, url: "https://a.example/2" }]), /now on https:\/\/a\.example\/2/);
+  assert.match(await w.wait({}, [{ noScript: true }]), /could not be seen/);
+});
+
+test("the bar's words are one plain line, whatever the model writes", () => {
+  const { look, end } = turnScripts("__k", "", `a\u202eb\n"); alert(1); ("${"x".repeat(400)}`);
+  for (const js of [look, end]) assert.doesNotThrow(() => new Function(`return ${js}`));
+  const args = JSON.parse(`[${/\)\((.*)\)$/s.exec(look)![1]}]`);
+  assert.equal(args[1], "The AI app");
+  assert.ok(args[2].length === 200 && args[2].startsWith('a b "); alert(1);') && args[2].endsWith("…"), args[2]);
+});
+
+test("the window is brought in front by its own process, on Windows without taking the keyboard, and a failure is quiet", async () => {
+  const win = raiseCommand(4321, "win32")!;
+  assert.equal(win.cmd, "powershell");
+  assert.match(win.args.at(-1)!, /Get-Process -Id 4321\)\.MainWindowHandle[\s\S]*\(-1\)[\s\S]*\(-2\)/, "on top, then no longer held there");
+  assert.match(raiseCommand(4321, "darwin")!.args.at(-1)!, /IgnoringOtherApps|runningApplicationWithProcessIdentifier\(4321\)/);
+  assert.equal(raiseCommand(4321, "linux"), null);
+  assert.equal(await raiseWindow(0), false);
+  assert.equal(await raiseWindow(4321, (() => { throw new Error("no"); }) as any), false);
+});
+
+test("a page that does not open says so in plain words, with no Node trace; a step that failed keeps its log", () => {
+  const trace = 'action 1: click text=Tea — ok\nnode:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\npage.goto: net::ERR_NAME_NOT_RESOLVED at https://nope.example/\nCall log:\n\u001b[2m  - navigating to "https://nope.example/", waiting until "domcontentloaded"\u001b[22m\n\n    at navigate (C:\\Users\\Agent\\.foldrun\\gallery\\tools\\web\\browse.mjs:3119:28) {\n  name: \'Error\'\n}\n\nNode.js v26.14.0\n';
+  const said = shapeOutput({ code: 1, timedOut: false, stderr: trace, stdout: "" });
+  assert.equal(said, "action 1: click text=Tea — ok\nnet::ERR_NAME_NOT_RESOLVED at https://nope.example/");
+  assert.equal(withoutTrace("file:///x/browse.mjs:12\n  throw new Error('no');\n        ^\n\nError: no\n    at x (file:///x/browse.mjs:12:3)\n\nNode.js v26.1.0"), "no");
+  const step = 'action 2: click #x — failed: locator.click: Timeout\nCall log:\n  - waiting for locator("#x")';
+  assert.equal(withoutTrace(step), step);
 });

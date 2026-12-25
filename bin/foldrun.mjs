@@ -460,7 +460,7 @@ const HELP = `foldrun — agents are just folders
   foldrun usage budget      spend against each cap — the organization's and each project's budget:, what is spent in its window (today, this week, this month) and how close it is (--to <project> for one, --json)
   foldrun schedule          every flow that fires on a clock, its cron line and the next times (--to <project>)
   foldrun schedule tick     fire whatever is due now — Settings' "Run scheduler now"
-  foldrun guide             write the coding-agent rules: a block in AGENTS.md and CLAUDE.md importing it (--check, --print; --home the skill that tells this computer's coding agents how to message koder sessions, --home --off takes it out)
+  foldrun guide             write the coding-agent rules: a block in AGENTS.md and CLAUDE.md importing it (--check, --print; --prompt a prompt to paste into your own coding agent, from sign-in to a live flow; --home the skill that tells this computer's coding agents how to message koder sessions, --home --off takes it out)
   foldrun docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   foldrun triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <project>, --json)
   foldrun storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
@@ -528,6 +528,8 @@ const HELP = `foldrun — agents are just folders
   foldrun import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the organization library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
   foldrun import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   foldrun snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <project>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
+  foldrun snapshot list     the snapshots a project holds: when each was last sent, its size, what keeps it, and how full the organization is (--to <project>; --limit 1-500, default 100; --json)
+  foldrun snapshot rm <id>  delete one (its first 8 characters or more), or --before <7d|2026-12-10> for every one last sent before then; asks first (--yes, --json). One a run still works on is kept
   foldrun status [project]  per project: what is added, changed or gone since the last deploy
   foldrun status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
   foldrun status --platform --history  uptime per component per day and the incidents in the window, as the status page's bars (--days 1-90, default 90; --json)
@@ -600,8 +602,21 @@ Signing in
   foldrun gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   foldrun gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   foldrun gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
+  foldrun gateway status        the key, plan and address Claude Code uses on this computer, and whether the service is up; /status in Claude Code shows the same
+  foldrun gateway upgrade       the larger plans, where they are sold, and the page to top up on; /upgrade and /usage-credits in Claude Code show the same
+  foldrun gateway limits        whether something is used up now, when it opens again and the other ways to go on; /rate-limit-options in Claude Code shows the same
+  foldrun gateway privacy       where to read what is kept and to see who has access; /privacy-settings in Claude Code shows the same
+  foldrun gateway feedback "<what happened>"  send a report about Claude Code on foldrun, with the versions and nothing else; /feedback and /bug in Claude Code do the same
+  foldrun gateway login         sign in again and give Claude Code a new key; /login in Claude Code does the same
+  foldrun gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
+  foldrun gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
+  foldrun gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
+  foldrun gateway cloud motion <name> [file]...  a short video made in the cloud from a brief on stdin and your own pictures or sound; \`wait\` saves it in this folder; /motion in Claude Code
+  foldrun gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  foldrun gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   foldrun gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   foldrun generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+  foldrun generate <format> <file> --here  the same with no project: a deck (.json), a page (.html), a drawing (.svg) or Markdown in, the file saved in this folder, on the key Claude Code runs on. --as <file>, --template default|dark|editorial|bold for a deck, --replace to write over the last one, --dry-run for the price; /slides, /design and /whiteboard in Claude Code run it
   foldrun text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   foldrun talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   foldrun a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -755,6 +770,7 @@ Options
   --limit <n>               runs, billing, history, changelog: how many rows; triggers: how many decisions and deliveries (default 10)
   --page <n>                runs: the nth page of --limit, newest first
   --before <cursor>         runs: the page after the cursor the last page printed (a time or a run id works too)
+  --before <7d|date>        snapshot rm: every snapshot last sent before then
   --limit <n>               usage: rows of by flow and by agent, the most charged first (default 10; 0 hides them)
   --value "<text>"          secrets set: skip the prompt (careful with shell history)
   --site <domain>           secrets set, secrets sites: a site the secret is bound to — the egress proxy fills it for those alone (repeatable, or a,b)
@@ -869,7 +885,7 @@ if (!command || command === "--help" || command === "-h") {
 // `--value` as the account's argument and stored an empty secret; `--force
 // ./dir` swallowed the directory. A flag followed by another flag is also
 // boolean, so an unlisted switch at least does not eat its neighbour.
-const BOOLEAN_FLAGS = new Set(["hook", "no-references", "confirm-deletes", "no-deploy-on-push", "asyncapi", "fixed-tools", "cloud-browser", "web", "stream", "ws", "rotate-secret", "here", "ask", "no-sandbox", "local-only", "apply", "read-only", "organization", "follow", "control", "force", "oauth2", "wait", "watch", "print", "dry-run", "help", "no-browser", "local", "test", "flat", "yes", "platform", "json", "forever", "all", "check", "new-client", "quiet", "off", "can-ask", "preview", "csv", "failed", "starter", "history", "list", "library", "clear", "security", "changed", "write-baseline", "no-baseline", "rules", "calls", "tree", "tool-error", "stop", "last", "no-pkce", "generate-key", "device", "write", "dpop", "export", "isolated", "no-wait", "dismissed", "unread", "started", "mine", "none", "a2a", "gateway", "claude-code", "login", "unreachable", "public-card", "private-card", "return-immediately", "online", "overwrite", "no-send", "event-wait", "with-client", "use", "clear-name", "clear-description", "clear-examples", "clear-accept-risk", "clear-address", "clear-email", "clear-abn", "no-task", "empty", "plain", "no-beep", "require-customer", "no-write", "verbose", "waiting", "sent", "include-messages", "take", "home", "continue", "cloud", "model-access", "own-key", "no-resources", "fresh", "in", "existing"]);
+const BOOLEAN_FLAGS = new Set(["hook", "replace", "no-references", "confirm-deletes", "no-deploy-on-push", "asyncapi", "fixed-tools", "cloud-browser", "web", "stream", "ws", "rotate-secret", "here", "ask", "no-sandbox", "local-only", "apply", "read-only", "organization", "follow", "control", "force", "oauth2", "wait", "watch", "print", "prompt", "dry-run", "help", "no-browser", "local", "test", "flat", "yes", "platform", "json", "forever", "all", "check", "new-client", "quiet", "off", "can-ask", "preview", "csv", "failed", "starter", "history", "list", "library", "clear", "security", "changed", "write-baseline", "no-baseline", "rules", "calls", "tree", "tool-error", "stop", "last", "no-pkce", "generate-key", "device", "write", "dpop", "export", "isolated", "no-wait", "dismissed", "unread", "started", "mine", "none", "a2a", "gateway", "claude-code", "login", "unreachable", "public-card", "private-card", "return-immediately", "online", "overwrite", "no-send", "event-wait", "with-client", "use", "clear-name", "clear-description", "clear-examples", "clear-accept-risk", "clear-address", "clear-email", "clear-abn", "no-task", "empty", "plain", "no-beep", "require-customer", "no-write", "verbose", "waiting", "sent", "include-messages", "take", "home", "continue", "cloud", "model-access", "own-key", "no-resources", "fresh", "in", "existing"]);
 // Flags said more than once collect into a list: `--tag a --tag b`.
 const REPEATABLE = new Set(["tag", "expect", "header", "site", "add", "remove", "rule", "authorize-param", "example", "accept-risk"]);
 /** Flags that become a list only when given more than once (FOL-163 `--file`). */
@@ -884,6 +900,9 @@ const WAIT_VALUE = /^(\d+(\.\d+)?\s*[smhd]|event)$/i;
 const textVerb = () => command === "text" || (command === "storage" && positional[0] === "text");
 const flags = {};
 const positional = [];
+/** The words that were not flags, before any `--`: a `-y` among them is looked at (src/known-flags.mjs). */
+const bare = [];
+const { isFlag, flagProblem, watchFlags, jsonUnread, wrote } = await import("../src/known-flags.mjs");
 // `-p` with a flag (or nothing) after it: the prompt is a word of its own, found after the loop (FOL-691).
 let promptLater = false;
 /** Where a `-p` with no prompt right after it stood among the words (FOL-691): a word after it is the prompt first. */
@@ -904,8 +923,15 @@ for (let i = 0; i < rest.length; i++) {
     promptAt = positional.length;
     continue;
   }
-  if (!rest[i].startsWith("--")) {
+  // After a lone `--` every word is a word, dashes and all.
+  if (rest[i] === "--") {
+    positional.push(...rest.slice(i + 1));
+    break;
+  }
+  // Text that only starts with dashes ("--- a heading") is a word too.
+  if (!isFlag(rest[i])) {
     positional.push(rest[i]);
+    bare.push(rest[i]);
     continue;
   }
   const name = rest[i].slice(2);
@@ -917,7 +943,7 @@ for (let i = 0; i < rest.length; i++) {
   const next = rest[i + 1];
   let value;
   if (name === "wait" && next !== undefined && (WAIT_VALUE.test(next) || (textVerb() && /^\d+(\.\d+)?$/.test(next)))) value = rest[++i];
-  else if ((BOOLEAN_FLAGS.has(name) && !(name === "organization" && command === "deploy")) || next === undefined || next.startsWith("--")) value = true;
+  else if ((BOOLEAN_FLAGS.has(name) && !(name === "organization" && command === "deploy")) || next === undefined || next === "--" || isFlag(next)) value = true;
   else value = rest[++i];
   if (REPEATABLE.has(name) && typeof value === "string") flags[name] = [...(Array.isArray(flags[name]) ? flags[name] : []), value];
   // Keep every occurrence of a flow slot, including a missing value, so
@@ -961,6 +987,29 @@ if (flags.help === true || rest.includes("-h") || command === "help") {
     ? ["gateway batches", action && HELP.includes(`foldrun gateway batches ${action} `) ? action : ""].filter(Boolean).join(" ")
     : parent === "project" && group === "move" ? "project move" : parent;
   await printAndExit(helpText(helpFor(which), !which));
+}
+
+// A flag nothing reads stops here, before a file or the platform is touched (src/known-flags.mjs). It used to be
+// ignored: `deploy desk --yes --dryrun` deployed for real.
+{
+  const wrong = flagProblem(command, positional, flags, bare, asKoder ? "koder" : "foldrun");
+  if (wrong) {
+    const said = "problem" in wrong ? `\n  ✗ ${wrong.problem}\n\n` : `  ${wrong.note}\n`;
+    process.stderr.write(streamWords() ? said : brandWords(said, WORDS));
+    if ("problem" in wrong) await exitDrained(1);
+  }
+}
+if (command !== "code") watchFlags(flags);
+// `--json` where only some verbs have it: text a verb prints without having read the flag goes to stderr, so a
+// script never takes it for JSON; the end of the command says so.
+let textForJson = false;
+if (jsonUnread()) {
+  const out = process.stdout.write;
+  process.stdout.write = /** @type {any} */ (function (/** @type {any[]} */ ...a) {
+    if (!jsonUnread()) return /** @type {any} */ (out).apply(process.stdout, a);
+    textForJson = true;
+    return /** @type {any} */ (process.stderr.write)(...a);
+  });
 }
 
 /** The lines of HELP about one command: its `foldrun <command>` usage lines
@@ -1009,7 +1058,7 @@ async function localProjectContext() {
     !flags.project.includes(path.sep) &&
     !flags.project.includes("/") &&
     !fs.existsSync(flags.project));
-  const here = path.resolve(
+  let here = path.resolve(
     (flagIsName ? undefined : flags.project) ?? (takesDir ? positional.shift() ?? "." : "."),
   );
 
@@ -1017,6 +1066,16 @@ async function localProjectContext() {
   // `status` and the runtime's own account scope cannot drift apart.
   const { detectLayout, installationDataRoot } = await import("@foldrun/core/layout");
   let layout;
+  // `check /no/such/folder` checked nothing and said "no problems". A word that is no folder may name a project here.
+  if ((command === "check" || command === "extract") && !fs.existsSync(here)) {
+    const said = String(rest[0] === undefined ? here : path.relative(process.cwd(), here) || here);
+    const top = detectLayout(process.cwd());
+    if (top.workspacesDir && top.workspaces.includes(said)) here = path.join(top.workspacesDir, said);
+    else {
+      console.error(`\n  no such folder or project: ${said.replace(/[\u0000-\u001f\u007f-\u009f]/g, "")}${top.workspaces?.length ? ` — this organization has ${top.workspaces.join(", ")}` : ""}\n`);
+      await exitDrained(1);
+    }
+  }
   try {
     layout = detectLayout(here);
   } catch (error) {
@@ -1098,6 +1157,11 @@ try {
   const remoteProjectMove = command === "project" && positional[0] === "move";
   const { workspace, layout } = remoteProjectMove ? {} : await localProjectContext();
   const code = await run(command, positional, flags, workspace, layout);
+  if (textForJson && jsonUnread() && !code) {
+    console.error(`  ✗ ${command}${positional[0] ? ` ${positional[0]}` : ""} has no --json: what it said above is text${wrote() ? ", and it was done" : ""}\n`);
+    // Done is done: a script that retries on a failure must not do it twice.
+    await exitDrained(wrote() ? 0 : 1);
+  }
   // Only once what was printed has left: a JSON document past a pipe's 64 KiB was cut (FOL-497).
   await exitDrained(code ?? 0);
 } catch (err) {

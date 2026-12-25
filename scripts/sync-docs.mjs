@@ -18,6 +18,26 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const SOURCE = path.resolve(here, "../../foldrun-docs");
 const TARGET = path.resolve(here, "../docs");
 
+// The skills Claude Code gets from the setup (/slides, /design, /whiteboard) are the platform gallery's own files,
+// the same an agent gets by name: shipped here as they are, so the setup needs no sign-in and no second text exists.
+const GALLERY = path.resolve(here, "../../foldrun-platform/gallery/skills");
+const SKILLS = path.resolve(here, "../src/skills");
+const SHIPPED_SKILLS = ["slides", "design", "whiteboard"];
+
+function syncSkills(/** @type {boolean} */ check) {
+  if (!fs.existsSync(GALLERY)) return console.log("no ../foldrun-platform beside this checkout — src/skills/ ships as committed");
+  const read = (/** @type {string} */ f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null);
+  const stale = SHIPPED_SKILLS.filter((n) => read(path.join(SKILLS, `${n}.md`)) !== read(path.join(GALLERY, n, "SKILL.md")));
+  if (check && stale.length) {
+    console.error(`src/skills/ is stale against ../foldrun-platform/gallery/skills: ${stale.join(", ")} — run node scripts/sync-docs.mjs`);
+    process.exit(1);
+  }
+  if (check) return console.log(`src/skills/ is current (${SHIPPED_SKILLS.length} skills)`);
+  fs.mkdirSync(SKILLS, { recursive: true });
+  for (const n of stale) fs.copyFileSync(path.join(GALLERY, n, "SKILL.md"), path.join(SKILLS, `${n}.md`));
+  console.log(`wrote ${stale.length} changed of ${SHIPPED_SKILLS.length} skills to src/skills/`);
+}
+
 /** The customer docs, by the docs repo's own rule. Imported only when the
  *  sibling is there: the release job checks out this repository alone. */
 export async function bundle() {
@@ -31,6 +51,7 @@ export async function bundle() {
 // the sibling. A check with no source passes on a docs/ that has pages and
 // fails on an empty one; a sync with no source is an error.
 async function main() {
+  syncSkills(process.argv.includes("--check"));
   if (!fs.existsSync(SOURCE)) {
     const pages = fs.existsSync(TARGET) ? fs.readdirSync(TARGET).filter((n) => n.endsWith(".md")).length : 0;
     if (process.argv.includes("--check") && pages > 0) {

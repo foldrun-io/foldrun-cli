@@ -37,6 +37,44 @@ export const patchBytes = (/** @type {string} */ text) => Buffer.from(text, "lat
 /** The pieces kept, as one patch again. */
 export const joinSections = (/** @type {string[]} */ pieces) => pieces.join("");
 
+/** Whether text (one character a byte) has lines and every one ends in CRLF. A NUL: not text. */
+export const allCrlf = (/** @type {string} */ t) => t.includes("\r\n") && !/(?:^|[^\r])\n/.test(t) && !t.includes("\0");
+
+/** A section's lines with what each is: " ", "+" or "-" in a hunk, "" outside one; `at`, its line in the new file;
+ *  `open`, the last line of a file that ends without a line break. */
+function hunkLines(/** @type {string} */ piece) {
+  const lines = piece.split("\n");
+  let was = 0, now = 0, at = 0;
+  return lines.map((text, i) => {
+    const h = was <= 0 && now <= 0 ? /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text) : null;
+    if (h) { was = Number(h[1] ?? 1); at = Number(h[2]); now = Number(h[3] ?? 1); return { text, kind: "", at: 0, open: false }; }
+    const kind = (was > 0 || now > 0) && /^[ +-]/.test(text) ? text[0] : "";
+    const line = { text, kind, at, open: !!lines[i + 1]?.startsWith("\\") };
+    if (kind && kind !== "+") was--;
+    if (kind && kind !== "-") { now--; at++; }
+    return line;
+  });
+}
+
+/** A file's section with every line it holds ending in CRLF. As it came when line endings are all it changes: then
+ *  they are what was asked for. */
+export function crlfSection(/** @type {string} */ piece) {
+  const lines = hunkLines(piece);
+  const of = (/** @type {string} */ kind) => lines.filter((l) => l.kind === kind).map((l) => l.text.slice(1));
+  const bare = (/** @type {string[]} */ l) => l.join("\n").replaceAll("\r", "");
+  const [gone, come] = [of("-"), of("+")];
+  if (gone.length && bare(gone) === bare(come) && gone.join("\n") !== come.join("\n")) return piece;
+  return lines.map((l) => (l.kind && !l.open && !l.text.endsWith("\r") ? `${l.text}\r` : l.text)).join("\n");
+}
+
+/** What a file whose lines all end in CRLF may have been before crlfSection's change to `piece`: all LF, as it was
+ *  sent, or only the lines the change brought in. */
+export function asWritten(/** @type {string} */ text, /** @type {string} */ piece) {
+  const lines = text.split("\n");
+  for (const l of hunkLines(piece)) if (l.kind === "+" && !l.open && !l.text.endsWith("\r")) lines[l.at - 1] = (lines[l.at - 1] ?? "").replace(/\r$/, "");
+  return [text.replaceAll("\r\n", "\n"), lines.join("\n")];
+}
+
 /**
  * What the agent is told when only some files' changes went in. It says
  * whose CHANGES were applied and whose were declined — not which files

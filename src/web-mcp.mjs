@@ -36,8 +36,8 @@ export const WEB_TOOLS = [
     name: "web_browse",
     title: "Web browse",
     description: [
-      "Use a web page in a real browser: open it, click, type, and read it.",
-      "here (default): a Chrome window on this computer, apart from the person's everyday Chrome. They see it and can step into it. It stays open between calls (leave url out to go on with the open page), keeps the sign-ins made in it, and reaches localhost. It has none of the person's own tabs or sign-ins: for those use the web_browse_current tools, when they are there.",
+      "Use a web page in a real browser: open it, click, type, and read it. When the person asks for web_browse, or for a browser without saying it is theirs, it is this tool, never web_browse_current.",
+      "here (default): a Chrome window on this computer, apart from the person's everyday Chrome. They see it and can step into it. It stays open between calls (leave url out to go on with the open page), keeps the sign-ins made in it, and reaches localhost. It has none of the person's own tabs or sign-ins: only for those, or when they say \"my browser\" or \"my Chrome\", use the web_browse_current tools, when they are there.",
       "cloud: a new browser on our servers for each call, with no sign-ins and nothing kept: put everything in one call, at most 5 steps, only the simple ones (click, fill, press, select, scroll, wait, goto). It is outside the person's country, so a site may refuse it, and it uses credits.",
       "A page here that says the site is blocked or filtered: the cloud may open it; ask first, as it uses credits.",
       "The values of get and extract steps come back in mode text. A file to upload goes in the uploads folder the error names.",
@@ -61,7 +61,7 @@ export const WEB_TOOLS = [
   { ...wait, title: "Wait for the person", description: wait.description.replace("Hand the page to the person", "Hand the page web_browse has open on this computer to the person") },
 ];
 
-export const WEB_INSTRUCTIONS = "The web: web_search finds pages, web_fetch reads one, web_browse uses one in a browser. They run on this computer when they can (free); search, and any call with where: \"cloud\", runs on our servers on the person's credits. When something fails here and the answer says the cloud may manage it, ask the person once in the conversation before using it. Say where a thing ran when it matters.";
+export const WEB_INSTRUCTIONS = "The web: web_search finds pages, web_fetch reads one, web_browse uses one in a browser of its own (web_browse_current, where it is there, is another thing: the person's own everyday Chrome with their sign-ins, only for a task in an account of theirs or when they ask for their own browser). They run on this computer when they can (free); search, and any call with where: \"cloud\", runs on our servers on the person's credits. When something fails here and the answer says the cloud may manage it, ask the person once in the conversation before using it. Say where a thing ran when it matters.";
 
 /** Which place a call runs in. A page of this computer never goes to the cloud. @param {string} name @param {any} input @returns {"here" | "cloud"} */
 export function placeOf(name, input) {

@@ -649,7 +649,9 @@ that, or `on: any` for both.
 
 A flow may not chain on itself. First sightings for `watch` record without
 firing, and a `once` instant more than six hours gone at first sighting is
-recorded and never fired.
+recorded and never fired. A watched page that cannot be read (the site refuses,
+or the address is wrong) starts nothing: the flow's trigger log says why, and it
+is tried again at the next `every:`.
 
 ### Held connections
 
@@ -940,7 +942,10 @@ existing rule applies: anyone who can run the project can answer.
 Whatever the list says, **nobody approves a run they started themselves**. A
 gate exists so a second person looks, and a run someone kicked off and then
 waved through is a gate that never happened. Rejecting your own run is
-always allowed — stopping something needs no second opinion. An API key
+always allowed — stopping something needs no second opinion. An `ask:` step
+is a question, not a sign-off, so the person who started the run may answer
+it, unless `approvers:` leaves them out. When one step both asks and needs
+approval, it stays a second person's. An API key
 carries a role but no address, so a key passes this rule and only an
 `approvers:` list constrains it.
 
@@ -949,7 +954,8 @@ The same rules decide a call a `tool.before` hook holds while an agent works, wi
 cannot decide it, only a person (signed in, or their own `foldrun login`).
 Use `!` when the decision can be made before the agent starts (the run parks,
 free); a hook's ask when it depends on the exact call (the sandbox waits,
-billed).
+billed). An `agent.before` hook may ask too: then the agent does not start and
+the run parks, free, as at a `!` ([hooks](hooks#ask-before-an-agent-starts)).
 
 `approve_within: 2d` stops a gate waiting forever. The deadline is stamped
 when the gate opens, not when the run started, so it means two days from

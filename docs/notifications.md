@@ -243,6 +243,10 @@ decides:
 }
 ```
 
+An agent whose start a hook holds ([hooks](hooks#ask-before-an-agent-starts))
+is in `gates` with `kind: "hook"` and `asks` (`[{ hook, reason }]`), and has
+no link: it is decided by its id, signed in.
+
 `text` is what Slack, Discord and ntfy render as-is; the rest is for anything
 that wants the data. A webhook URL is the one integration: those services,
 and every phone-push relay, all accept a POST of that shape.

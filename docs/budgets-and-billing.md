@@ -572,9 +572,9 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
   models: N calls (provider model, …)" — one per run, or per eval grade,
   draft or assistant conversation. The run's own charge (sandbox time,
   network) is a separate line, as before.
-- **A daily cap** per organization (UTC), in what you pay. Before each call the
-  gateway reserves its estimate against the cap, so twenty calls at once
-  cannot all pass it; one past it is refused until the next day.
+- **No daily limit.** There is no cap on what an organization spends on
+  foldrun's models in a day, unless support set one for it. A
+  [budget](#four-caps) of your own can limit a day, a week or a month.
 - **The wallet pays for it.** A call starts only while the organization's
   available credits cover the hold.
 - **A run that has started finishes.** A run already using foldrun's models

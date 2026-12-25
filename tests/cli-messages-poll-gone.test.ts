@@ -23,7 +23,7 @@ async function serve(t: TestContext, answer: (res: http.ServerResponse) => void)
 }
 
 async function watchFor(url: string, ms: number) {
-  const stop = watchMessages({ url, flags: { timeout: "2" }, ws: "gone", context: "ctx-1" }, () => {});
+  const stop = watchMessages({ url, flags: { timeout: "2" }, ws: "gone", context: "ctx-1", registeredAs: "ctx-1" }, () => {});
   await new Promise((r) => setTimeout(r, ms));
   stop?.();
 }
