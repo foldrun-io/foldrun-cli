@@ -1316,8 +1316,16 @@ test("Claude Desktop's own names: a plugin from the same list, with hooks of its
   assert.deepEqual(fs.readdirSync(src).sort(), [".claude-plugin", "foldrun-commands"]);
 
   assert.deepEqual(withoutPlugin(moved, cfg), theirs);
+  // Claude Code's own lists: ours goes with the folder, a person's stay.
+  const lists = path.join(cfg, "plugins");
+  const list = (f: string) => JSON.parse(fs.readFileSync(path.join(lists, f), "utf8"));
+  fs.mkdirSync(lists);
+  fs.writeFileSync(path.join(lists, "known_marketplaces.json"), JSON.stringify({ acme: theirs.extraKnownMarketplaces.acme, "foldrun-commands": { source: { source: "directory", path: src }, installLocation: src } }));
+  fs.writeFileSync(path.join(lists, "installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "x@acme": [{}], "foldrun-commands@foldrun-commands": [{}] } }));
   removePlugin(cfg);
   assert.ok(!fs.existsSync(src));
+  assert.deepEqual(Object.keys(list("known_marketplaces.json")), ["acme"]);
+  assert.deepEqual(list("installed_plugins.json"), { version: 2, plugins: { "x@acme": [{}] } });
   const taken = { extraKnownMarketplaces: { cloudagent: { source: { source: "github", repo: "other/cloudagent" } } } };
   assert.deepEqual(putPlugin(taken, cfg, "koder gateway", "CloudAgent"), { settings: taken, did: "theirs" });
   assert.ok(!fs.existsSync(src));

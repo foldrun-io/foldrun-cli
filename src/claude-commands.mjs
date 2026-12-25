@@ -263,6 +263,7 @@ export function putPlugin(/** @type {any} */ settings, /** @type {string} */ dir
   } catch {
     return { settings, did: "failed" };
   }
+  forgetPlugin(dir, name);
   const source = { source: { source: "directory", path: root } };
   if (JSON.stringify(sources[name]) === JSON.stringify(source) && on[id] !== undefined && ourSources(settings, dir).length === 1) return { settings, did: "added" };
   const rest = withoutPlugin(settings, dir);
@@ -288,8 +289,25 @@ export function withoutPlugin(/** @type {any} */ settings, /** @type {string} */
   return next;
 }
 
+/** Claude Code's own lists of sources and plugins without ours, but not `keep`: left there, /plugin warns of a folder
+ *  that is gone (Windows, 25 Dec 2026). The rest of each list, and one that cannot be read, stay as they are. */
+function forgetPlugin(/** @type {string} */ dir, keep = "") {
+  const list = (/** @type {string} */ name) => path.join(dir, "plugins", name);
+  const read = (/** @type {string} */ file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+  const known = read(list("known_marketplaces.json"));
+  const gone = ourSources({ extraKnownMarketplaces: known }, dir).filter((n) => n !== keep);
+  if (!gone.length) return;
+  const without = (/** @type {any} */ o, /** @type {string[]} */ names) => Object.fromEntries(Object.entries(o).filter(([k]) => !names.includes(k)));
+  try {
+    const installed = read(list("installed_plugins.json"));
+    if (plainObject(installed?.plugins)) writeIfNew(list("installed_plugins.json"), JSON.stringify({ ...installed, plugins: without(installed.plugins, gone.map((n) => `${n}@${n}`)) }, null, 2));
+    writeIfNew(list("known_marketplaces.json"), JSON.stringify(without(known, gone), null, 2));
+  } catch { /* open on Windows: a warning in /plugin, no more */ }
+}
+
 /** Our plugin's folder off this computer, once the settings no longer name it. */
 export function removePlugin(/** @type {string} */ dir) {
+  forgetPlugin(dir);
   try { fs.rmSync(sourceDir(dir), { recursive: true, force: true }); } catch { /* open on Windows: nothing names it any more */ }
 }
 
