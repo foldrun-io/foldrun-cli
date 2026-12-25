@@ -18,7 +18,7 @@ import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, c
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
-import { patchSections, joinSections, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
+import { patchSections, joinSections, allCrlf, crlfSection, asWritten, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS, usd as inputUsd } from "./code-hints.mjs";
@@ -38,9 +38,9 @@ import { toolTitle, toolTag } from "./code-session.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, withoutPasteControls, isImagePasteKey, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
-import { routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
+import { BRAND_APIS, DASHBOARDS, FRONTS, apiOf, routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount, projectRequestFor } from "./api-shapes.mjs";
-import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS, usageCommandFor, withUsage } from "./claude-route.mjs";
+import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS, gatewayExe, editOurSettings, readOwnership, dropOwnership, ownedBy, realFile, refreshDue, noteLogin, lastLogin } from "./claude-route.mjs";
 
 /** The status line's command: koder's, unless another program called koder comes first on PATH — then
  *  foldrun's, which still works and is still ours (Codex). */
@@ -70,6 +70,7 @@ import { wordsBrand, envSite, envSiteUrl, liveChecked, resolveSite, platformOf, 
 import { brandWords, KODER_ENV, keepLiteral, keepData, GIVEN_KODER, rebrandStreams, keepStreamLiteral, streamWords } from "./brand-words.mjs";
 import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, chosenProfile, apiOfAlias, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt, welcomeCreditLines } from "./money.mjs";
+import { beforeWrite, closest } from "./known-flags.mjs";
 
 // NO_COLOR (no-color.org) turns the escapes off — for a log file, a CI
 // job, or a test that wants to match what a person reads. The tests had
@@ -1135,12 +1136,15 @@ async function check(workspace, flags = {}, remoteFindings = undefined) {
   return checkExit(r.findings, opts);
 }
 
+/** A finding's level, as every list of findings prints it. */
+const levelTag = (/** @type {string} */ level) => (level === "error" ? c.red("error") : level === "info" ? c.dim(" info") : c.amber(" warn"));
+
 function printCheck(r, opts) {
   const errors = r.findings.filter((p) => p.level === "error");
   const warnings = r.findings.filter((p) => p.level === "warn");
   console.log("");
   for (const p of r.findings) {
-    const tag = p.level === "error" ? c.red("error") : p.level === "warn" ? c.amber(" warn") : c.dim(" info");
+    const tag = levelTag(p.level);
     console.log(`  ${tag}  ${c.bold(p.where)}  ${p.message}  ${c.dim(p.rule)}`);
   }
   const notes = [
@@ -1966,7 +1970,7 @@ const FETCH_HERE = "web_fetch";
  *  is signed out does not call them missing. */
 const GALLERY_TOOLS = new Set([WEB_TOOL, "docs", "video"]);
 const GALLERY_SKILLS = new Set([
-  "modern-website", "motion-video", "cloudhost-deploy",
+  "modern-website", "motion-video", "slides", "design", "whiteboard", "cloudhost-deploy",
   "xlsx", "docx", "pptx", "pdf", "data-analysis", "skill-creator", "mcp-builder", "webapp-testing",
 ]);
 
@@ -4120,6 +4124,7 @@ const sharedStream = (/** @type {string} */ url, /** @type {any} */ flags) => {
  * @returns {Promise<any>}
  */
 async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry, deadline } = {}) {
+  beforeWrite(init.method, apiPath, init.body);
   const token = await renewedToken(url, flags);
   // Which sign-in the call went as, for a caller that keeps the answer for it (a renewal may change it).
   if (sent) sent.token = String(token ?? "");
@@ -5958,7 +5963,7 @@ export async function followRemote(url, flags, ws, runId, seen = new Map(), open
   /** @param {string} why @param {string} [status] */
   const giveUp = (why, status) =>
     (note("cloud_lost_sight", { status: status ?? null, why: plainText(why).slice(0, 160) }), new Error(
-      `${why} — lost sight of ${runId} for ${Math.round((Date.now() - lastGood) / 1000)}s while it is ${status ? `still ${status}` : "perhaps still running"} (it was NOT stopped) — \`foldrun logs ${runId} --to ${ws} --follow\` picks it up again, or ${appFor(url)}/dashboard/${ws}/runs/${runId}`,
+      `${why} — lost sight of ${runId} for ${Math.round((Date.now() - lastGood) / 1000)}s while it is ${status ? `still ${status}` : "perhaps still running"} (it was NOT stopped) — \`foldrun logs ${runId} --to ${ws} --follow\` picks it up again, or ${pageHost(url)}/dashboard/${ws}/runs/${runId}`,
     ));
   const contact = () => {
     lastGood = Date.now();
@@ -6067,12 +6072,21 @@ export function droppedConnection(err) {
  * workspace's overview, or one of its pages (runs, agents, flows, graph,
  * repo…). Prints the URL and opens it, or only prints with --print.
  */
+/** The dashboard's address, for a link that is printed or opened: appFor keeps an API address as it was given (a key
+ *  goes with those calls), and `api.foldrun.dev/dashboard/…` is no page. Never used for a call. */
+export function pageHost(/** @type {string} */ url, /** @type {any} */ flags = undefined) {
+  const app = String(appFor(url, flags)).replace(/\/+$/, "");
+  const at = originOfUrl(app);
+  const api = Object.entries(FRONTS).find(([, own]) => own.some((/** @type {string} */ f) => f === at))?.[0] ?? at;
+  return Object.entries(DASHBOARDS).find(([, a]) => a === api)?.[0] ?? app;
+}
+
 async function openCmd(positional, flags) {
   const url = remoteUrl(flags);
   if (!url) throw new Error("open needs a platform — pass --url or set FOLDRUN_URL");
   const ws = flags.to ?? path.basename(process.env.FOLDRUN_WORKSPACE ?? process.cwd());
   const page = positional[0] ? `/${positional[0].replace(/^\/+/, "")}` : "";
-  const target = new URL(`/dashboard/${ws}${page}`, appFor(url, flags)).toString();
+  const target = new URL(`/dashboard/${ws}${page}`, pageHost(url, flags)).toString();
   console.log(target);
   if (flags.print === true) return 0;
   // `start` is a cmd built-in, not a program: spawned on Windows it fails and nothing opens.
@@ -6678,7 +6692,7 @@ async function secretsCmd(positional, flags, layout) {
     console.log();
     for (const s of entries) {
       console.log(
-        `  ${c.bold(s.name)}  ${c.dim(`${s.scope}${s.shadowed ? " · shadowed" : ""} · ${s.updatedAt ?? ""}${s.sites?.length ? ` · sent only to ${s.sites.join(", ")}` : ""}${Array.isArray((s.projects ?? s.workspaces)) ? ` · ${(s.projects ?? s.workspaces).length ? `only in ${(s.projects ?? s.workspaces).join(", ")}` : "in no project"}` : ""}`)}`,
+        `  ${c.bold(s.name)}  ${c.dim(`${s.scope === "account" ? "organization" : s.scope === "workspace" ? "project" : s.scope}${s.shadowed ? " · shadowed" : ""} · ${s.updatedAt ?? ""}${s.sites?.length ? ` · sent only to ${s.sites.join(", ")}` : ""}${Array.isArray((s.projects ?? s.workspaces)) ? ` · ${(s.projects ?? s.workspaces).length ? `only in ${(s.projects ?? s.workspaces).join(", ")}` : "in no project"}` : ""}`)}`,
       );
       // The platform says what the far end answered last time; this
       // machine's vault keeps no such record, so nothing is shown there.
@@ -6699,7 +6713,7 @@ async function secretsCmd(positional, flags, layout) {
     }
     console.log();
     for (const s of connections) {
-      const where = (s.project ?? s.workspace) ? `project ${(s.project ?? s.workspace)}` : "account";
+      const where = (s.project ?? s.workspace) ? `project ${(s.project ?? s.workspace)}` : "organization";
       const state =
         s.status === "ok" ? c.green(`ok${s.daysLeft !== null ? ` · ${s.daysLeft} days left` : ""}`)
         : s.status === "expiring" ? c.amber(`expires in ${s.daysLeft} days`)
@@ -6823,14 +6837,24 @@ async function secretsCmd(positional, flags, layout) {
   }
 
   if (verb === "rm") {
+    // Looked for first: a platform answers "ok" for a name it never had. A list this key may not read settles nothing.
+    const gone = noSuch(`secret: ${name}${scope ? ` in project ${scope}` : " in the organization"}`, `foldrun secrets ls${flags.organization === true ? " --organization" : ""}`);
+    const listed = url
+      ? await remoteCall(url, flags, `/v1/secrets${scope ? `?project=${encodeURIComponent(scope)}` : ""}`).catch(() => null)
+      : { secrets: (await core()).listSecrets("default", scope) };
+    const mine = Array.isArray(listed?.secrets) ? listed.secrets.filter((/** @type {any} */ x) => x.name === name) : null;
+    if (mine && !mine.length) throw gone;
+    if (mine && scope && mine.every((/** @type {any} */ x) => x.scope === "account" || x.scope === "organization")) {
+      throw new Error(`${name} is the organization's secret, not project ${scope}'s — nothing was removed (foldrun secrets rm ${name} --organization removes it for every project)`);
+    }
     if (!(await sureToDelete(flags, "secrets rm", `secret ${name}${scope ? ` (project ${scope})` : " (organization)"}${url ? ` on ${url}` : ""}`))) return 1;
     /** @type {any} */
     let revoked;
     if (url) {
-      ({ revoked } = await remoteCall(url, flags, "/v1/secrets", {
+      ({ revoked } = await removeThere(() => remoteCall(url, flags, "/v1/secrets", {
         method: "DELETE",
         body: JSON.stringify({ name, project: scope }),
-      }));
+      }), gone));
     } else {
       // As the platform does it: deleted first, then its grant revoked at the
       // provider (RFC 7009) when the recipe names a revocation endpoint.
@@ -7106,6 +7130,17 @@ async function flowInputsCmd(positional, flags, layout) {
         : [];
     }
     const sets = inputSetsOf(evals, flow);
+    // No set saved, or no such flow? The same empty answer until 25 Dec 2026.
+    if (!sets.length) {
+      const flowFile = `flows/${flow}.md`;
+      const there = platform
+        ? await readable(url, flags, `/v1/projects/${enc(ws)}/source?path=${enc(flowFile)}`)
+        : fs.existsSync(path.join(dir, flowFile));
+      if (!there) {
+        if (platform) await projectThere(url, flags);
+        throw new Error(`no such flow: ${plainText(String(flow))} in ${where} — \`foldrun flow ls${platform ? ` --to ${ws}` : ""}\` lists them`);
+      }
+    }
     if (flags.json === true) {
       console.log(JSON.stringify({ flow, sets }, null, 2));
       return 0;
@@ -7303,7 +7338,7 @@ async function invoke(target, flags, layout) {
     return finishLine(run);
   }
   if (!flags.wait) {
-    console.log(`\n  ${c.green("✓")} queued ${c.bold(body.runId)}${body.test ? ` ${c.amber("TEST")}` : ""} — ${c.dim(`foldrun logs ${body.runId} --to ${ws} --follow, or ${appFor(url)}/dashboard/${ws}/runs/${body.runId}`)}\n`);
+    console.log(`\n  ${c.green("✓")} queued ${c.bold(body.runId)}${body.test ? ` ${c.amber("TEST")}` : ""} — ${c.dim(`foldrun logs ${body.runId} --to ${ws} --follow, or ${pageHost(url)}/dashboard/${ws}/runs/${body.runId}`)}\n`);
     return 0;
   }
   const run = body.run ?? body;
@@ -7312,7 +7347,7 @@ async function invoke(target, flags, layout) {
   if (!ok && status !== "awaiting-approval" && body.runId && body.status) return reportFailedRun(body, ws);
   if (body.result) console.log(`\n${body.result}\n`);
   const mark = ok ? c.green("✓") : status === "awaiting-approval" ? c.amber("⏸") : c.red("✗");
-  console.log(`  ${mark} ${status}${body.costUsd != null ? ` · ${fmtUsd(Number(body.costUsd), 4)}` : ""}${status === "awaiting-approval" ? c.dim(` — ${appFor(url)}/dashboard/${ws}/runs/${body.runId}`) : ""}\n`);
+  console.log(`  ${mark} ${status}${body.costUsd != null ? ` · ${fmtUsd(Number(body.costUsd), 4)}` : ""}${status === "awaiting-approval" ? c.dim(` — ${pageHost(url)}/dashboard/${ws}/runs/${body.runId}`) : ""}\n`);
   return ok ? 0 : status === "awaiting-approval" ? 2 : 1;
 }
 
@@ -8535,39 +8570,45 @@ async function doctor(flags) {
       fixLine(f);
     }
   }
-  // Which model credential a local run would use — said, not judged: a
-  // machine that only drives the platform needs none.
-  try {
-    const { resolveModelCredential } = await core();
-    const m = resolveModelCredential(process.env);
-    console.log(
-      `  ${m.kind === "none" ? c.dim("·") : c.green("✓")} ${"model".padEnd(9)} ` +
-        (m.kind === "none"
-          ? c.dim("no credential for local runs — ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`")
-          : `${m.label} — what \`foldrun run\` uses here`),
-    );
-  } catch {
-    // core unresolvable is already its own line above
-  }
-
   let url;
   let token;
+  let accountOk = false;
+  /** The key is asked about, not only read: a wrong one was ticked. A platform that does not answer is healthz's line. */
+  const account = async (/** @type {string} */ what) => {
+    const s = url ? await signInWorks({ url, token }) : { ok: true, why: null, detail: "" };
+    accountOk = s.ok && Boolean(url);
+    line(s.why !== "refused", "account", `${what}${s.why === "refused" ? ` — the platform refuses this key: ${s.detail} (\`foldrun login\`, or another key)` : s.ok ? "" : ` ${c.dim(`— not checked: ${s.detail}`)}`}`);
+  };
   try {
     url = remoteUrl(flags);
     if (typeof flags.token === "string" || env("FOLDRUN_TOKEN")) {
       token = flags.token ?? env("FOLDRUN_TOKEN");
-      line(true, "account", `${typeof flags.token === "string" ? "--token" : "FOLDRUN_TOKEN"} ${token.slice(0, 8)}…  ${c.dim(url ?? "no platform")}`);
+      await account(`${typeof flags.token === "string" ? "--token" : "FOLDRUN_TOKEN"} ${token.slice(0, 8)}…  ${c.dim(url ?? "no platform")}`);
     } else {
       const p = chosenProfile(flags);
       if (p) {
         token = p.token;
-        line(true, "account", `${p.name}  ${p.account} · ${p.role ?? "?"} · ${p.email ?? "api key"} · key ${String(p.token).slice(0, 8)}…  ${c.dim(p.url)}`);
+        await account(`${p.name}  ${p.account} · ${p.role ?? "?"} · ${p.email ?? "api key"} · key ${String(p.token).slice(0, 8)}…  ${c.dim(p.url)}`);
       } else {
         line(false, "account", url ? `no organization stored for ${url} — \`foldrun login --url ${url}\`, or --token` : "not signed in — `foldrun login`, or --url with --token");
       }
     }
   } catch (err) {
     line(false, "account", explain(err));
+  }
+  // Which model credential a local run would use — said, not judged: a
+  // machine that only drives the platform needs none.
+  try {
+    const { resolveModelCredential } = await core();
+    const m = resolveModelCredential(process.env);
+    console.log(
+      `  ${m.kind === "none" && !(token && accountOk) ? c.dim("·") : c.green("✓")} ${"model".padEnd(9)} ` +
+        (m.kind === "none"
+          ? token && accountOk ? "local runs go through the platform, on this sign-in" : c.dim("no credential for local runs — ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`")
+          : `${m.label} — what \`foldrun run\` uses here`),
+    );
+  } catch {
+    // core unresolvable is already its own line above
   }
 
   if (!url) {
@@ -8760,10 +8801,10 @@ async function keysCmd(positional, flags) {
     if (flags.a2a === true) return keysCreateA2a(url, arg, flags);
     const configureClaude = flags["claude-code"] === true;
     const body = { label: arg };
-    if (typeof flags.role === "string") body.role = flags.role;
+    const role = roleFlag(flags);
+    if (role) body.role = role;
     if (configureClaude) {
-      if (flags.role !== undefined && !["viewer", "editor", "admin"].includes(flags.role)) throw new Error("--role must be viewer, editor or admin");
-      body.role = flags.role ?? "viewer";
+      body.role = role ?? "viewer";
       body.projects = [];
     }
     // --expires 30d|90d|365d|never (--forever is never); unsaid, 90 days —
@@ -8824,7 +8865,7 @@ async function keysCmd(positional, flags) {
     if (made.key == null) return lostSecret(made.id);
     console.log(`  ${made.key}\n`);
     console.log(`  ${c.dim(ownSays("Shown once. FOLDRUN_TOKEN=<key> uses it; `" + ownExe() + " keys revoke " + keepData(made.id) + "` ends it."))}\n`);
-    if (configureClaude) installClaudeKey(url, made);
+    if (configureClaude) await installClaudeKey(url, made);
     return 0;
   }
   if (verb === "revoke" || verb === "rm") {
@@ -9101,30 +9142,44 @@ function usdFlag(v, name) {
 }
 
 /** Configure Claude Code with the model-enabled API key just issued. */
-function installClaudeKey(url, made) {
+async function installClaudeKey(url, made) {
   // A front the CLI's own list does not approve is never written beside the key (FOL-402).
   if (made.gatewayUrl) made.gatewayUrl = modelOrigin(url, made.gatewayUrl);
   const base = made.gatewayUrl ?? "<the gateway URL — not set on this platform yet>";
   // Written from the file as it is NOW, not as it was before the request,
   // so a change made meanwhile is kept. A write that fails after the key
   // exists says so and falls back to the lines to copy.
-  /** @type {{ file: string, dropped: string[], backup: string | null, statusLine: "added" | "kept" | "theirs", usage: "added" | "theirs" | "failed" } | null} */
+  /** @type {{ file: string, dropped: string[], backup: string | null, statusLine: "added" | "kept" | "theirs", usage: "added" | "theirs" | "failed", commands: Record<string, string>, models: number } | null} */
   let done = null;
   if (made.gatewayUrl) {
-    try { done = writeClaudeSettings(readClaudeSettings(), made.gatewayUrl, made.key); }
-    catch (e) { console.log(`  ${c.yellow(`The key was made, but Claude Code's settings were not written: ${e.message}`)}\n`); }
+    const { readModels } = await import("./claude-commands.mjs");
+    const picker = await readModels({ base: made.gatewayUrl.replace(/\/+$/, ""), key: made.key, userAgent: USER_AGENT, timeout: 4000 });
+    try { done = await writeClaudeSettings(readClaudeSettings(), made.gatewayUrl, made.key, picker); }
+    catch (e) {
+      // Nobody reads this one: the key would be lost, so it ends here and /status says why.
+      if (gatewayJob === "login") {
+        await remoteCall(url, {}, "/v1/keys", { method: "DELETE", body: JSON.stringify({ id: made.id }) }).catch(() => {});
+        throw new Error(`Claude Code's settings could not be written: ${/** @type {any} */ (e).message}`);
+      }
+      console.log(`  ${c.yellow(`The key was made, but Claude Code's settings were not written: ${e.message}`)}\n`);
+    }
   }
   if (done) {
     console.log(`  ${c.green("✓")} ${c.dim("Claude Code now runs on it — written to")} ${done.file}`);
     console.log(`    ${c.dim(`env: ANTHROPIC_BASE_URL=${made.gatewayUrl}, ANTHROPIC_AUTH_TOKEN=<this key>`)}`);
+    if (path.resolve(done.file) !== realFile(done.file) && fs.lstatSync(done.file).isSymbolicLink()) console.log(`    ${c.yellow(`that is a link to ${realFile(done.file)}, which now holds the key: keep it out of git`)}`);
     if (done.dropped.length) console.log(`    ${c.dim(`removed from that env block: ${done.dropped.join(", ")} (it would have competed with the key)`)}`);
     if (done.backup) console.log(`    ${c.dim(`the file as it was: ${done.backup}`)}`);
     if (done.statusLine === "theirs") console.log(`    ${c.dim(`your own statusLine was kept; for the key's spend there, run \`${shownStatusLine()}\` from it`)}`);
     else console.log(`    ${c.dim(`statusLine: ${shownStatusLine()} — the key's spend under Claude Code's input box`)}`);
-    const usageRuns = `\`${shownCommand(usageCommandFor(statusLineCommand()))}\``;
+    const exe = shownCommand(gatewayExe(statusLineCommand()));
     if (done.usage === "added") console.log(`    ${c.dim("/usage in Claude Code shows your usage and credits; /cost opens its own")}`);
-    else console.log(`    ${c.dim(done.usage === "theirs" ? `your own /usage was kept; ${usageRuns} shows your usage and credits` : `/usage could not be added to Claude Code; ${usageRuns} shows your usage and credits`)}`);
-    console.log(`    ${c.dim("Start a new claude session; /status shows the gateway. Claude Desktop is set in its own Developer → Configure Third-Party Inference.")}\n`);
+    else console.log(`    ${c.dim(done.usage === "theirs" ? `your own /usage was kept; \`${exe} usage\` shows your usage and credits` : `/usage could not be added to Claude Code; \`${exe} usage\` shows your usage and credits`)}`);
+    const named = (/** @type {string} */ what) => Object.entries(done.commands).filter(([n, v]) => n !== "usage" && v === what).map(([n]) => `/${n}`).join(", ");
+    if (named("added")) console.log(`    ${c.dim(`answered by ${wordsBrand().name} too: ${named("added")}`)}`);
+    if (named("theirs")) console.log(`    ${c.dim(`your own were kept: ${named("theirs")}`)}`);
+    if (done.models) console.log(`    ${c.dim(`/model lists ${done.models} more model${done.models === 1 ? "" : "s"}, paid from credits`)}`);
+    console.log(`    ${c.dim("Start a new claude session; /status shows the key. Claude Desktop is set in its own Developer → Configure Third-Party Inference.")}\n`);
   } else {
     if (!made.gatewayUrl) console.log(`  ${c.yellow("This platform has no gateway URL yet, so Claude Code's settings were not written.")}\n`);
     console.log(`  ${c.dim("Shown once. Point Claude Code at it:")}\n`);
@@ -9290,35 +9345,38 @@ function preflightClaudeSettings() {
  *  login with no prompt; an ANTHROPIC_API_KEY in the same block would compete
  *  with it, so it goes. The old file is kept beside it, the new one is
  *  written whole (a temp file, then a rename) and readable only by you. */
-function writeClaudeSettings(found, baseUrl, key) {
+async function writeClaudeSettings(found, baseUrl, key, picker) {
+  const commands = await import("./claude-commands.mjs");
   // The same lock the status line's address move takes (FOL-402): one foldrun writer at a time.
   fs.mkdirSync(path.dirname(found.file), { recursive: true, mode: 0o700 });
-  let release = takeClaudeLock(found.file);
+  const real = realFile(found.file);
+  let release = takeClaudeLock(real);
   for (let i = 0; !release && i < 20; i++) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-    release = takeClaudeLock(found.file);
+    release = takeClaudeLock(real);
   }
-  if (!release) throw new Error(`${found.file} is being written by another foldrun (${found.file}.foldrun-lock) — try again`);
+  if (!release) throw new Error(`${found.file} is being written by another foldrun (${real}.foldrun-lock) — try again`);
   try {
     // Read fresh under the lock: what was read before the key was made may be old.
-    return writeClaudeSettingsLocked(readClaudeSettings(), baseUrl, key);
+    return writeClaudeSettingsLocked(commands, readClaudeSettings(), baseUrl, key, picker);
   } finally {
     release();
   }
 }
 
-function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
+function writeClaudeSettingsLocked(/** @type {typeof import("./claude-commands.mjs")} */ commands, { file, text, settings }, baseUrl, key, picker) {
   const env = { ...(settings.env ?? {}) };
   const dropped = ["ANTHROPIC_API_KEY"].filter((k) => k in env);
   for (const k of dropped) delete env[k];
   env.ANTHROPIC_BASE_URL = baseUrl;
   env.ANTHROPIC_AUTH_TOKEN = key;
-  // Only when the program the hook would run is this one: another copy on PATH may be too old for the command, and
-  // Claude Code's own /usage would already be replaced.
   const runs = statusLineCommand();
-  // (ownerRoot: after a self-update PATH names the installed copy, which hands over to the one running this.)
-  const knows = runs === OLD_STATUS_LINE_COMMAND ? foldrunIsThisCopy(ownerRoot()) : koderIsThisCopy(ownerRoot());
-  const { settings: next, usage } = withUsage({ ...settings, env }, path.dirname(file), usageCommandFor(runs), wordsBrand().name, knows);
+  const record = readOwnership(credentialsDir());
+  const was = record?.settings === path.resolve(file) ? record.picker : null;
+  const put = commands.withCommands({ ...settings, env }, path.dirname(file), gatewayExe(runs), wordsBrand().name, runsThisCopy(runs));
+  // A copy: the status line below is set on it.
+  const next = { ...commands.withModels(put.settings, picker, was) };
+  const ours = picker?.options.length && JSON.stringify(next.modelPicker) === JSON.stringify(picker) ? picker : null;
   // The key's spend under Claude Code's input box — unless a status line of
   // the person's own is set, which is theirs and stays.
   /** @type {"added" | "kept" | "theirs"} */
@@ -9335,15 +9393,91 @@ function writeClaudeSettingsLocked({ file, text, settings }, baseUrl, key) {
     fs.writeFileSync(backup, text, { mode: 0o600 });
     try { fs.chmodSync(backup, 0o600); } catch { /* Windows: no modes */ }
   }
-  const tmp = `${file}.${process.pid}.tmp`;
+  // The file itself where the settings are a link (a dotfiles folder): the link stays.
+  const real = realFile(file);
+  const tmp = `${real}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  try { fs.chmodSync(file, 0o600); } catch { /* Windows: no modes */ }
+  fs.renameSync(tmp, real);
+  try { fs.chmodSync(real, 0o600); } catch { /* Windows: no modes */ }
   // What we wrote, so a later move of the address knows it is ours (FOL-402).
-  try { writeOwnership(credentialsDir(), { file, baseUrl, key }); } catch { /* no record: a move is then only made on clear evidence */ }
-  return { file, dropped, backup, statusLine, usage };
+  // The rows we wrote are remembered by the next setup and refresh; a lineup of theirs is never put on record as ours.
+  const kept = ours ?? (was && JSON.stringify(next.modelPicker) === JSON.stringify(was) ? was : null);
+  try { writeOwnership(credentialsDir(), { file, baseUrl, key, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? Date.now() : 0, installed: Object.keys(put.done).filter((n) => put.done[n] === "added") } }); } catch { /* no record: a move is then only made on clear evidence */ }
+  return { file, dropped, backup, statusLine, usage: put.done.usage, commands: put.done, models: ours ? ours.options.length : 0 };
 }
 
+/** Whether the program Claude Code would run is this one: another copy on PATH may be too old for our commands, and
+ *  Claude Code's own would already be replaced. (ownerRoot: after a self-update PATH names the installed copy, which
+ *  hands over to the one running this.) */
+const runsThisCopy = (/** @type {string} */ statusLine) => (statusLine === OLD_STATUS_LINE_COMMAND ? foldrunIsThisCopy(ownerRoot()) : koderIsThisCopy(ownerRoot()));
+
+/** How long the model rows stand before the status line asks for them again. */
+const MODELS_MS = 86_400_000;
+/** Set for the two jobs koder starts of itself, away from the terminal: "refresh" and "login". */
+const gatewayJob = process.env.FOLDRUN_GATEWAY_JOB;
+delete process.env.FOLDRUN_GATEWAY_JOB;
+
+/** What there is to refresh for Claude Code, or null: the record is for this settings file, still holds, and is of an
+ *  older version or a day old. */
+function claudeRefresh(now = Date.now()) {
+  const dir = credentialsDir();
+  const file = claudeSettingsPath(process.env);
+  const r = readOwnership(dir);
+  if (!r || r.settings !== path.resolve(file)) return null;
+  const newer = r.commands !== CLI_VERSION;
+  const stale = !(now - (Number(r.modelsAt) || 0) < MODELS_MS);
+  const runs = statusLineCommand();
+  if ((!newer && !stale) || !runsThisCopy(runs)) return null;
+  if (!ownedBy(dir, file, JSON.parse(fs.readFileSync(file, "utf8")))) return null;
+  return { dir, file, r, newer, stale, runs };
+}
+
+/** From the status line: the refresh runs by itself, since Claude Code shows the line only once this program has ended. */
+function startClaudeRefresh() {
+  try {
+    const due = claudeRefresh();
+    if (!due || !refreshDue(due.dir, CLI_VERSION)) return;
+    const child = spawn(process.execPath, [process.argv[1], "gateway", "status-line"], { detached: true, windowsHide: true, stdio: "ignore", env: { ...process.env, FOLDRUN_GATEWAY_JOB: "refresh" } });
+    child.on("error", () => {});
+    child.unref();
+  } catch { /* a later draw tries again */ }
+}
+
+/**
+ * Our commands and model rows in Claude Code, kept as this version writes them: after an update of koder its new
+ * commands come by themselves, and once a day the model rows. What a person took out stays out until the next setup.
+ */
+async function refreshClaudeCommands(now = Date.now()) {
+  const due = claudeRefresh(now);
+  if (!due) return;
+  const { dir, file, r, newer, stale, runs } = due;
+  const { CLAUDE_COMMANDS, readModels, stillThere, withCommands, withModels } = await import("./claude-commands.mjs");
+  // Only the pair Claude Code handed this status line, at the address on record: a key never goes elsewhere.
+  const key = String(process.env.ANTHROPIC_AUTH_TOKEN ?? "").trim();
+  const picker = stale && key && originOfUrl(process.env.ANTHROPIC_BASE_URL) === r.baseUrl ? await readModels({ base: r.baseUrl, key, userAgent: USER_AGENT, timeout: 5000 }) : null;
+  /** @type {any} */
+  let rec = r;
+  /** @type {string[]} */
+  let installed = [];
+  let had = false;
+  editOurSettings({ dir, file, now }, (settings) => {
+    // As it is under the lock: a setup may have written both meanwhile.
+    rec = readOwnership(dir) ?? r;
+    installed = Array.isArray(rec.installed) ? rec.installed : [];
+    had = settings.modelPicker !== undefined;
+    let next = settings;
+    if (newer) {
+      const list = CLAUDE_COMMANDS.filter((c) => !installed.includes(c.name) || stillThere(settings, path.dirname(file), c));
+      const put = withCommands(settings, path.dirname(file), gatewayExe(runs), wordsBrand().name, true, list);
+      next = put.settings;
+      installed = [...new Set([...installed, ...Object.keys(put.done).filter((n) => put.done[n] === "added")])];
+    }
+    return rec.picker && settings.modelPicker === undefined ? next : withModels(next, picker, rec.picker);
+  }, (/** @type {any} */ on) => {
+    const kept = picker?.options.length && JSON.stringify(on.modelPicker) === JSON.stringify(picker) ? picker : had && picker && on.modelPicker === undefined ? null : rec.picker ?? null;
+    writeOwnership(dir, { file, baseUrl: on.env.ANTHROPIC_BASE_URL, key: on.env.ANTHROPIC_AUTH_TOKEN, extra: { picker: kept, commands: CLI_VERSION, modelsAt: picker ? now : rec.modelsAt, installed } }, Date.parse(rec.at) || now); // `at`: when the key was written
+  });
+}
 
 function batchRequests(file) {
   const requests = [];
@@ -9511,8 +9645,9 @@ async function gatewayBatches([action, arg, ...extra], flags) {
 async function gatewayCmd(positional, flags) {
   const sub = positional[0];
   if (sub === "batches") return gatewayBatches(positional.slice(1), flags);
-  if (sub === "usage") return gatewayUsage(flags.hook === true);
-  if (sub !== "status-line") throw new Error("foldrun gateway status-line | usage | batches — see foldrun gateway --help");
+  if (["usage", "status", "upgrade", "limits", "privacy", "feedback", "login", "logout", "cloud"].includes(sub)) return gatewayAccount(sub, positional.slice(1), flags);
+  if (sub !== "status-line") throw new Error("foldrun gateway status-line | usage | status | upgrade | limits | privacy | feedback | login | logout | cloud | batches — see foldrun gateway --help");
+  if (gatewayJob === "refresh") { await refreshClaudeCommands().catch(() => {}); return 0; }
   // Claude Code sends the session as JSON on stdin: with it, the whole panel (src/claude-panel.mjs); without it
   // (the setup scripts' check, a terminal), the gateway's one line as before.
   const session = await statusLineSession();
@@ -9520,6 +9655,7 @@ async function gatewayCmd(positional, flags) {
   const { panelLines, isSession } = await import("./claude-panel.mjs");
   if (!isSession(session)) {
     console.log(await gatewayStatusLine(process.env, flags));
+    startClaudeRefresh();
     return 0;
   }
   // Both asks at once: a gateway that does not answer costs one timeout, not two (Codex).
@@ -9539,13 +9675,21 @@ async function gatewayCmd(positional, flags) {
     out = one;
   }
   process.stdout.write(out + "\n");
+  startClaudeRefresh();
   return 0;
 }
 
-/** `foldrun gateway usage`: the plan, its limits and the credits of the key Claude Code runs on. `--hook`: the answer
- *  in the shape Claude Code's hook reads (claude-usage.mjs), which is how /usage typed there runs it. */
-async function gatewayUsage(/** @type {boolean} */ hook) {
-  const { readUsage, usageHookAnswer } = await import("./claude-usage.mjs");
+/** The dashboard of the platform Claude Code was set up with, never another one (25 Dec 2026: a computer set up with
+ *  dash.foldrun.dev was sent to dash.cloudagent.ir). `home`: the brand's own site, "" where the brand does not run it. */
+function claudeSite(/** @type {string} */ base) {
+  const brand = wordsBrand();
+  const main = base ? loginAddress(base) ?? base : "";
+  if (!main || brandOfUrl(main)) return { dashboard: brand.dashboard, home: brand.home };
+  return { dashboard: pageHost(main), home: "" };
+}
+
+/** The gateway and key Claude Code runs on; both empty when it is on none. */
+function claudeDoor() {
   const at = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
   // In a terminal the key is in Claude Code's settings. An address and a key are taken together from one place,
   // so a key is never sent to an address it was not written beside.
@@ -9555,10 +9699,638 @@ async function gatewayUsage(/** @type {boolean} */ hook) {
   }
   // Not on a gateway: Anthropic's own API is never asked.
   if (on.base && /(^|\.)anthropic\.com$/.test(URL.canParse(on.base) ? new URL(on.base).hostname : "")) on = { base: "", key: "" };
+  return on;
+}
+
+/**
+ * `foldrun gateway usage | status | upgrade | feedback | login | logout`: what our commands in Claude Code answer, for
+ * the key Claude Code runs on (claude-commands.mjs). `--hook`: Claude Code's hook gives the typed command on stdin and
+ * reads the answer as JSON; without it, words in a terminal.
+ */
+async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} */ words, /** @type {any} */ flags) {
+  const hook = flags.hook === true;
+  const { readUsage, usageHookAnswer } = await import("./claude-usage.mjs");
+  const say = (/** @type {string} */ text) => { console.log(hook ? usageHookAnswer(text) : text); return 0; };
+  const typed = hook ? await statusLineSession() : null;
+  if (typed) {
+    const name = typeof typed.command_name === "string" && /^[a-z-]{1,40}$/.test(typed.command_name) ? typed.command_name : what;
+    const { projectsOwn, whose, dropOurs } = await import("./claude-commands.mjs");
+    // A command of the person's own, made since ours was put there: ours goes, and theirs answers from now on (no
+    // answer from a hook lets it through; the next refresh takes the hook out).
+    const dir = path.dirname(claudeSettingsPath(process.env));
+    if (whose(dir, name) === "theirs") return dropOurs(dir, name) ? say(`You have a /${name} of your own, so ${wordsBrand().name}'s is gone from Claude Code and nothing was done or sent. Type it again; if yours does not answer, start Claude Code again.`) : 0;
+    const own = projectsOwn(typed.cwd, process.env.CLAUDE_PROJECT_DIR, name);
+    if (own) return say(`This project has a /${name} of its own (${plainText(own)}), and ${wordsBrand().name}'s takes its place in Claude Code. Nothing was done or sent.\n\n  The project's: type @${plainText(own)} and what you want of it\n  ${wordsBrand().name}'s: ${shownCommand(gatewayExe(statusLineCommand()))} ${what} in a terminal`);
+  }
+  if (what === "cloud") {
+    if (!hook) return gatewayCloud(words, flags);
+    // With a task Claude has to do it: no answer from the hook lets the skill through.
+    const typedArgs = String(typed?.command_args ?? "").trim();
+    // Two that need no thought: answered here, with no model call.
+    if (["remote-env", "web-setup", "install-github-app"].includes(typed?.command_name)) {
+      try { return say(typed.command_name !== "remote-env" ? await cloudGithub(flags) : await cloudEnv(flags, typedArgs || undefined)); } catch (e) { return say(plainText(String(/** @type {any} */ (e)?.message ?? e)).slice(0, 400)); }
+    }
+    if ((typed?.command_name ?? "cloud") !== "cloud" || String(typed?.command_args ?? "").trim()) return 0;
+    try { return say(await cloudList(flags)); } catch (e) { return say(`The cloud jobs could not be listed: ${plainText(String(/** @type {any} */ (e)?.message ?? e)).slice(0, 400)}`); }
+  }
+  const on = claudeDoor();
   const brand = wordsBrand();
-  const text = await readUsage({ ...on, brand: brand.name, billing: `${brand.dashboard}/dashboard/billing`, userAgent: USER_AGENT });
-  console.log(hook ? usageHookAnswer(text) : text);
+  const site = claudeSite(on.base);
+  const billing = `${site.dashboard}/dashboard/billing`;
+  if (what === "usage") return say(await readUsage({ ...on, brand: brand.name, billing, userAgent: USER_AGENT }));
+  if (what === "login") {
+    if (hook) return say(await claudeSignInHere(on.base));
+    // The sign-in, then a key of its own for Claude Code, written into its settings: what the setup does.
+    const url = flags.url ?? loginAddress(on.base);
+    const more = url ? { url } : {};
+    const both = async (/** @type {() => void} */ approved) => {
+      const signedIn = await login({ ...flags, ...more });
+      if (signedIn) return signedIn;
+      approved();
+      return keysCmd(["create", `claude-code ${os.hostname()}`.slice(0, 60)], { ...more, "model-access": true, "claude-code": true });
+    };
+    return gatewayJob === "login" ? unwatchedLogin(both) : both(() => {});
+  }
+  if (what === "logout") return say(await claudeLogout(brand.name, site.dashboard));
+  if (!on.base || !on.key) return say(`Claude Code is not set up with ${brand.name} on this computer.`);
+  const { ask, statusText, upgradeText, limitsText, privacyText, sendFeedback } = await import("./claude-commands.mjs");
+  const mine = { key: on.key, userAgent: USER_AGENT };
+  if (what === "status") {
+    const [usage, me, service] = await Promise.all([ask(`${on.base}/v1/usage`, mine), ask(`${on.base}/v1/me`, mine), ask(`${on.base}/v1/status`, { userAgent: USER_AGENT })]);
+    return say(statusText({ ...on, brand: brand.name, version: CLI_VERSION, usage, me, service, signIn: lastLogin(credentialsDir()) }));
+  }
+  if (what === "privacy") return say(privacyText({ brand: brand.name, ...site, base: on.base }));
+  if (what === "upgrade" || what === "limits") {
+    const [usage, pricing] = await Promise.all([ask(`${on.base}/v1/usage`, mine), ask(`${on.base}/v1/pricing`, { userAgent: USER_AGENT })]);
+    // The gateway names the brand it serves; this computer's own otherwise.
+    const served = Object.values(BRANDS).find((b) => b.name === /** @type {any} */ (usage?.body)?.brand) ?? brand;
+    return say((what === "limits" ? limitsText : upgradeText)({ brand: served.name, brandId: served.id, billing: site.home ? `${served.dashboard}/dashboard/billing` : billing, usage, pricing }));
+  }
+  // From the skill the report comes on stdin, its words untouched by the shell.
+  const text = hook ? String(typed?.command_args ?? "") : words.join(" ") || (process.stdin.isTTY ? "" : (await readAllStdin()).replace(/^\uFEFF/, ""));
+  return say(await sendFeedback({ ...on, brand: brand.name, text, kind: typed?.command_name === "bug" ? "bug" : "feedback", version: CLI_VERSION, os: `${process.platform} ${os.release()}`.slice(0, 60), runtime: `node ${process.versions.node}`, userAgent: USER_AGENT }));
+}
+
+/** The project Claude Code's cloud jobs run in. */
+/** `/remote-env`: the project cloud jobs run in, shown or chosen. Only one that is there, or the usual one. */
+async function cloudEnv(/** @type {any} */ flags, /** @type {string | undefined} */ name) {
+  const { CLOUD_PROJECT, envText, noteEnv } = await import("./claude-cloud.mjs");
+  const url = cloudPlatform(flags);
+  await sameOrganization(url, flags);
+  const projects = await remoteWorkspaceNames(url, flags);
+  const brand = wordsBrand().name;
+  if (!name) return envText({ brand, now: await cloudProject(flags), projects });
+  if (name !== CLOUD_PROJECT && !projects.includes(name)) throw new Error(`there is no project ${plainText(name).slice(0, 128)} in this organization; /remote-env shows them`);
+  const agents = name === CLOUD_PROJECT ? null : await remoteCall(url, flags, `/v1/projects/${enc(name)}/agents`).catch(() => null);
+  const has = !Array.isArray(agents?.agents) || agents.agents.some((/** @type {any} */ a) => a.name === "coder");
+  noteEnv(credentialsDir(), { ws: name, url, org: await signedInOrganization(url, flags) });
+  return `${brand} cloud jobs run in ${name} from now on. ${has ? "" : `It has no agent called coder, which does the work: the first /cloud job adds one, and changes none of its other agents. `}Jobs already on a schedule stay in their project: /cloud shows them.`;
+}
+
+/** `/web-setup`: what GitHub is connected, and the address that connects it. The person opens it, signed in as themselves. */
+async function cloudGithub(/** @type {any} */ flags) {
+  const url = cloudPlatform(flags);
+  await sameOrganization(url, flags);
+  const brand = wordsBrand().name;
+  const { connections = [], offered = {} } = await remoteCall(url, flags, "/v1/repos/connections");
+  const on = connections.filter((/** @type {any} */ x) => x.provider === "github" && !x.suspendedAt).map((/** @type {any} */ x) => plainText(String(x.account ?? x.externalId)));
+  if (offered.github === false) return on.length ? `GitHub is connected to ${brand}: ${on.join(", ")}` : `${brand} does not offer GitHub yet.`;
+  const r = await remoteCall(url, flags, "/v1/repos/connections", { method: "POST", body: JSON.stringify({ provider: "github" }) });
+  return [...(on.length ? [`GitHub is connected to ${brand}: ${on.join(", ")}`, "", "To add another account or more repositories, open this"] : [`To connect GitHub to ${brand}, open this`]),
+    "in the browser where you are signed in, as yourself (it works for 30 minutes):", "", `  ${plainText(String(r.url))}`].join("\n");
+}
+
+/** The platform `/cloud` works with: the one signed in to, and the same Claude Code runs on, or another account pays. */
+function cloudPlatform(/** @type {any} */ flags) {
+  const url = remoteUrl(flags);
+  if (!url) {
+    // Where Claude Code runs on our gateway, the sign-in that goes to that same platform: a plain login may guess another.
+    const login = loginAddress(claudeDoor().base) ? `${shownCommand(gatewayExe(statusLineCommand()))} login` : "foldrun login";
+    throw new Error(`this computer is not signed in: \`${login}\`, or /login in Claude Code`);
+  }
+  const main = (/** @type {string} */ u) => { const m = groupOf(apiOf(u))?.main ?? originOfUrl(u); return Object.values(BRAND_APIS).some((l) => m !== null && l.includes(m)) ? "hosted" : m; };
+  const claude = loginAddress((process.env.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""));
+  if (claude && main(claude) !== main(url)) throw new Error(`Claude Code runs on ${plainText(claude)} and this computer is signed in to ${plainText(url)}, so another account would pay: /login signs in to the one Claude Code runs on`);
+  return url;
+}
+
+const organizationOf = (/** @type {any} */ me) => String(me?.organization ?? me?.account ?? "");
+const signedInOrganization = async (/** @type {string} */ url, /** @type {any} */ flags) => organizationOf(await remoteCall(url, flags, "/v1/me"));
+
+/** Refuses when Claude Code's key is another organization's than the sign-in: that one would pay. A key that may not
+ *  say whose it is cannot be compared. Outside Claude Code there is nothing to compare. */
+async function sameOrganization(/** @type {string} */ url, /** @type {any} */ flags) {
+  const on = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
+  let { base, key } = on(process.env);
+  if (!base || !loginAddress(base)) return;
+  // Claude Code may keep its key from the commands it runs; its settings have it, beside the same address.
+  if (!key) try { const kept = on(JSON.parse(fs.readFileSync(claudeSettingsPath(process.env), "utf8")).env); if (kept.base === base) key = kept.key; } catch { /* none, or not ours to read */ }
+  if (!key) return;
+  const { ask } = await import("./claude-commands.mjs");
+  const [claude, mine] = await Promise.all([ask(`${base}/v1/me`, { key, userAgent: USER_AGENT }), signedInOrganization(url, flags)]);
+  if (!claude || claude.status >= 500) throw new Error("it could not be checked which organization Claude Code works for, so nothing was done: try again in a minute");
+  const theirs = claude.ok ? organizationOf(claude.body) : "";
+  if (theirs && mine && theirs !== mine) throw new Error(`Claude Code works for the organization ${plainText(theirs)} and this computer is signed in to ${plainText(mine)}, so ${plainText(mine)} would pay: /login in Claude Code makes them the same`);
+}
+
+/** The project a paid job goes to. Only the usual one is made when it is not there: one the person chose, and that is
+ *  gone, is never made again under the same name. `coder`: the job is the coder's, so a project without one gets it, as
+ *  the other commands add their own agents: /remote-env said so, and there is nobody here to ask. */
+async function readyCloudProject(/** @type {string} */ url, /** @type {any} */ flags, coder = false) {
+  const { CLOUD_PROJECT } = await import("./claude-cloud.mjs");
+  const ws = await cloudProject(flags);
+  const usual = ws === CLOUD_PROJECT;
+  if (!usual) {
+    try { await remoteCall(url, flags, `/v1/projects/${enc(ws)}`); } catch (err) {
+      if (err instanceof HttpError && err.status === 404) throw new Error(`there is no project ${ws} in this organization now, so nothing was started: /remote-env shows the projects and chooses another`);
+      throw err;
+    }
+  }
+  const made = usual && await ensureCodeProject(url, flags, ws, "coder", true);
+  if (made || coder) await ensureCodeAgent(url, flags, ws, "coder", true);
+  return ws;
+}
+
+async function cloudProject(/** @type {any} */ flags) {
+  if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("--to needs a project name, e.g. --to my-project");
+  const { CLOUD_PROJECT, readEnv } = await import("./claude-cloud.mjs");
+  if (flags.to) return flags.to;
+  const chosen = readEnv(credentialsDir());
+  const url = remoteUrl(flags);
+  return chosen && chosen.url === url && chosen.org === (await signedInOrganization(url, flags)) ? chosen.ws : CLOUD_PROJECT;
+}
+
+async function cloudList(/** @type {any} */ flags) {
+  const { MOTION_NAME, REVIEW_NAME, listText, readJobs } = await import("./claude-cloud.mjs");
+  const url = cloudPlatform(flags);
+  await sameOrganization(url, flags);
+  const ws = await cloudProject(flags);
+  let runs = [];
+  try {
+    const got = await Promise.all([["coder", 15], [REVIEW_NAME, 15], [MOTION_NAME, 5], ["scheduled", 5]].map(([a, n]) => remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs?agent=${a}&limit=${n}`)));
+    runs = [...new Map(got.flatMap((g) => (Array.isArray(g?.runs) ? g.runs : [])).map((r) => [r.id, r])).values()].sort((a, b) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")));
+  } catch (err) {
+    // No project yet is no job yet.
+    if (!(err instanceof HttpError && err.status === 404)) throw err;
+  }
+  let scheduled = [];
+  try {
+    const got = await remoteCall(url, flags, "/v1/schedule");
+    scheduled = Array.isArray(got?.scheduled) ? got.scheduled : [];
+  } catch { /* the jobs are still worth showing */ }
+  const brand = wordsBrand();
+  return listText({ brand: brand.name, project: ws, dashboard: `${claudeSite(url).dashboard}/dashboard`, exe: shownCommand(gatewayExe(statusLineCommand())), runs, scheduled, jobs: readJobs(credentialsDir()) });
+}
+
+/** Why git did not answer, when it is not that the folder is in no repository: it is not installed, with how to get it,
+ *  or its own words (a folder another user owns). Null when it is only that. */
+function gitMissing(/** @type {{ status: number | null, stderr?: any, error?: Error }} */ r) {
+  const said = String(r.stderr ?? "");
+  // A Mac without Apple's tools has a git that only says to install them.
+  if (/** @type {any} */ (r.error)?.code === "ENOENT" || /xcode-select|xcrun/.test(said)) {
+    const how = process.platform === "win32" ? "get it from https://git-scm.com/download/win" : process.platform === "darwin" ? "`xcode-select --install` installs it" : "install the package called git, e.g. `sudo apt install git`";
+    return `git is not installed on this computer, or this program cannot find it: ${how}, then close this window and open it again`;
+  }
+  return !r.error && /not a git repository/i.test(said) ? null : `git could not read this folder: ${plainText(gitWhy(r))}`;
+}
+
+/** The top of the repository this was typed in. `need`: what is lost without one. */
+function repositoryTop(/** @type {string} */ need) {
+  // In English, whatever this computer speaks: its words are read.
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  if (top.status !== 0) throw new Error(gitMissing(top) ?? `${process.cwd()} is not in a git repository, ${need}`);
+  return top.stdout.replace(/\r?\n$/, "");
+}
+
+/**
+ * `foldrun gateway cloud start | wait <id> | list`: what Claude runs for `/cloud` and `/teleport` (claude-cloud.mjs).
+ * start: the task on stdin (or as words), a copy of the repository this folder is in; answers at once with the run.
+ * wait: until the run ends, through a lost connection, then what it answered and which files it changed. Neither
+ * touches a file here: applying is `foldrun report <id> patch --apply`, after the person's yes.
+ */
+async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ flags) {
+  const [what, ...rest] = words;
+  // Claude Code may run wait and list without asking the person, so what Claude reads could choose their flags: only
+  // the project may be named. An address, a key, a profile or a file never, or the sign-in could be sent elsewhere.
+  const more = Object.keys(flags).filter((k) => k !== "to" && flags[k] !== undefined);
+  if (more.length) throw new Error(`foldrun gateway cloud takes no ${more.map((k) => `--${plainText(k)}`).join(", ")}: it works with the platform this computer is signed in to`);
+  if (flags.to !== undefined && !(typeof flags.to === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(flags.to))) throw new Error("--to needs a project name, e.g. --to my-project");
+  if ((what === "list" && rest.length) || (what === "wait" && rest.length !== 1)) throw new Error(what === "list" ? "foldrun gateway cloud list takes nothing more" : "which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
+  if (what === "list") { console.log(await cloudList(flags)); return 0; }
+  if (what === "projects" || what === "project") {
+    if (rest.length !== (what === "project" ? 1 : 0)) throw new Error("foldrun gateway cloud projects | project <name>");
+    console.log(await cloudEnv(flags, rest[0]));
+    return 0;
+  }
+  if (what === "github") {
+    if (rest.length) throw new Error("foldrun gateway cloud github takes nothing more");
+    console.log(await cloudGithub(flags));
+    return 0;
+  }
+  const { endedText, startedText, noteJob, readJobs } = await import("./claude-cloud.mjs");
+  const url = cloudPlatform(flags);
+  if (what !== "wait") await sameOrganization(url, flags);
+  // "koder gateway", as Claude Code's settings name it; its other commands are beside `gateway`, not under it.
+  const exe = shownCommand(gatewayExe(statusLineCommand()));
+  const koder = exe.replace(/ gateway$/, "");
+  if (what === "start") {
+    const task = (rest.join(" ") || (process.stdin.isTTY ? "" : await readAllStdin())).replace(/^\uFEFF/, "").trim();
+    if (!task) throw new Error('what should be done? `foldrun gateway cloud start "<task>"`, or the task on stdin');
+    const dir = repositoryTop("and the cloud needs one to send a copy and bring the changes back: `git init` makes it one");
+    // Packed first: a folder that cannot go (a key in it, too big) makes no project.
+    const { packed, left, unscanned } = await packFolder(dir);
+    const ws = await readyCloudProject(url, flags, true);
+    const sent = await pushPacked(url, flags, ws, packed);
+    const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/coder/run`, { method: "POST", body: JSON.stringify({ task, snapshot: String(sent.snapshotId) }) });
+    if (!body?.runId) throw new Error("the platform started no run");
+    // Only a memory of what was asked: a job that started is never said to have failed for it.
+    try { noteJob(credentialsDir(), { id: body.runId, ws, task: task.slice(0, 300), dir, at: Date.now() }); } catch { /* the list then has no title for it */ }
+    sentNotes(left, unscanned);
+    console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `${packed.files} file${packed.files === 1 ? "" : "s"} of ${plainText(dir)}`, exe, page: `${pageHost(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}` }));
+    return 0;
+  }
+  if (what === "review") return cloudReview(url, flags, rest, exe);
+  if (what === "motion") return cloudMotion(url, flags, rest, exe);
+  if (what === "schedule" || what === "unschedule") return cloudSchedule(url, flags, what, rest, exe);
+  if (what !== "wait") throw new Error("foldrun gateway cloud start | wait <job id> | list | review [base] | motion <name> [file]... | schedule <name> \"<cron>\" <time zone> | unschedule <name> | projects | project <name> | github");
+  const id = rest[0];
+  if (!id || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(id)) throw new Error("which job? `foldrun gateway cloud wait <job id>`; `foldrun gateway cloud list` shows them");
+  const noted = readJobs(credentialsDir()).find((j) => j.id === id);
+  const ws = typeof flags.to === "string" ? flags.to : noted?.ws ?? (await cloudProject(flags));
+  const at = `/v1/projects/${enc(ws)}/runs/${enc(id)}`;
+  let lost = 0;
+  let lostAt = 0;
+  let run;
+  for (;;) {
+    try {
+      const began = Date.now();
+      run = await remoteCall(url, flags, `${at}?wait=true&timeout=25`);
+      if (!isCloudRunRecord(run, id)) throw new Error("no answer about this job");
+      lost = 0;
+      if (run.status === "awaiting-approval") {
+        console.log(`Cloud job ${id} waits for a person: ${pageHost(url)}/dashboard/${enc(ws)}/runs/${enc(id)}`);
+        return 0;
+      }
+      if (!isLive(run)) { run = await remoteCall(url, flags, at); break; }
+      if (Date.now() - began < 1000) await sleep(2000);
+    } catch (err) {
+      const d = cloudReadDecision(err);
+      if (!lost) lostAt = Date.now();
+      if (!d.retry || Date.now() - lostAt > CLOUD_SIGHT_BUDGET_MS) throw new Error(cloudUnseenNote(id, ws, d.why));
+      await sleep(cloudReadDelayMs(++lost));
+    }
+  }
+  const steps = agentsOf(run).filter((/** @type {any} */ s) => !s.subagentOf);
+  const last = steps.at(-1);
+  const answered = last?.result || last?.error || run.error || "";
+  if (noted?.makes && noted.ws === ws) {
+    const got = await bringMade(url, flags, noted, run);
+    console.log(endedText({ run, result: answered, ws, koder, patch: { status: "", files: [] }, dir: noted.dir, made: got.said }));
+    return got.ok ? 0 : 1;
+  }
+  /** @type {{ status: string, reason?: string | null, files: string[] }} */
+  let patch;
+  try {
+    const p = await runPatch(url, flags, ws, run, undefined);
+    patch = { status: p.status, reason: p.reason, files: p.status === "changed" ? patchSummaryLines(p.meta).map((l) => plainText(l).trim()) : [] };
+  } catch (err) { patch = { status: "unavailable", reason: String(/** @type {any} */ (err)?.message ?? err), files: [] }; }
+  // The patch is of the whole repository, so it goes in from the top, wherever this was typed.
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  console.log(endedText({ run, result: answered, ws, koder, patch, dir: top.status === 0 ? top.stdout.replace(/\r?\n$/, "") : null, from: noted?.dir }));
+  return run.status === "completed" ? 0 : 1;
+}
+
+/** `gateway cloud motion <name> [file]...`, the brief on stdin: a video made by an agent that renders it. Its files go
+ *  to a folder of its own in the project's storage, and the video comes back from there when the job is waited for. */
+async function cloudMotion(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string[]} */ rest, /** @type {string} */ exe) {
+  const { MOTION_AGENT, MOTION_FILES, MOTION_NAME, SCHEDULE_NAME, motionTask, noteJob, startedText } = await import("./claude-cloud.mjs");
+  const [name, ...files] = rest;
+  if (!name || !SCHEDULE_NAME.test(name)) throw new Error("foldrun gateway cloud motion <name> [file]..., with the brief on stdin; the name is lowercase letters, digits and dashes, 48 at most");
+  const task = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
+  if (!task) throw new Error("what should the video show? The brief goes on stdin");
+  if (files.length > 20) throw new Error("20 files at most");
+  const sent = files.map((f) => {
+    const at = path.basename(f);
+    let real, size;
+    try { real = fs.realpathSync(f); size = fs.statSync(real).size; } catch { real = f; size = -1; }
+    // A link named logo.png may be to anything.
+    if (![at, real].every((n) => MOTION_FILES.test(n))) throw new Error(`${plainText(at)} is not a picture, a sound, a video or a font`);
+    if (size < 0) throw new Error(`${plainText(f)} is not there`);
+    if (!size) throw new Error(`${plainText(at)} is empty`);
+    return { at, real, size };
+  });
+  if (new Set(sent.map((s) => s.at.toLowerCase())).size !== sent.length) throw new Error("two of the files have the same name: rename one");
+  if (sent.reduce((n, s) => n + s.size, 0) > 50 * 1024 * 1024) throw new Error("the files are over 50 MB together");
+  const ws = await readyCloudProject(url, flags);
+  await ensureCloudAgent(url, flags, ws, MOTION_NAME, MOTION_AGENT, "/motion");
+  const folder = `motion/${name}-${crypto.randomBytes(3).toString("hex")}`;
+  const file = `${name}.mp4`;
+  const token = await renewedToken(url, flags);
+  for (const s of sent) await uploadToStorage(url, token, ws, `${folder}/in/${s.at}`, fs.readFileSync(s.real));
+  const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/${MOTION_NAME}/run`, { method: "POST", body: JSON.stringify({ task: motionTask({ task, folder, file, sent: sent.map((s) => s.at) }) }) });
+  if (!body?.runId) throw new Error("the platform started no run");
+  const page = `${pageHost(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}`;
+  try { noteJob(credentialsDir(), { id: body.runId, ws, task: `video: ${name}`, dir: process.cwd(), at: Date.now(), makes: { path: `${folder}/${file}`, file } }); } catch { console.log(`This computer could not note the job, so the video will not come here by itself: ${page} has it.`); }
+  console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `the brief${sent.length ? ` and ${sent.length} file${sent.length === 1 ? "" : "s"}` : ""}`, exe, page, git: false }));
   return 0;
+}
+
+/** The file a job was asked for, from the project's storage into the folder it was started in; never over another.
+ *  @param {string} url @param {any} flags @param {import("./claude-cloud.mjs").CloudJobNote} job @param {any} run */
+async function bringMade(url, flags, job, run) {
+  const { path: from, file } = /** @type {{ path: string, file: string }} */ (job.makes);
+  const folder = `project/storage/${path.posix.dirname(from)}`;
+  const kept = `It worked in ${folder}; name that folder in the brief of a change.`;
+  // The note is a file on this computer: only a name of the kind it was written with is made here.
+  if (!/^[a-z0-9][a-z0-9-]*\.mp4$/.test(file)) return { ok: false, said: "The note of this job cannot be read, so its video stays in the project." };
+  const res = await remoteFetch(url, `/v1/projects/${enc(job.ws)}/storage/download?path=${enc(from)}`, {}, { token: await renewedToken(url, flags), seconds: 600 });
+  if (!res.ok) {
+    await res.body?.cancel();
+    if (res.status === 404) return { ok: false, said: run.status === "completed" ? `It made no video. ${kept}` : `It stopped before there was a video. ${kept}` };
+    return { ok: false, said: `The video is made but did not come here (HTTP ${res.status}): run the wait again. ${kept}` };
+  }
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (!fs.existsSync(job.dir)) return { ok: false, said: `The folder it was started in is gone (${plainText(job.dir)}), so the video stays in the project. ${kept}` };
+  // Waited for twice, the same video is not saved twice.
+  const free = [file, ...Array.from({ length: 98 }, (_, i) => file.replace(/\.mp4$/, `-${i + 2}.mp4`))].map((n) => path.join(job.dir, n)).find((f) => !fs.existsSync(f) || (fs.statSync(f).size === bytes.length && fs.readFileSync(f).equals(bytes)));
+  if (!free) return { ok: false, said: `There are too many files called ${file} here, so the video stays in the project. ${kept}` };
+  if (!fs.existsSync(free)) fs.writeFileSync(free, bytes, { flag: "wx" });
+  // Drafts go to the same name: what a stopped job left may not be the finished one.
+  if (run.status !== "completed") return { ok: false, said: `The job did not finish. The last video it had made, perhaps a draft, is here: ${plainText(free)} (${humanBytes(bytes.length)})\n${kept}` };
+  return { ok: true, said: `The video is here: ${plainText(free)} (${humanBytes(bytes.length)})\n${kept}` };
+}
+
+/** `gateway cloud review [base]`, a note on stdin: the folder and its change since `base` (else the main branch), to
+ *  an agent that reviews. The change goes as a file beside the others: a snapshot has no git history. */
+async function cloudReview(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string[]} */ rest, /** @type {string} */ exe) {
+  const { REVIEW_AGENT, REVIEW_FILE, REVIEW_NAME, noteJob, reviewTask, startedText } = await import("./claude-cloud.mjs");
+  if (rest.length > 1) throw new Error("foldrun gateway cloud review [base branch or commit], with a note about the change on stdin");
+  const dir = repositoryTop("so there is no change to review");
+  const note = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
+  if (note.length > 8000) throw new Error("the note is too long: 8,000 characters at most");
+  const { base, diff } = await reviewChange(dir, rest[0]);
+  /** @type {string[]} */
+  let kept = [];
+  const { packed, left, unscanned, untracked } = await packFolder(dir, null, async (got) => {
+    if (got.entries.some((/** @type {any} */ e) => e.path === REVIEW_FILE)) throw new Error(`${REVIEW_FILE} is a file of this folder, and the review needs that name: rename it first`);
+    const made = await diff(got);
+    kept = made.kept;
+    if (!made.text.length && !got.untracked.length) throw new Error(made.changed ? `nothing that changed since ${base} can be sent for a review: ${made.kept.slice(0, 5).map(oneLine).join(", ")}${made.kept.length > 5 ? " …" : ""}` : `nothing to review: this folder is the same as ${base}`);
+    const added = got.untracked.length ? `\n\nNew files, not in the change above; each is part of the change, whole:\n${got.untracked.map(oneLine).join("\n")}\n` : "";
+    return [{ path: REVIEW_FILE, mode: 0o644, content: Buffer.concat([made.text, Buffer.from(added)]) }];
+  });
+  // Said once, with why, whichever of the two left it out.
+  const missing = [...left, ...kept.filter((k) => !left.includes(k))];
+  const ws = await readyCloudProject(url, flags);
+  await ensureCloudAgent(url, flags, ws, REVIEW_NAME, REVIEW_AGENT, "/ultrareview");
+  const sent = await pushPacked(url, flags, ws, packed);
+  const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/${REVIEW_NAME}/run`, { method: "POST", body: JSON.stringify({ task: reviewTask({ base, note, untracked, left: missing }), snapshot: String(sent.snapshotId) }) });
+  if (!body?.runId) throw new Error("the platform started no run");
+  try { noteJob(credentialsDir(), { id: body.runId, ws, task: `review since ${base}`, dir, at: Date.now() }); } catch { /* the list then has no title for it */ }
+  sentNotes(missing, unscanned);
+  const files = packed.files - 1;
+  console.log(`Compared with: ${plainText(base)}`);
+  console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `${files} file${files === 1 ? "" : "s"} of ${plainText(dir)} and what changed`, exe, page: `${pageHost(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}` }));
+  return 0;
+}
+
+/** What a review compares with, and the change since, made once it is known which files go (`got`, as collectFolder
+ *  answers). `kept`: files whose change is not in it, each with why: not sent either, or a line that looks like a
+ *  secret (often the old one, taken out by this very change).
+ *  @returns {Promise<{ base: string, diff: (got: { entries: { path: string }[], left: string[], untracked: string[] }) => Promise<{ text: Buffer, kept: string[], changed: number }> }>} */
+export async function reviewChange(/** @type {string} */ dir, /** @type {string | undefined} */ asked) {
+  const { REVIEW_MOST } = await import("./claude-cloud.mjs");
+  const git = async (/** @type {string[]} */ ...args) => { const r = await gitListing(dir, args); return r.error || r.status !== 0 ? null : r.stdout; };
+  const line = async (/** @type {string[]} */ ...args) => (await git(...args))?.toString("utf8").trim() || "";
+  const commit = (/** @type {string} */ name) => line("rev-parse", "--verify", "--quiet", `${name}^{commit}`);
+  if (!(await commit("HEAD"))) throw new Error("this repository has no commit yet, so there is nothing to compare with");
+  if (asked !== undefined && !/^[^\s\x00-\x1f-][^\s\x00-\x1f]{0,199}$/.test(asked)) throw new Error("the base is a branch or a commit, e.g. main");
+  const main = await line("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
+  // A branch as the remote has it goes first; HEAD~2 and the like are this folder's own.
+  const names = asked !== undefined ? [...(/^(?:HEAD|@)$|[~^:]|@\{/.test(asked) ? [] : [`refs/remotes/origin/${asked}`]), asked] : [main, "origin/main", "origin/master", "main", "master"].filter(Boolean);
+  let name = "";
+  let at = "";
+  for (const n of names) if ((at = await commit(n))) { name = n; break; }
+  if (!at) throw new Error(asked !== undefined ? `git knows no branch or commit ${plainText(asked)} here; \`git fetch\` first if it is new` : "this repository's main branch could not be found: name the branch or commit to compare with");
+  const from = await line("merge-base", at, "HEAD");
+  if (!from) throw new Error(`this branch shares no history with ${plainText(name)}: name another base`);
+  const base = `${name.replace(/^refs\/remotes\//, "")} (${from.slice(0, 10)})`;
+  const diff = async (/** @type {{ entries: { path: string }[], left: string[], untracked: string[] }} */ { entries, left, untracked }) => {
+    const sent = new Set(entries.map((e) => e.path));
+    const added = new Set(untracked);
+    const reasons = new Map(left.map((l) => [l.slice(0, l.lastIndexOf(" (")), l]));
+    /** @type {string[]} */
+    const kept = [];
+    // The bytes git keeps, never what a filter or a program of the person's makes of them.
+    const how = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--ignore-submodules=all"];
+    const listed = await git(...how, "--name-only", "-z", from, "--");
+    if (!listed) throw new Error("git could not say what changed, so nothing was sent");
+    const all = listed.toString("utf8").split("\0").filter(Boolean);
+    const isHere = fileFinder(dir);
+    // A file that did not go is not told of through its change either. One that is gone here is only in the change,
+    // and one git no longer tracks goes whole, as a new file.
+    const names = all.filter((f) => {
+      if (added.has(f)) return false;
+      if (sent.has(f) || (!reasons.has(f) && !isHere(f))) return true;
+      kept.push(reasons.get(f) ?? `${f} (git is told to ignore it)`);
+      return false;
+    });
+    const count = names.length + untracked.length;
+    if (count > REVIEW_MOST.files) throw new Error(`${count} files changed since ${base}: a review takes ${REVIEW_MOST.files} at most. Name a later base`);
+    const { uploadSecretFindings } = await import("@foldrun/core/scan");
+    const parts = [];
+    let bytes = 0;
+    for (let i = 0; i < names.length; i += 8) {
+      const some = names.slice(i, i + 8);
+      const got = await Promise.all(some.map((f) => git("--literal-pathspecs", ...how, from, "--", f)));
+      for (const [j, part] of got.entries()) {
+        if (!part) throw new Error(`git could not show what changed in ${plainText(some[j])}, so nothing was sent`);
+        // As the file it is of: the marks at the start of each line would hide a secret from the scan.
+        const plain = part.toString("utf8").replace(/^[+\- ]/gm, "");
+        const scan = uploadSecretFindings([{ path: some[j], content: plain }]);
+        if (scan.findings.length || scan.unscanned.length) { kept.push(`${some[j]} (its change ${scan.findings.length ? "looks like it has a secret in it" : "could not be checked for secrets"})`); continue; }
+        bytes += part.length;
+        if (bytes > REVIEW_MOST.bytes) throw new Error(`the change since ${base} is past ${REVIEW_MOST.bytes / 1024 / 1024} MB: name a later base`);
+        parts.push(part);
+      }
+    }
+    return { text: Buffer.concat(parts), kept, changed: all.length };
+  };
+  return { base, diff };
+}
+
+/** Whether a path is a file (or a link) in the folder under exactly that name: a disk that takes A.js for a.js would
+ *  say a renamed file is still there. */
+function fileFinder(/** @type {string} */ dir) {
+  /** @type {Map<string, Map<string, boolean>>} */
+  const seen = new Map();
+  const list = (/** @type {string} */ d) => {
+    let had = seen.get(d);
+    if (!had) {
+      had = new Map();
+      try { for (const e of fs.readdirSync(d, { withFileTypes: true })) had.set(e.name.normalize("NFC"), e.isDirectory()); } catch { /* not a folder, or gone */ }
+      seen.set(d, had);
+    }
+    return had;
+  };
+  return (/** @type {string} */ rel) => {
+    const parts = rel.normalize("NFC").split("/");
+    let at = dir;
+    for (const p of parts.slice(0, -1)) {
+      const kind = list(at).get(p);
+      if (kind === undefined) return false;
+      at = path.join(at, p);
+    }
+    return list(at).get(/** @type {string} */ (parts.at(-1))) === false;
+  };
+}
+
+/** An agent of ours in that project, made when it is not there; one that is stays as the person left it. */
+async function ensureCloudAgent(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string} */ ws, /** @type {string} */ name, /** @type {string} */ content, /** @type {string} */ by) {
+  const project = `/v1/projects/${enc(ws)}`;
+  const agents = await remoteCall(url, flags, `${project}/agents`);
+  if ((agents.agents ?? []).some((/** @type {any} */ a) => a.name === name)) return;
+  try {
+    await remoteCall(url, flags, `${project}/source`, { method: "PUT", body: JSON.stringify({ path: `agents/${name}/agent.md`, content, message: `Claude Code: ${by}`, ifMatch: null }) });
+  } catch (err) { if (!(err instanceof HttpError && err.status === 409)) throw err; }
+}
+
+/** `gateway cloud schedule <name> "<cron>" <time zone>`, the task on stdin: a flow of one step in that project, made
+ *  new (never over one that is there). `unschedule <name>` removes one, and only one that this made or that is like it. */
+async function cloudSchedule(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string} */ what, /** @type {string[]} */ rest, /** @type {string} */ exe) {
+  const { SCHEDULE_NAME, SCHEDULED_AGENT, madeBySchedule, scheduleFlow, scheduledText } = await import("./claude-cloud.mjs");
+  const [name, cron, timezone, ...more] = rest;
+  if (!name || !SCHEDULE_NAME.test(name)) throw new Error("a scheduled job's name is lowercase letters, digits and dashes, 48 at most");
+  const file = `flows/${name}.md`;
+  if (what === "unschedule") {
+    if (rest.length !== 1) throw new Error("foldrun gateway cloud unschedule <name> [--to <project>]");
+    const ws = await cloudProject(flags);
+    const at = `/v1/projects/${enc(ws)}/source`;
+    const got = await remoteCall(url, flags, `${at}?path=${enc(file)}`).catch((/** @type {any} */ err) => { if (err instanceof HttpError && err.status === 404) return null; throw err; });
+    if (!got) throw new Error(`nothing called ${name} is on a schedule in the project ${ws}; \`${exe} cloud list\` shows what is and where, and --to <project> names another project`);
+    if (!madeBySchedule(String(got.content))) throw new Error(`${name} was not made by /schedule, or was changed since, so it is left as it is: change it in the dashboard`);
+    await remoteCall(url, flags, `${at}?path=${enc(file)}`, { method: "DELETE" });
+    console.log(`${name} is off the schedule. What it did before stays in the dashboard.`);
+    return 0;
+  }
+  if (!cron || !timezone || more.length) throw new Error('foldrun gateway cloud schedule <name> "<cron>" <time zone>, with the task on stdin');
+  const { setFlowTrigger } = await core();
+  // Throws, with the reason, for a line that is not a cron.
+  setFlowTrigger(scheduleFlow({ name, cron: "0 0 * * *", timezone: "UTC", task: "x" }), { trigger: "schedule", schedule: cron, timezone: "UTC" });
+  try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { throw new Error(`${plainText(timezone)} is not a time zone; one is written as Europe/London`); }
+  if (!/^[A-Za-z][A-Za-z0-9_+/-]{0,60}$/.test(timezone)) throw new Error("the time zone is a name such as Europe/London");
+  const task = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
+  if (!task) throw new Error("what should it do? The task goes on stdin");
+  if (task.length > 8000) throw new Error("the task is too long for a schedule: 8,000 characters at most");
+  const ws = await readyCloudProject(url, flags);
+  const at = `/v1/projects/${enc(ws)}/source`;
+  await ensureCloudAgent(url, flags, ws, "scheduled", SCHEDULED_AGENT, "/schedule");
+  // It runs unwatched, so only with the tools it was made with: one of the person's own may hold secrets.
+  const agent = await remoteCall(url, flags, `${at}?path=${enc("agents/scheduled/agent.md")}`).catch((/** @type {any} */ err) => { if (err instanceof HttpError && err.status === 404) return null; throw err; });
+  if (String(agent?.content ?? "").replace(/\r\n/g, "\n").trim() !== SCHEDULED_AGENT.trim()) throw new Error(`the project ${ws} has an agent called scheduled that is not the one /schedule makes, so nothing was scheduled: rename or delete that agent in the dashboard, or choose another project with /remote-env`);
+  try {
+    await remoteCall(url, flags, at, { method: "PUT", body: JSON.stringify({ path: file, content: scheduleFlow({ name, cron, timezone, task }), message: "Claude Code: /schedule", ifMatch: null }) });
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 409) throw new Error(`${name} is there already in ${ws}: choose another name, or take that one off first with \`${exe} cloud unschedule ${name} --to ${ws}\``);
+    throw err;
+  }
+  const got = await remoteCall(url, flags, "/v1/schedule").catch(() => null);
+  const flow = (got?.scheduled ?? []).find((/** @type {any} */ f) => (f.project ?? f.workspace) === ws && f.flow === name);
+  console.log(scheduledText({ brand: wordsBrand().name, name, ws, flow, exe, page: `${pageHost(url)}/dashboard/${enc(ws)}/runs` }));
+  return 0;
+}
+
+/** Where to sign in for the gateway Claude Code is on: its API's main address, or the address itself where koder wrote
+ *  it (a self-hosted platform); undefined for one that is not ours. */
+function loginAddress(/** @type {string} */ base) {
+  return groupOf(base)?.main ?? (base && readOwnership(credentialsDir())?.baseUrl === originOfUrl(base) ? base : undefined);
+}
+
+/** The sign-in `/login` started: from the approval on nothing it prints is written anywhere (the key is among it), and
+ *  how it failed is kept for `/status`. */
+async function unwatchedLogin(/** @type {(approved: () => void) => Promise<any>} */ run) {
+  const dir = credentialsDir();
+  const began = Date.now();
+  let last = "";
+  let quiet = false;
+  for (const out of [process.stdout, process.stderr]) {
+    const write = out.write.bind(out);
+    out.write = /** @type {any} */ ((/** @type {any} */ chunk, /** @type {any[]} */ ...rest) => {
+      last = String(chunk).trim().split("\n").pop()?.trim() || last;
+      if (!quiet) return write(chunk, ...rest);
+      const done = rest.find((r) => typeof r === "function");
+      if (done) done();
+      return true;
+    });
+  }
+  const failed = (/** @type {string} */ why) => { try { noteLogin(dir, { at: began, failed: why.replace(/fr_[a-z]+_[0-9a-f]+/g, "a key").slice(0, 300) }); } catch { /* /status then shows the old key alone */ } };
+  try { noteLogin(dir, null); } catch { /* none */ }
+  try {
+    const code = await run(() => { quiet = true; });
+    if (code) failed(last || "it stopped");
+    return code;
+  } catch (e) {
+    failed(String(/** @type {any} */ (e)?.message ?? e));
+    throw e;
+  }
+}
+
+/**
+ * `/login` typed in Claude Code: a hook has seconds and no terminal, so the sign-in runs by itself in the background
+ * (the code page: a code to compare, approved in the browser within ten minutes) and this says the code.
+ */
+async function claudeSignInHere(/** @type {string} */ base) {
+  const { plain } = await import("./claude-usage.mjs");
+  const name = wordsBrand().name;
+  const cmd = `${shownCommand(gatewayExe(statusLineCommand()))} login`;
+  const main = loginAddress(base);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-login-"));
+  const file = path.join(dir, "out.txt");
+  const out = fs.openSync(file, "wx", 0o600);
+  try {
+    const child = spawn(process.execPath, [process.argv[1], "gateway", "login", ...(main ? ["--url", main] : [])], { detached: true, windowsHide: true, stdio: ["ignore", out, out], env: { ...process.env, NO_COLOR: "1", FOLDRUN_GATEWAY_JOB: "login" } });
+    let ended = false;
+    child.on("exit", () => (ended = true));
+    child.on("error", () => (ended = true));
+    child.unref();
+    const until = Date.now() + 20_000;
+    for (;;) {
+      const text = fs.readFileSync(file, "utf8");
+      const code = plain(/in your browser:\s+(\S+)/.exec(text)?.[1], 40);
+      // A page to approve a sign-in on is https, or this computer's own.
+      const page = plain(/^\s+(https:\/\/\S+|http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/\S*)?)\s*$/m.exec(text)?.[1], 500);
+      if (code && page && /waiting/i.test(text)) return `Approve the sign-in to ${name} in your browser, within ten minutes.\n\n  Code  ${code}\n  Page  ${page}\n\nThen close Claude Code and start it again: it uses the new key from the next start. /status shows which one, or why the sign-in did not finish.`;
+      if (ended || Date.now() > until) return `The sign-in could not be started${ended && text.trim() ? `: ${plain(text.trim().split("\n").pop()?.trim(), 300)}` : ""}.\nRun this in a terminal: ${cmd}`;
+      await sleep(200);
+    }
+  } finally {
+    fs.closeSync(out);
+    // Unlinked while the sign-in still has it open; it writes nothing more there once approved (unwatchedLogin).
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* Windows: open; the system's own cleaning takes it */ }
+  }
+}
+
+/** `/logout`: our address, key, commands, model rows and status line out of Claude Code's settings; the rest stays. */
+async function claudeLogout(/** @type {string} */ name, /** @type {string} */ dashboard) {
+  const { withoutHooks, withoutChoice, removeSkills } = await import("./claude-commands.mjs");
+  const file = claudeSettingsPath(process.env);
+  const dir = credentialsDir();
+  const record = readOwnership(dir);
+  const did = editOurSettings({ dir, file }, (settings) => {
+    const { ANTHROPIC_BASE_URL: _b, ANTHROPIC_AUTH_TOKEN: _k, ...env } = settings.env;
+    // A model only our gateway has would leave Claude Code unable to answer anywhere else.
+    const next = { ...withoutChoice(withoutHooks(settings), record?.picker), env };
+    if (!Object.keys(env).length) delete next.env;
+    if (ourStatusLine(next.statusLine?.command)) delete next.statusLine;
+    if (record?.picker && JSON.stringify(next.modelPicker) === JSON.stringify(record.picker)) delete next.modelPicker;
+    return next;
+  });
+  if (did === "busy") return "Claude Code's settings are being written by another program, so nothing was changed. Try again.";
+  if (did === "not-ours") return `Claude Code's settings on this computer hold no ${name} key that koder wrote, so nothing was changed.\nIf you put one there yourself, take ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN out of ${plainText(file)}.`;
+  removeSkills(path.dirname(file));
+  try { dropOwnership(dir); } catch { /* a record of a key that is gone moves nothing */ }
+  const exe = shownCommand(gatewayExe(statusLineCommand()));
+  return `${name} is out of Claude Code on this computer. Sessions already open keep using the key until you close them.\nThe key itself still works: remove it in the dashboard, ${dashboard}, under API keys.\nTo come back: ${exe} login`;
 }
 
 /** Claude Code's session JSON from stdin, or null: none sent (a terminal, `</dev/null`), not JSON, or not closed
@@ -10106,7 +10878,7 @@ async function sourceCmd(positional, flags, layout) {
     const body = { path: file.encoding ? path.posix.normalize(a) : a, ...file, ...(typeof flags.message === "string" ? { message: flags.message } : {}), ...(flags.check === true ? { check: true } : {}) };
     const printIssues = (issues) => {
       for (const i of issues ?? []) {
-        const tag = i.level === "error" ? c.red("error") : c.amber(" warn");
+        const tag = levelTag(i.level);
         console.log(`  ${tag}  ${c.bold(i.where ?? a)}  ${i.message}${i.rule ? `  ${c.dim(`[${i.rule}]`)}` : ""}`);
       }
     };
@@ -10136,8 +10908,12 @@ async function sourceCmd(positional, flags, layout) {
   }
   if (verb === "rm" || verb === "delete") {
     if (!a) throw new Error("foldrun source rm <path> --to <project>");
+    const gone = noSuch(`file: ${a} in project ${ws}`, `foldrun source ls --to ${ws}`);
+    const listed = await remoteCall(url, flags, base).catch(() => null);
+    const at = path.posix.normalize(a).replace(/\/+$/, "");
+    if (Array.isArray(listed?.files) && !listed.files.some((/** @type {string} */ f) => f === at || f.startsWith(`${at}/`)) && !(await readable(url, flags, `${base}?path=${enc(a)}`))) throw gone;
     if (!(await sureToDelete(flags, "source rm", `${a} from the deployed ${ws}`))) return 1;
-    await remoteCall(url, flags, base, { method: "DELETE", body: JSON.stringify({ path: a }) });
+    await removeThere(() => remoteCall(url, flags, base, { method: "DELETE", body: JSON.stringify({ path: a }) }), gone);
     console.log(`\n  ${c.green("✓")} removed ${a}\n`);
     return 0;
   }
@@ -10335,6 +11111,63 @@ async function remoteWorkspaceNames(url, flags) {
   return (projects.projects ?? projects.workspaces ?? []).map((w) => w.name).filter(Boolean).sort();
 }
 
+/** A word after a command that is none of its verbs. @param {string} command @param {unknown} verb @param {string[]} verbs */
+export function unknownVerb(command, verb, verbs) {
+  const near = closest(String(verb), verbs);
+  return new Error(`unknown ${command} verb "${plainText(String(verb))}"${near ? ` — did you mean ${near}?` : ""} — ${verbs.join(", ")} (foldrun ${command} --help)`);
+}
+
+/** Throws when --to names a project this organization does not have. Asked only when an answer came back empty or
+ *  not found: a list for a project that is not there reads like a project with nothing in it. A list that cannot
+ *  be read (a key that may not) settles nothing, and the command's own answer stands. */
+async function projectThere(url, flags) {
+  if (typeof flags.to !== "string") return;
+  let names;
+  try {
+    names = await remoteWorkspaceNames(url, { ...flags, quiet: true });
+  } catch {
+    return;
+  }
+  if (names.includes(flags.to)) return;
+  const near = closest(flags.to, names);
+  throw new Error(`project not found: ${plainText(flags.to)}${near ? ` — did you mean ${near}?` : ""} (foldrun projects lists yours)`);
+}
+
+/** A read of one project: a 404 for a project that is not there says so. @template T @param {() => Promise<T>} read @returns {Promise<T>} */
+async function inProject(url, flags, read) {
+  try {
+    return await read();
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 404) await projectThere(url, flags);
+    throw err;
+  }
+}
+
+/** Something named for deletion that is not there: said, exit 1, never "removed". */
+const noSuch = (/** @type {string} */ what, /** @type {string} */ list) => new Error(`no such ${what} — nothing was removed (${list} lists them)`);
+
+/** A DELETE whose 404 means the thing is not there. A 404 about the project keeps the platform's own words. */
+async function removeThere(/** @type {() => Promise<any>} */ send, /** @type {Error} */ gone) {
+  try {
+    return await send();
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 404 && !/project/i.test(err.message)) throw gone;
+    throw err;
+  }
+}
+
+/** Whether a file no list names is there all the same: only a 404 says it is not. */
+const readable = (/** @type {string} */ url, /** @type {any} */ flags, /** @type {string} */ at) =>
+  remoteCall(url, flags, at).then(() => true, (err) => !(err instanceof HttpError && err.status === 404));
+
+const KEY_ROLES = ["viewer", "editor", "admin"];
+/** `--role`, refused here when it is no role: a platform that took any word made a key wider than meant. */
+function roleFlag(/** @type {any} */ flags) {
+  if (flags.role === undefined) return undefined;
+  if (!KEY_ROLES.includes(flags.role)) throw new Error("--role must be viewer, editor or admin");
+  return /** @type {string} */ (flags.role);
+}
+
 /**
  * The account's own AGENTS.md — the shared context and defaults every agent
  * in every workspace reads — through GET/PUT /v1/organization/agents-md (11 Nov
@@ -10373,7 +11206,7 @@ async function remoteAccountAgentsMd(url, flags) {
 
 /** Push the account AGENTS.md when it differs. 0 when sent, unchanged or not
  *  this caller's to send (said); 1 when the platform refused the file. */
-async function deployAccountAgentsMd(url, flags, content, dry) {
+async function deployAccountAgentsMd(url, flags, content, dry, oneProject = false) {
   const there = await remoteAccountAgentsMd(url, flags);
   if (there === null) {
     console.log(`  ${c.amber("·")} AGENTS.md ${c.dim(`not sent — ${NO_ACCOUNT_FILE_API}`)}`);
@@ -10404,7 +11237,13 @@ async function deployAccountAgentsMd(url, flags, content, dry) {
     try {
       yes = await confirmed(flags, "a deploy that replaces the organization AGENTS.md", `this folder's AGENTS.md differs from the organization's own (${String(there.content).split("\n").length} lines there, ${content.split("\n").length} here) and would replace it for every project. Replace it? [y/N] `);
     } catch {
-      console.log(`  ${c.red("✗")} AGENTS.md ${c.dim("(organization) not sent — it differs from the organization's own and this is not a terminal: pass --yes to replace it")}`);
+      // One project was asked for, and it is deployed: the file every project reads was not part of the ask, so
+      // leaving it is no failure. Never pointed to --yes alone, which is a yes to deletions too.
+      if (oneProject) {
+        console.log(`  ${c.amber("·")} AGENTS.md ${c.dim("(organization) left as it is — this folder's differs from it; `foldrun deploy` in a terminal asks before replacing it")}`);
+        return 0;
+      }
+      console.log(`  ${c.red("✗")} AGENTS.md ${c.dim("(organization) not sent — it differs from the organization's own and this is not a terminal: pass --yes to replace it (--yes also lets a deploy delete files: `foldrun deploy --dry-run` lists them first), or deploy in a terminal to be asked")}`);
       return 1;
     }
     if (!yes) {
@@ -10501,7 +11340,7 @@ async function deployAccount(layout, flags, only) {
 
   if (tree.agentsMd !== null) {
     if (url) {
-      worst = Math.max(worst, await deployAccountAgentsMd(url, flags, tree.agentsMd, dry));
+      worst = Math.max(worst, await deployAccountAgentsMd(url, flags, tree.agentsMd, dry, Boolean(only) || layout.kind === "workspace-in-account"));
     } else if (!dry) {
       const { accountDir } = await core();
       fs.mkdirSync(accountDir(tenant), { recursive: true });
@@ -10728,7 +11567,10 @@ async function runtimesCmd(flags, layout) {
   if (!ws) throw new Error("which project? `foldrun runtimes --to <project>` — or run it inside one");
   console.log(`\n  ${c.bold(ws)} ${c.dim("runtimes")}`);
   const runtimes = await reportRuntimes(url, ws, flags, { waitSeconds: flags.wait === true ? 120 : 0 });
-  if (!runtimes.length) console.log(`    ${c.dim("no agent here declares a runtime")}`);
+  if (!runtimes.length) {
+    await projectThere(url, flags);
+    console.log(`    ${c.dim("no agent here declares a runtime")}`);
+  }
   console.log();
   return runtimes.some((r) => r.state === "failed") ? 1 : 0;
 }
@@ -10981,7 +11823,8 @@ async function statusCmd(layout, flags, only) {
     );
     for (const p of added.slice(0, 10)) console.log(`      ${c.green("+")} ${p}`);
     for (const p of updated.slice(0, 10)) console.log(`      ${c.dim("~")} ${p}`);
-    for (const p of removed.slice(0, 10)) console.log(`      ${c.red("-")} ${p}  ${c.dim("(on the platform, not here — a deploy never removes it)")}`);
+    // As `deploy` does: a source file missing here goes, after a yes; memory an agent wrote is the platform's.
+    for (const p of removed.slice(0, 10)) console.log(`      ${c.red("-")} ${p}  ${c.dim(/(^|\/)memory\//.test(p) ? "(on the platform, not here — a deploy keeps what an agent wrote)" : "(on the platform, not here — a deploy would delete it, and asks first; `foldrun pull` brings it here)")}`);
     if (drifted.length) {
       console.log(`      ${c.amber("!")} ${drifted.length} file${drifted.length === 1 ? "" : "s"} changed on the platform since your last deploy: ${drifted.slice(0, 5).join(", ")}`);
     }
@@ -11288,13 +12131,13 @@ async function signInWorks(p, seconds = 6) {
  * (`--unreachable` too: those that did not answer).
  */
 async function accountsCmd(positional, flags = {}) {
+  const verb = positional[0];
+  if (verb && verb !== "ls" && verb !== "list" && verb !== "prune") throw new Error(`organizations: unknown verb "${verb}" — ls (the default) or prune; \`foldrun use <name>\` switches`);
   const profiles = listProfiles();
   if (!profiles.length) {
     console.log(`\n  ${c.dim("not signed in anywhere — `foldrun login`")}\n`);
     return 0;
   }
-  const verb = positional[0];
-  if (verb && verb !== "ls" && verb !== "list" && verb !== "prune") throw new Error(`organizations: unknown verb "${verb}" — ls (the default) or prune; \`foldrun use <name>\` switches`);
   const checks = await Promise.all(profiles.map((p) => signInWorks(p)));
   /** @type {(p: { name: string }) => SignInStatus} */
   const statusOf = (p) => checks[profiles.findIndex((x) => x.name === p.name)] ?? { ok: false, why: "unreachable", detail: "not asked" };
@@ -11597,6 +12440,8 @@ async function storageTextCmd(url, ws, positional, flags) {
   try {
     result = await followExtract(url, flags, await extractAnswer(res, url, flags, apiPath), rel);
   } catch (err) {
+    // The platform names its own field; the flag here is --no-write.
+    if (err instanceof Error) err.message = err.message.replace(/send write: false/g, "add --no-write");
     return reportExtractError(err, flags);
   }
   printExtracted(result, flags);
@@ -12223,6 +13068,7 @@ async function scheduleCmd(flags) {
   const rows = typeof flags.to === "string" ? scheduled.filter((r) => (r.project ?? r.workspace) === flags.to) : scheduled;
 
   if (!rows.length) {
+    await projectThere(url, flags);
     console.log(`\n  ${c.dim(`nothing is scheduled${flags.to ? ` in ${flags.to}` : ""} — a flow fires on a clock when its frontmatter says trigger: schedule`)}\n`);
     return 0;
   }
@@ -12246,7 +13092,7 @@ async function scheduleCmd(flags) {
       console.log(`      ${c.red("the scheduler cannot parse this — it will never fire")}`);
       continue;
     }
-    console.log(`      ${c.dim(`next ${next ? `${when(next)} (in ${ago(next).replace("—", "")})` : "not in the next 40 days"}`)}`);
+    console.log(`      ${c.dim(`next ${next ? `${when(next)} (in ${humanDuration(Math.max(0, Date.parse(next) - Date.now()))})` : "not in the next 40 days"}`)}`);
     for (const t of (r.upcoming ?? []).slice(1)) console.log(`      ${c.dim(`then ${when(t)}`)}`);
   }
   console.log(
@@ -12516,7 +13362,7 @@ async function billingCmd(flags) {
   const least = claudeOnly && typeof body.paysFrom.minTopUpUsd === "number" ? ` (from ${fmtUsd(body.paysFrom.minTopUpUsd, 2)}${rate ? ` = ${moneyAt(body.paysFrom.minTopUpUsd, rate)}` : ""})` : "";
   // The easy way to add money, always beside the wallet (owner, 10 Dec 2026:
   // "we should see the wallet and an easy way to top up").
-  if (body.enabled) console.log(`    ${c.dim("top up:")} ${c.cyan("koder billing top-up <usd>")} ${c.dim(`${least ? `${least.trim()} · ` : ""}or ${String(appFor(url, flags)).replace(/\/+$/, "")}/dashboard/billing`)}`);
+  if (body.enabled) console.log(`    ${c.dim("top up:")} ${c.cyan("foldrun billing top-up <usd>")} ${c.dim(`${least ? `${least.trim()} · ` : ""}or ${pageHost(url, flags)}/dashboard/billing`)}`);
   if (body.enabled) {
     const account = await remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null);
     const spending = account?.extraUsage;
@@ -13163,7 +14009,8 @@ async function answerCmd(positional, flags) {
   const url = platformFor(flags, "answer");
   const runId = positional[0];
   if (!runId) throw new Error("which run? `foldrun answer <run-id> \"…\"` — `foldrun approvals` lists the questions");
-  const { questions = [] } = await remoteCall(url, flags, "/v1/approvals");
+  const { questions: all = [] } = await remoteCall(url, flags, "/v1/approvals");
+  const questions = typeof flags.to === "string" ? all.filter((/** @type {any} */ q) => (q.project ?? q.workspace) === flags.to) : all;
   const named = typeof flags.question === "string" ? questions.find((q) => q.runId === runId && q.id === flags.question) : null;
   // A call a hook holds is decided, never answered (FOL-167).
   if (named?.approval) throw new Error(`${flags.question} is a call waiting for approval, not a question — \`foldrun approve ${runId} --gate ${flags.question}\` or \`foldrun reject ${runId} --gate ${flags.question}\``);
@@ -13290,6 +14137,8 @@ async function sessionsCmd(positional, flags, layout) {
       console.log(`  ${c.green("✓")} ${r === "added" ? "Claude Code will hand a session its waiting messages with its next prompt" : "already installed"} ${c.dim(`(${file})`)}`);
       return 0;
     }
+    // Reads stdin, so any other word waited there for ever.
+    if (positional[1] !== "claude") throw unknownVerb("sessions hook", positional[1] ?? "", ["install", "claude"]);
     const out = hookOutput(takeInbox("claude", hookSessionId(await readAllStdin())));
     if (out) process.stdout.write(out + "\n");
     return 0;
@@ -14940,7 +15789,8 @@ async function runViewsEditCmd([verb, ...rest], flags) {
 async function insightsCmd(flags) {
   const url = platformFor(flags, "insights");
   const qs = new URLSearchParams({ ...(flags.days !== undefined ? { days: String(flags.days) } : {}), ...(typeof flags.to === "string" ? { project: flags.to } : {}) });
-  const { insights = [], days = 7 } = await remoteCall(url, flags, `/v1/insights${qs.size ? `?${qs}` : ""}`);
+  const { insights = [], days = 7 } = await inProject(url, flags, () => remoteCall(url, flags, `/v1/insights${qs.size ? `?${qs}` : ""}`));
+  if (!insights.length) await projectThere(url, flags);
   if (flags.json === true) return console.log(JSON.stringify(insights, null, 2)), 0;
   if (!insights.length) {
     console.log(`\n  ${c.dim(`nothing recurring in the last ${days} days`)}\n`);
@@ -15252,7 +16102,7 @@ async function mcpMachineClientsCmd(sub, rest, flags) {
   const workspaces = typeof flags.projects === "string" ? flags.projects.split(",").map((w) => w.trim()).filter(Boolean) : undefined;
   const body = {
     name: rest[0],
-    role: typeof flags.role === "string" ? flags.role : "viewer",
+    role: roleFlag(flags) ?? "viewer",
     ...(workspaces ? { projects: workspaces } : {}),
     access: flags.write === true ? "write" : "read",
     token_auth: auth,
@@ -15419,7 +16269,8 @@ async function issuesCmd(positional, flags, layout) {
   }
   const status = typeof flags.status === "string" ? flags.status : flags.all === true ? "all" : "active";
   const qs = new URLSearchParams({ status, ...(typeof flags.to === "string" ? { project: flags.to } : {}) });
-  const { issues = [] } = await remoteCall(url, flags, `/v1/issues?${qs}`);
+  const { issues = [] } = await inProject(url, flags, () => remoteCall(url, flags, `/v1/issues?${qs}`));
+  if (!issues.length) await projectThere(url, flags);
   if (flags.json === true) return console.log(JSON.stringify(issues, null, 2)), 0;
   if (!issues.length) {
     console.log(`\n  ${c.dim(status === "active" ? "no open issues" : `no ${status} issues`)}\n`);
@@ -15455,6 +16306,7 @@ async function approvalsCmd(flags) {
   const asking = only ? questions.filter((q) => (q.project ?? q.workspace) === only) : questions;
 
   if (!waiting.length && !asking.length) {
+    await projectThere(url, flags);
     console.log(`\n  ${c.dim(only ? `nothing is waiting on a person in ${only}` : "nothing is waiting on a person")}\n`);
     return 0;
   }
@@ -15904,13 +16756,14 @@ async function runsCmd(flags, layout) {
     }
     flags = { ...fromView, ...flags };
   }
+  if (flags.limit !== undefined && !(typeof flags.limit !== "boolean" && Number.isInteger(Number(flags.limit)) && Number(flags.limit) > 0)) throw new Error(`--limit is a whole number of runs, 1 or more${typeof flags.limit === "boolean" ? "" : ` — not "${plainText(String(flags.limit))}"`}`);
   const names = typeof flags.to === "string" ? [flags.to] : await remoteWorkspaceNames(url, flags);
   if (!names.length) {
     if (flags.json === true) console.log(JSON.stringify({ runs: [], next: null }, null, 2));
     else console.log(`\n  ${c.dim(`no projects on ${url}`)}\n`);
     return 0;
   }
-  const limit = Number(flags.limit) > 0 ? Math.floor(Number(flags.limit)) : 20;
+  const limit = flags.limit === undefined ? 20 : Number(flags.limit);
   const cutoff = flags.since === undefined ? null : Date.now() - parseSince(flags.since);
   const wanted =
     typeof flags.status === "string" ? new Set(flags.status.split(",").map((s) => s.trim()).filter(Boolean)) : null;
@@ -16042,6 +16895,7 @@ async function runsCmd(flags, layout) {
       break;
     }
   }
+  if (!collected.length) await projectThere(url, flags);
   const from = flags.all === true ? 0 : limit * (pageNo - 1);
   const rows = flags.all === true ? collected : collected.slice(from, from + limit);
   const next =
@@ -16074,11 +16928,11 @@ async function runsCmd(flags, layout) {
   const cells = rows.map((r) => {
     const done = agentsOf(r).filter((s) => s.status === "completed" || s.status === "skipped").length;
     return {
-      mark: r.status === "completed" && verdictOf(r) === "BLOCKED" ? c.red("⛔") : statusMark(r.status),
+      mark: r.status === "completed" && verdictOf(r) === "BLOCKED" ? c.red("⛔") : r.outcome === "stopped" ? c.dim("–") : statusMark(r.status),
       when: when(r.startedAt),
       workspace: r.workspace,
       flow: summaryLabel(r, r.flow),
-      status: r.status,
+      status: r.outcome === "stopped" ? "stopped" : r.status, // as --status and the dashboard say it
       verdict: verdictTag(r),
       verdictWidth: (r.status === "completed" ? verdictOf(r) ?? "" : "").length,
       steps: `${done}/${agentsOf(r).length}`,
@@ -16686,6 +17540,7 @@ async function toolTestCmd(positional, flags, layout) {
     throw err;
   }
 
+  const refusedHere = !r.ok && /only inside an agent's sandbox/.test(String(r.summary ?? ""));
   const mark = r.ok ? c.green("✓") : c.red("✗");
   console.log(`\n  ${mark} ${c.bold(name)}  ${c.dim(`${r.transport ?? "?"} · ${ws} · ${humanDuration(r.ms ?? 0)}`)}`);
   if (r.summary) console.log(`  ${c.dim(r.summary)}`);
@@ -16703,14 +17558,18 @@ async function toolTestCmd(positional, flags, layout) {
   // HTTP response body, an MCP server's tool list.
   if (r.detail) {
     console.log();
-    for (const line of String(r.detail).split("\n")) console.log(`    ${line}`);
+    // An install that isolates runs refuses a tool that is the project's own code, and its advice began with this
+    // very command. What works there: a run of something that has the tool.
+    const detail = refusedHere ? String(r.detail).replace(/Test it locally with\n\s*foldrun tool test \S+\nor with a test run/, "Try it with a test run").replaceAll("<project>", ws) : String(r.detail);
+    for (const line of detail.split("\n")) console.log(`    ${line}`);
+    if (refusedHere) console.log(`    or one agent alone:\n      foldrun agent run <agent> --to ${ws} --task "Use ${name} …" --wait`);
   }
 
   console.log(
     `\n  ${c.dim(
       r.ok
         ? "it works — a flow can depend on it"
-        : `not working yet — fix it, \`foldrun deploy\`, and test again${
+        : refusedHere ? "not tested — nothing ran" : `not working yet — fix it, \`foldrun deploy\`, and test again${
             Object.keys(args).length ? "" : "; a tool that takes arguments needs them: key=value"
           }`,
     )}\n`,
@@ -16838,7 +17697,7 @@ async function checkOnline(url, flags, ws) {
   );
   const problems = answer.online?.problems ?? [];
   console.log(`  ${c.bold("online checks")}  ${c.dim("OSV for exact runtime pins · remote MCP servers' tool text")}`);
-  for (const f of findings) console.log(`  ${c.amber(" warn")}  ${c.bold(`${f.file}${f.line ? `:${f.line}` : ""}`)}  ${f.message}  ${c.dim(`[${f.rule}]`)}`);
+  for (const f of findings) console.log(`  ${levelTag(f.level)}  ${c.bold(`${f.file}${f.line ? `:${f.line}` : ""}`)}  ${f.message}  ${c.dim(`[${f.rule}]`)}`);
   if (!findings.length) {
     const partial = problems.length || (answer.coverage && answer.coverage.read < answer.coverage.total);
     console.log(`  ${c.green("✓")} ${c.dim(partial ? "nothing found in what could be checked" : "nothing found")}`);
@@ -17190,7 +18049,7 @@ async function hookLsRemote(flags) {
     console.log();
     const w = Math.max(...hooks.map((x) => x.name.length));
     for (const x of hooks) {
-      const where = x.scope === "account" ? "library" : "workspace";
+      const where = x.scope === "account" ? "library" : "project";
       if (x.error) {
         console.log(`  ${c.red("✗")} ${c.bold(x.name.padEnd(w))}  ${c.dim(where.padEnd(9))}  ${x.error}`);
         continue;
@@ -17225,7 +18084,7 @@ async function hookLsCmd(flags, layout) {
   console.log();
   const w = Math.max(...hooks.map((x) => x.name.length));
   for (const x of hooks) {
-    const where = x.scope === "account" ? "library" : "workspace";
+    const where = x.scope === "account" ? "library" : "project";
     if (x.error) {
       console.log(`  ${c.red("✗")} ${c.bold(x.name.padEnd(w))}  ${c.dim(where.padEnd(9))}  ${x.error}`);
       continue;
@@ -17570,7 +18429,8 @@ function localDeskDir(layout, flowName) {
  */
 async function openDesk(flags, layout, what, flowName) {
   const { isSourcePath } = await core();
-  if (namesPlatform(flags)) {
+  if (flags.local === true && flags.to !== undefined) throw new Error("--local is the files in this folder and --to a deployed project — one of them");
+  if (flags.local !== true && namesPlatform(flags)) {
     const url = platformFor(flags, what);
     const ws = platformWorkspace(flags, layout, what);
     const { files = [] } = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`);
@@ -17970,7 +18830,7 @@ function assertUnchanged(desk, rel, before) {
 /** Say the problems an edit would add, in check's words; true when any is an error. */
 function reportAdded(added) {
   for (const p of added) {
-    const tag = p.level === "error" ? c.red("error") : c.amber(" warn");
+    const tag = levelTag(p.level);
     console.log(`  ${tag}  ${c.bold(p.where)}  ${p.message}`);
   }
   return added.some((p) => p.level === "error");
@@ -19223,6 +20083,7 @@ async function evalCompareCmd(name, flags, layout) {
     const a = at ? at[2] : agent;
     return { model, ...((e ?? effort) ? { effort: e ?? effort } : {}), ...(a ? { agent: a } : {}) };
   });
+  if (configs.length < 2 || configs.length > 4) throw new Error(`--models takes two to four settings to compare, and this names ${configs.length} — e.g. \`foldrun eval compare ${name} --to ${ws} --models haiku,sonnet\``);
   for (const cfg of configs) await refuseRetiredModel(cfg.model);
   const body = { configs, ...(flags.repeat !== undefined ? { repeat: Number(flags.repeat) } : {}), ...(flags["max-usd"] !== undefined ? { maxUsd: Number(flags["max-usd"]) } : {}) };
   const started = await remoteCall(url, flags, base, { method: "POST", body: JSON.stringify(body) });
@@ -19462,8 +20323,11 @@ async function bulkCmd(action, flags) {
   }
   const names = typeof flags.to === "string" ? [flags.to] : await remoteWorkspaceNames(url, flags);
   const plans = await pool(names, 8, async (ws) => {
-    const r = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/bulk`, { method: "POST", body: JSON.stringify({ action, ...filter, dryRun: true }) });
-    return { ws, ids: r.matched ?? [] };
+    const matching = async (/** @type {any} */ f) => /** @type {string[]} */ ((await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/bulk`, { method: "POST", body: JSON.stringify({ action, ...f, dryRun: true }) })).matched ?? []);
+    const ids = await matching(filter);
+    // The platform counts a run a person stopped as failed too; `foldrun runs` does not, and neither does this.
+    const stopped = ids.length && filter.status?.includes("failed") && !filter.status.includes("stopped") ? await matching({ ...filter, status: ["stopped"] }) : [];
+    return { ws, ids: ids.filter((id) => !stopped.includes(id)) };
   });
   return bulkApply(action, plans, filter.from, flags, url);
 }
@@ -20283,8 +21147,10 @@ function snapshotBefore(spec) {
  * `snapshot push`, `agent run --snapshot` and `foldrun code`, so the three
  * send exactly the same thing.
  */
-export async function packFolder(dir, /** @type {string | null} */ keep = null) {
+export async function packFolder(dir, /** @type {string | null} */ keep = null, /** @type {((got: any) => Promise<any[]>) | null} */ also = null) {
   const got = await collectFolder(dir);
+  // Files made for this one sending, already checked by who makes them.
+  if (also) got.entries.push(...(await also(got)));
   return packEntries(got.entries, got, keep);
 }
 
@@ -20350,7 +21216,9 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
   // Not answered: the preview could not name them, so nothing goes (Codex).
   if (others.error || others.status !== 0) throw new Error(`could not list the files git does not track yet in ${dir}, so the folder is not sent (${gitWhy(others)})`);
   const notTracked = new Set(others.stdout.toString("utf8").split("\0").filter(Boolean));
-  const entries = [];
+  const { filtered, hidden } = await gitHides(dir, git.stdout);
+  /** @type {{ path: string, mode: number, content: Buffer }[]} */
+  const all = [];
   const left = [];
   let total = 0;
   const realDir = fs.realpathSync(dir);
@@ -20363,6 +21231,10 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
     const abs = path.join(dir, rel);
     if (own.some((d) => inOwnFolder(d, abs))) {
       left.push(`${rel} (foldrun's own folder)`);
+      continue;
+    }
+    if (filtered.has(rel)) {
+      left.push(`${rel} (git keeps it in another form than it is here: encrypted, or with parts taken out)`);
       continue;
     }
     let st;
@@ -20437,8 +21309,16 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
       budget.files -= 1;
       if (budget.bytes < 0 || budget.files < 0) throw new Error(`the repositories together are past ${SNAPSHOT_LIMITS.maxTotalBytes} bytes or ${SNAPSHOT_LIMITS.maxFiles} files — send fewer side by side, or leave out build output and dependencies (.gitignore)`);
     }
-    entries.push({ path: rel, mode: Number(st.mode) & 0o111 ? 0o755 : 0o644, content });
+    all.push({ path: rel, mode: Number(st.mode) & 0o111 ? 0o755 : 0o644, content });
   }
+  await committedEndings(dir, all);
+  const entries = all.filter((e) => {
+    const oid = hidden.get(e.path);
+    if (!oid || blobId(e.content, oid.length) === oid) return true;
+    left.push(`${e.path} (changed here, and git was told not to look at it)`);
+    return false;
+  });
+  if (!entries.length && left.length) throw new Error(`nothing to send — every file in ${dir} was left out: ${left.slice(0, 5).map(oneLine).join(", ")}${left.length > 5 ? `, and ${left.length - 5} more` : ""}`);
   if (!entries.length) throw new Error(`nothing to send — git sees no files in ${dir}`);
   // A frame drawn before the scan and the packing, which run as one block each.
   await new Promise((r) => setImmediate(r));
@@ -20472,9 +21352,9 @@ function gitWhy(r) {
  * @param {string} dir @param {string[]} args
  * @returns {Promise<{ status: number | null, stdout: Buffer, stderr: Buffer | undefined, error?: Error }>}
  */
-function gitListing(dir, args) {
+function gitListing(dir, args, /** @type {Buffer | null} */ input = null) {
   return new Promise((resolve) => {
-    execFile("git", ["-C", dir, ...args], { encoding: "buffer", maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile("git", ["-C", dir, ...args], { encoding: "buffer", maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = /** @type {any} */ (err)?.code;
       const said = Buffer.from(stderr ?? "");
       // As spawnSync answers: an exit with a status is git's own answer, its stderr the reason; one that could not
@@ -20484,7 +21364,98 @@ function gitListing(dir, args) {
       const out = { status: err ? (started ? code : null) : 0, stdout: Buffer.from(stdout ?? ""), stderr: said.length || started || !err ? said : undefined };
       resolve(err && !started ? { ...out, error: err } : out);
     });
+    if (input) { child.stdin?.on("error", () => {}); child.stdin?.end(input); }
   });
+}
+
+/** The files whose bytes on disk are not what a commit holds, though `git status` says nothing: `filtered`, those a
+ *  clean filter rewrites (git-crypt and the like: the disk has the plain text; Git LFS is only storage), and `hidden`,
+ *  those git was told not to look at (skip-worktree, assume-unchanged), with the blob git has. Sent as they are on
+ *  disk, a secret would leave that no commit shows. @param {string} dir @param {Buffer} names NUL-separated */
+async function gitHides(dir, names) {
+  const filtered = new Set();
+  const hidden = new Map();
+  const cannot = (/** @type {any} */ r) => new Error(`git could not say which files in ${dir} it keeps in another form, so the folder is not sent (${gitWhy(r)})`);
+  const { names: active, failed } = await gitFilters(dir);
+  if (failed) throw cannot(failed);
+  active.delete("lfs");
+  if (active.size) {
+    const got = await gitListing(dir, ["check-attr", "-z", "--stdin", "filter"], names);
+    if (got.error || got.status !== 0) throw cannot(got);
+    const f = got.stdout.toString("utf8").split("\0");
+    const some = [];
+    for (let i = 0; i + 2 < f.length; i += 3) if (active.has(f[i + 2])) some.push(f[i]);
+    for (const x of await rewritten(dir, some, active)) filtered.add(x);
+  }
+  const listed = await gitListing(dir, ["ls-files", "-v", "-s", "-z"]);
+  if (listed.error || listed.status !== 0) throw cannot(listed);
+  for (const line of listed.stdout.toString("utf8").split("\0")) {
+    const m = /^([Sa-z]) \d+ ([0-9a-f]+) \d\t([\s\S]+)$/.exec(line);
+    if (m) hidden.set(m[3], m[2]);
+  }
+  return { filtered, hidden };
+}
+
+/** Of these files, the ones a clean filter really changes: git's hash of each with the filters and without, line
+ *  endings the same in both. All of them when git cannot tell. */
+async function rewritten(/** @type {string} */ dir, /** @type {string[]} */ names, /** @type {Set<string>} */ drivers) {
+  const files = names.filter((f) => { try { return fs.lstatSync(path.join(dir, f)).isFile(); } catch { return false; } });
+  if (!files.length) return files;
+  // `-c` cannot name a filter with "=" in it.
+  if ([...drivers].some((d) => d.includes("="))) return files;
+  const [on, without] = await Promise.all([blobIds(dir, files), blobIds(dir, files, drivers)]);
+  return on && without ? files.filter((_, i) => on[i] !== without[i]) : files;
+}
+
+/** The id git gives each file as it would commit it, with the filters in `off` left out; null when it cannot say. */
+async function blobIds(/** @type {string} */ dir, /** @type {string[]} */ files, /** @type {Set<string>} */ off = new Set()) {
+  // hash-object reads its paths from the top of the repository, one a line.
+  const prefix = await gitListing(dir, ["rev-parse", "--show-prefix"]);
+  if (prefix.error || prefix.status !== 0) return null;
+  const under = prefix.stdout.toString("utf8").replace(/\n$/, "");
+  // One that starts with a quote is written as git quotes it.
+  const line = (/** @type {string} */ f) => (f.startsWith('"') ? `"${f.replace(/[\\"]/g, "\\$&")}"` : f);
+  const more = [...off].flatMap((d) => ["-c", `filter.${d}.clean=`, "-c", `filter.${d}.process=`, "-c", `filter.${d}.required=false`]);
+  const r = await gitListing(dir, [...more, "hash-object", "--stdin-paths"], Buffer.from(files.map((f) => `${line(under + f)}\n`).join("")));
+  const ids = r.error || r.status !== 0 ? [] : r.stdout.toString("utf8").trim().split("\n");
+  return ids.length === files.length ? ids : null;
+}
+
+/** The names of the clean filters set here (Git LFS and the like). */
+async function gitFilters(/** @type {string} */ dir) {
+  const r = await gitListing(dir, ["config", "-z", "--get-regexp", "^filter\\..*\\.(clean|process)$"]);
+  // "<key>\n<value>" each; an empty value is no filter. 1: none is set.
+  const names = new Set(r.stdout.toString("utf8").split("\0").filter((x) => /\n[^]/.test(x)).map((x) => x.slice(0, x.indexOf("\n"))).map((k) => k.slice("filter.".length, k.lastIndexOf("."))));
+  return { names, failed: r.error || (r.status !== 0 && r.status !== 1) ? r : null };
+}
+
+/** git's id of these bytes as a file, `length` hex digits long as the repository's ids are. */
+const blobId = (/** @type {Buffer} */ content, /** @type {number} */ length) => crypto.createHash(length === 64 ? "sha256" : "sha1").update(`blob ${content.length}\0`).update(content).digest("hex");
+
+/** Gives each file whose lines end in CRLF here the line endings git would commit it with. Windows has CRLF on disk
+ *  where a commit has LF; sent as on disk, a job that adds LF lines leaves a file with both. git decides which files
+ *  (core.autocrlf, .gitattributes, what is binary): its id is that of the bytes with LF, or they go as they are.
+ *  @param {string} dir @param {{ path: string, content: Buffer }[]} entries */
+async function committedEndings(dir, entries) {
+  // git is given the names one a line.
+  const some = entries.filter((e) => e.content.includes("\r\n") && !e.path.includes("\n"));
+  if (!some.length) return;
+  const { names } = await gitFilters(dir);
+  const ids = await blobIds(dir, some.map((e) => e.path), new Set([...names].filter((n) => !n.includes("="))));
+  if (!ids) return;
+  const changed = some.flatMap((entry, i) => {
+    const lf = Buffer.from(entry.content.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
+    return blobId(lf, ids[i].length) === ids[i] ? [{ entry, lf }] : [];
+  });
+  // Where git only guesses that a file is text, one already committed with CRLF stays so. hash-object does not look there.
+  // A few at a time: a command line on Windows holds 32,000 characters.
+  for (let i = 0; i < changed.length; i += 50) {
+    const part = changed.slice(i, i + 50);
+    const r = await gitListing(dir, ["--literal-pathspecs", "ls-files", "--eol", "-z", "--cached", "--", ...part.map((x) => x.entry.path)]);
+    if (r.error || r.status !== 0) return;
+    const stay = new Set(r.stdout.toString("utf8").split("\0").flatMap((l) => { const m = /^i\/(?:crlf|mixed) +w\/\S* +attr\/(?:text=auto[^\t]*?)? *\t([^]+)$/.exec(l); return m ? [m[1]] : []; }));
+    for (const x of part) if (!stay.has(x.entry.path)) x.entry.content = x.lf;
+  }
 }
 
 /** Throws away what is waiting in the terminal: keys pressed before a
@@ -20720,12 +21691,37 @@ function patchPreview(/** @type {string} */ dir, /** @type {Buffer | string} */ 
   if (top.status !== 0 || pre.status !== 0) return { error: `${dir} is not in a git repository` };
   const root = top.stdout.replace(/\r?\n$/, "");
   const prefix = pre.stdout.replace(/\r?\n$/, "").replace(/\/$/, "");
-  const git = (/** @type {string[]} */ ...more) => gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...more], patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const fit = patchForFolder(root, prefix, patch);
+  const git = (/** @type {string[]} */ ...more) => gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...fit.args, ...more], fit.patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const check = git("--check");
   if (check.status !== 0 || check.error) return { error: plainText(String(check.stderr || check.error?.message || "")).trim() };
   const odd = patchTypeProblems(String(patch));
   if (odd.length) return { error: `it makes or changes a link, a submodule, a rename or a copy: ${oneLine(odd.slice(0, 5).join("; "))}` };
   return { stat: String(git("--stat").stdout).trimEnd().split("\n").filter((l) => l.trim()).map((l) => gutterStat(l)) };
+}
+
+/** A patch as `git apply` is given it for this folder: a file whose every line ends in CRLF here keeps that, also where
+ *  the job wrote LF. The change's own lines are made CRLF, so that git finds them as they are on disk, and /undo, which
+ *  asks here too, takes back the same. `patch` itself when there is no such file.
+ *  @param {string} root @param {string} prefix @param {Buffer | string} patch */
+export function patchForFolder(root, prefix, patch) {
+  const same = { patch, args: /** @type {string[]} */ ([]) };
+  const text = patchText(patch);
+  const pieces = patchSections(text);
+  if (!pieces.length || joinSections(pieces) !== (text.endsWith("\n") ? text : `${text}\n`)) return same;
+  const read = gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), "--numstat", "-z"], patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const files = read.status !== 0 || read.error ? [] : String(read.stdout).split("\0").filter(Boolean);
+  if (files.length !== pieces.length) return same;
+  const fitted = pieces.map((piece, i) => {
+    if (files[i].startsWith("-\t")) return piece; // binary
+    try {
+      const at = path.join(root, numstatPaths(files[i])[0]);
+      return fs.lstatSync(at).isFile() && allCrlf(fs.readFileSync(at).toString("latin1")) ? crlfSection(piece) : piece;
+    } catch { return piece; } // not there yet
+  });
+  if (fitted.every((f, i) => f === pieces[i])) return same;
+  // git may be told to refuse or cut a CR at the end of a line.
+  return { patch: patchBytes(joinSections(fitted)), args: ["--whitespace=nowarn"] };
 }
 
 /** `git apply <args>` reading a patch, from the repository's top as applyPatch runs it; null when the folder is in no repository or git cannot read it. */
@@ -21073,9 +22069,9 @@ async function choosePatchFiles(dir, patch, ask, pad = "  ") {
  */
 /** @param {{ asked: boolean, onAsk?: Set<() => void>, beforeAsk?: () => Promise<void> } | null} [cancel] a turn's Ctrl-C state: pressed means "do not apply" */
 export async function applyPatch(dir, patch, flags, label, cancel = null, /** @type {{ patch?: Buffer | string, taken?: string[], refused?: string[] } | null} */ part = null, /** @type {string | undefined} */ repoId = undefined) {
-  const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
   const pre = spawnSync("git", ["-C", dir, "rev-parse", "--show-prefix"], { encoding: "utf8" });
-  if (top.status !== 0 || pre.status !== 0) throw new Error(`${dir} is not in a git repository — the patch is applied with git`);
+  if (top.status !== 0 || pre.status !== 0) throw new Error((top.status !== 0 ? gitMissing(top) : null) ?? `${dir} is not in a git repository — the patch is applied with git`);
   // Only git's own line ending is taken off: a folder whose name starts or
   // ends with a space is still that folder, not its neighbour (Codex).
   const root = top.stdout.replace(/\r?\n$/, "");
@@ -21086,7 +22082,8 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
   // The patch goes to git on stdin, from memory: the bytes checked are the
   // bytes applied, and no file in a shared temp folder can be swapped or
   // aimed elsewhere in between (Codex).
-  const git = (...more) => gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...more], patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  let fit = patchForFolder(root, prefix, patch);
+  const git = (...more) => gitStdin(["-C", root, "apply", ...(prefix ? [`--directory=${prefix}`] : []), ...fit.args, ...more], fit.patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const check = git("--check");
   if (check.status !== 0 || check.error) {
     const kept = keepPatch(patch, label);
@@ -21161,6 +22158,7 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
         // From here the patch is the files taken: what git applies, what is kept, what /undo takes back.
         const whole = patch;
         patch = picked.patch;
+        fit = patchForFolder(root, prefix, patch);
         if (part) Object.assign(part, { patch: picked.patch, taken: picked.taken, refused: picked.refused });
         console.log(`  ${c.dim(`left out: ${picked.refused.map((f) => plainText(f)).join(", ")} — the whole patch is kept at ${keepPatch(whole, label)}`)}`);
         answer = "y";
@@ -21386,7 +22384,13 @@ function partStillToGo(dir, patch) {
           const h = spawnSync("git", ["-C", dir, "hash-object", "--no-filters", "--", at], { encoding: "utf8" });
           const got = String(h.stdout ?? "").trim();
           const want = index[2] ?? "";
-          isIn = h.status === 0 && !!got && (got.startsWith(want) || want.startsWith(got));
+          const is = (/** @type {string} */ id) => id.startsWith(want) || want.startsWith(id);
+          isIn = h.status === 0 && !!got && is(got);
+          // Put in with this folder's CRLF kept: the bytes the change made are these with its own endings.
+          if (h.status === 0 && !isIn) {
+            const here = fs.readFileSync(at).toString("latin1");
+            isIn = allCrlf(here) && asWritten(here, piece).some((t) => is(blobId(Buffer.from(t, "latin1"), got.length)));
+          }
         }
       }
       if (isIn && mode) isIn = !!st && st.isFile() && ((st.mode & 0o100) !== 0) === (mode[1] === "100755");
@@ -21865,7 +22869,8 @@ async function codeTurn(s, task, include = []) {
     // Its text as sent must be the packed file's (Codex): edited in between, it is not sent.
     if (agreed && extra && typeof extra.raw === "string" && extra.rel && pack.paths.includes(extra.rel)) {
       // The whole file, header included: a tool limit added in between must not ride on the old text (Codex).
-      if (typeof pack.kept !== "string" || pack.kept !== extra.raw) {
+      // (Its line endings may differ: the packed file has a commit's.)
+      if (typeof pack.kept !== "string" || pack.kept.replaceAll("\r\n", "\n") !== extra.raw.replaceAll("\r\n", "\n")) {
         const why = `${plainText(extra.file)} changed while it was being sent — not sent; run it again`;
         if (typeof s.flags?.task === "string") s.scriptRefused = why;
         console.log(`  ${c.red("✗")} ${c.dim(why)}\n`);
@@ -26748,7 +27753,7 @@ export function engineModelError(/** @type {unknown} */ err, s) {
   }
   // A plan's limit: the message says when it resets; more credits may not help, so no link to buy any.
   if (status === 402 && (code === "plan_window_full" || code === "allowance_used" || code === "login_share")) return `this message was not sent to the model: ${said}`;
-  if (status === 402) return `the gateway would not pay for this: ${said} — your credits: ${String(appFor(s.url)).replace(/\/+$/, "")}/dashboard/billing · this key's limit: foldrun keys ls`;
+  if (status === 402) return `the gateway would not pay for this: ${said} — your credits: ${pageHost(s.url)}/dashboard/billing · this key's limit: foldrun keys ls`;
   if (status === 401 || (status === 403 && (code === "no_model_grant" || /has no model access/.test(said)))) {
     // The sign-in itself: asked about again next turn — its model access may
     // have been taken away, or the key renewed (from the platform, not from
@@ -27076,7 +28081,7 @@ async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ t
   // is the wallet's, by the wallet's rule below (Codex review, 20 Nov 2026).
   const plan = found && tier && found.covers[tier] ? found : null;
   if (plan?.room) return true;
-  const billing = c.cyan(`${String(appFor(s.url)).replace(/\/+$/, "")}/dashboard/billing`);
+  const billing = c.cyan(`${pageHost(s.url)}/dashboard/billing`);
   // Past subscription credit, check the wallet like any other call (owner, 16 Dec 2026).
   return walletReady(s, tier, billing);
 }
@@ -37603,7 +38608,8 @@ async function undoLastPatch(s) {
     return;
   }
   const prefix = String(pre.stdout).replace(/\r?\n$/, "").replace(/\/$/, "");
-  const git = (...more) => gitStdin(["-C", root, "apply", "-R", ...(prefix ? [`--directory=${prefix}`] : []), ...more], last.patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const fit = patchForFolder(root, prefix, last.patch);
+  const git = (...more) => gitStdin(["-C", root, "apply", "-R", ...(prefix ? [`--directory=${prefix}`] : []), ...fit.args, ...more], fit.patch, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const check = git("--check");
   if (check.status !== 0 || check.error) {
     console.log(`  ${c.red("✗")} the folder has changed since that change was applied, so it cannot be taken back as a whole. git said:\n  ${plainText(String(check.stderr)).trim()}\n  ${c.dim(`the patch is at ${keepPatch(last.patch, last.runId)} — git apply -R takes back what still matches`)}\n`);
@@ -37874,6 +38880,11 @@ async function runsOutputsCmd(args, flags, layout) {
     return 0;
   }
   const files = answer.files ?? [];
+  const run = files.length ? null : await remoteCall(url, flags, `/v1/projects/${enc(ws)}/runs/${enc(runId)}`).catch(() => null);
+  if (run && isLive(run)) {
+    console.log(`\n  ${c.dim(`${runId} has not ended (${plainText(String(run.status))}) — its files are listed when it does: \`foldrun logs ${runId} --to ${ws} --follow\` waits for it`)}\n`);
+    return 0;
+  }
   if (!files.length) {
     console.log(`\n  ${c.dim(`${runId} archived no files — its agents left nothing in outputs/`)}\n`);
     return 0;
@@ -38258,7 +39269,7 @@ async function usageCmd(flags) {
     }
     if (rows.length > top.length) console.log(`  ${c.dim(`and ${rows.length - top.length} more — --limit <n> shows more`)}`);
   }
-  console.log(`\n  ${c.dim("--days <n> for another window · --limit <n> rows by flow and by agent · --json for both documents · koder billing for the balance")}\n`);
+  console.log(`\n  ${c.dim("--days <n> for another window · --limit <n> rows by flow and by agent · --json for both documents · foldrun billing for the balance")}\n`);
   return 0;
 }
 
@@ -38495,7 +39506,7 @@ async function usageRatesCmd(flags) {
     // The one subscription's sizes (27 Nov 2026); the old platform plans
     // this listed are gone (FOL-396).
     const subs = cat.subscriptions ?? [];
-    if (subs.length) console.log(`\n  ${c.bold("plans")}  ${c.dim("`koder billing plans` for your allowance")}`);
+    if (subs.length) console.log(`\n  ${c.bold("plans")}  ${c.dim("`foldrun billing plans` for your allowance")}`);
     for (const p of subs) {
       console.log(`  ${d.plan?.id === p.id ? c.green("●") : c.dim("○")} ${pad(p.name, 8)} ${pad(`$${p.priceUsd}/mo`, 9)} ${typeof p.storageGb === "number" ? pad(`${p.storageGb} GB`, 8) : ""}`);
     }
@@ -38599,7 +39610,7 @@ async function billingVerbCmd(positional, flags) {
 
   if (verb === "statement") {
     const month = sub ?? new Date().toISOString().slice(0, 7);
-    if (!/^\d{4}-\d{2}$/.test(month)) throw new Error(`\`koder billing statement [YYYY-MM]\` — not "${month}"`);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`\`foldrun billing statement [YYYY-MM]\` — not "${month}"`);
     if (flags.csv === true) {
       const { bytes, name } = await remoteBytes(url, flags, `/v1/billing/statement?month=${month}&format=csv`, `statement ${month}`);
       if (typeof flags.file !== "string") {
@@ -38635,19 +39646,19 @@ async function billingVerbCmd(positional, flags) {
       if (w.email) console.log(`  receipts     ${w.email}`);
       // foldrun.ir (3 Nov 2026): paying with an Iranian card, in Toman.
       if (w.tomanTopUp?.url) console.log(`  in Toman     ${w.tomanTopUp.url}`);
-      console.log(`\n  ${c.dim("koder billing wallet set auto-top-up --threshold 10 --amount 50 · set auto-top-up off · set renew-from-card on|off")}\n`);
+      console.log(`\n  ${c.dim("foldrun billing wallet set auto-top-up --threshold 10 --amount 50 · set auto-top-up off · set renew-from-card on|off")}\n`);
       return 0;
     }
     // `wallet clear email`: no receipt or warning address (the page's
     // emptied field sends the same).
     if (sub === "clear") {
-      if (rest[0] !== "email") throw new Error("`koder billing wallet clear email` — no address for receipts and low-balance warnings; `wallet set auto-top-up off` turns the refill off");
+      if (rest[0] !== "email") throw new Error("`foldrun billing wallet clear email` — no address for receipts and low-balance warnings; `wallet set auto-top-up off` turns the refill off");
       await ownerOnly(() => remoteCall(url, flags, "/v1/billing/wallet", { method: "PUT", body: JSON.stringify({ email: null }) }), "changing the wallet");
       console.log(`\n  ${c.green("✓")} no receipt email — the low-balance warning has nowhere to go until one is set\n`);
       return 0;
     }
     if (sub !== "set" || !["auto-top-up", "email", "renew-from-card"].includes(rest[0])) {
-      throw new Error("`koder billing wallet set auto-top-up --threshold <usd> --amount <usd>` (or `off`), `wallet set renew-from-card on|off`, or `wallet set email <address>` (`wallet clear email` for none)");
+      throw new Error("`foldrun billing wallet set auto-top-up --threshold <usd> --amount <usd>` (or `off`), `wallet set renew-from-card on|off`, or `wallet set email <address>` (`wallet clear email` for none)");
     }
     let body;
     /** @type {{ enabled?: boolean, thresholdUsd: number, amountUsd: number } | null} */
@@ -38655,10 +39666,10 @@ async function billingVerbCmd(positional, flags) {
     if (rest[0] === "renew-from-card") {
       // FOL-452: a plan renewal the wallet cannot cover is paid from the
       // saved card for what is missing; off, a short wallet pauses the plan.
-      if (rest[1] !== "on" && rest[1] !== "off") throw new Error("`koder billing wallet set renew-from-card on|off` — whether the saved card pays what the wallet lacks at a plan renewal");
+      if (rest[1] !== "on" && rest[1] !== "off") throw new Error("`foldrun billing wallet set renew-from-card on|off` — whether the saved card pays what the wallet lacks at a plan renewal");
       body = { renewFromCard: rest[1] === "on" };
     } else if (rest[0] === "email") {
-      if (!rest[1]) throw new Error("`koder billing wallet set email <address>` — where receipts and low-balance warnings go");
+      if (!rest[1]) throw new Error("`foldrun billing wallet set email <address>` — where receipts and low-balance warnings go");
       body = { email: rest[1] };
     } else if (rest[1] === "off") {
       // Off keeps the threshold and the refill for next time, as the
@@ -38704,10 +39715,10 @@ async function billingVerbCmd(positional, flags) {
       console.log(`  ABN      ${d?.abn ?? c.dim("none")}`);
       console.log(`  address  ${addr(d?.address) ?? c.dim("unset")}`);
       console.log(`  ${c.dim(`${current.stripe ? (current.customer ? "on the Stripe customer" : "Stripe customer not made yet") : "Stripe not configured"}${current.tax ? " · Stripe Tax on" : ""}`)}`);
-      console.log(`\n  ${c.dim('koder billing details set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …')}\n`);
+      console.log(`\n  ${c.dim('foldrun billing details set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …')}\n`);
       return 0;
     }
-    if (sub !== "set") throw new Error("`koder billing details` shows them; `details set --name … --abn … --address … --email …` changes them");
+    if (sub !== "set") throw new Error("`foldrun billing details` shows them; `details set --name … --abn … --address … --email …` changes them");
     // --clear-address / --clear-email / --clear-abn: the PUT replaces the
     // details whole, so a field left out of it is gone.
     for (const k of ["address", "email", "abn"]) {
@@ -38749,9 +39760,9 @@ async function billingVerbCmd(positional, flags) {
     // Credit by hand is gone (FOL-94): the platform's POST /v1/billing
     // answers 404 to every caller. A customer adds credit through checkout;
     // the platform team credits an account from its console. Nothing is sent.
-    throw new Error("credit is not added by hand — `koder billing top-up <usd>` opens Stripe's checkout; for a credit from the platform, ask the platform organization");
+    throw new Error("credit is not added by hand — `foldrun billing top-up <usd>` opens Stripe's checkout; for a credit from the platform, ask the platform organization");
   }
-  throw new Error(`unknown billing verb "${verb}" — statement, invoices, wallet, details or portal (bare \`koder billing\` is the balance)`);
+  throw new Error(`unknown billing verb "${verb}" — statement, invoices, wallet, details or portal (bare \`foldrun billing\` is the balance)`);
 }
 
 /** The defaults a workspace's AGENTS.md sets, read from its source. */
@@ -38917,6 +39928,7 @@ async function workspaceCmd(positional, flags, layout) {
   let aboveOn = null;
 
   if (!verb) {
+    await projectThere(url, flags);
     const d = await workspaceDefaults(url, flags, ws);
     aboveOn = await accountEnforces(url, flags);
     show({ description: typeof d.description === "string" ? d.description : "", timezone: d.timezone ?? null, budget: d.budget ?? null, notify: d.notify ?? null, networkEnforce: d.network_enforce === true, compute: computeOfFile(d.compute) }, ws);
@@ -39372,7 +40384,7 @@ function limitFigure(kind, v, unit) {
  * @param {Record<string, any>} flags
  */
 async function accountLimitsCmd(url, rest, flags) {
-  if (rest.length) throw new Error("`foldrun organization limits` shows the plan's limits (--json for the figures) — they change with the plan: `koder billing plans`");
+  if (rest.length) throw new Error("`foldrun organization limits` shows the plan's limits (--json for the figures) — they change with the plan: `foldrun billing plans`");
   const r = await remoteCall(url, flags, "/v1/organization/limits");
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
@@ -39425,7 +40437,7 @@ async function accountLimitsCmd(url, rest, flags) {
     const since = (iso) => (iso ? ` since ${String(iso).slice(0, 10)}` : "");
     console.log(`  ${c.dim(ec.phase === "enforced" ? `end customers: a new one past your organization's limit is refused${since(ec.enforcedFrom)}; one already recorded never is — foldrun customers tracked` : `end customers are recorded${since(ec.recordingFrom)}, none refused yet — register the ones you serve: foldrun customers add <id…>`)}`);
   }
-  console.log(`\n  ${c.dim(offersPlans ? "* your plan · koder billing plans" : "* your account")}\n`);
+  console.log(`\n  ${c.dim(offersPlans ? "* your plan · foldrun billing plans" : "* your account")}\n`);
   return 0;
 }
 
@@ -39533,7 +40545,7 @@ async function onboardingCmd(flags) {
     console.log(JSON.stringify(o, null, 2));
     return 0;
   }
-  const base = String(appFor(url, flags)).replace(/\/$/, "");
+  const base = pageHost(url, flags);
   console.log(`\n  ${c.bold("Getting started")}  ${c.dim(`${o.done} of ${o.total}${o.complete ? " — all done" : ""}`)}\n`);
   for (const s of o.steps ?? []) {
     const mark = s.done ? c.green("✓") : s.id === o.next?.id ? c.yellow("→") : c.dim("○");
@@ -39614,10 +40626,13 @@ async function backupsCmd(positional, flags) {
     return 0;
   }
   const p = b.policy ?? {};
-  console.log(`\n  ${c.bold("Backups")}  ${c.dim(`${p.schedule ?? "—"} · the last ${p.keepLocal ?? "?"} kept on the server${p.keepOffsiteDays ? `, ${p.keepOffsiteDays} days off it` : ""}${p.encrypted ? " · encrypted before they leave the server" : ""}`)}`);
+  // The hosted platform makes no archives: its database and files are backed up as they are written.
+  const always = p.mode === "continuous";
+  if (always) console.log(`\n  ${c.bold("Backups")}  ${c.dim(`${p.schedule ?? "—"}${p.objectDays ? ` · a replaced or deleted file is kept ${p.objectDays} days` : ""}${p.encrypted ? " · encrypted" : ""}`)}`);
+  else console.log(`\n  ${c.bold("Backups")}  ${c.dim(`${p.schedule ?? "—"} · the last ${p.keepLocal ?? "?"} kept on the server${p.keepOffsiteDays ? `, ${p.keepOffsiteDays} days off it` : ""}${p.encrypted ? " · encrypted before they leave the server" : ""}`)}`);
   if (b.last) {
     console.log(`  last  ${when(b.last.at)}  ${b.last.verified ? c.green("verified") : c.yellow("not verified")}  ${b.last.offsite ? c.dim(`copied to ${b.last.offsite}`) : c.yellow("on the server only")}  ${b.last.encrypted ? c.green("encrypted") : c.yellow("not encrypted")}`);
-  } else {
+  } else if (!always) {
     console.log(`  ${c.dim("no snapshot recorded for this organization yet")}`);
   }
   if (b.backups?.length) {
@@ -39637,7 +40652,7 @@ async function backupsCmd(positional, flags) {
     console.log(`\n  ${c.dim("restore requests")}`);
     for (const r of b.requests.slice(0, 5)) console.log(`  ${when(r.at)}  ${r.what} · ${(r.project ?? r.workspace) ?? "all"} · to ${r.target}  ${c.dim(`${r.status} · ${r.by}`)}`);
   }
-  console.log(`\n  ${c.dim("runs, state/ and storage come back from a snapshot by the platform organization: foldrun backups request --what runs --at \"<when>\" [--to <project>]")}\n`);
+  console.log(`\n  ${c.dim("runs, state/ and storage are put back by the platform organization: foldrun backups request --what runs --at \"<when>\" [--to <project>]")}\n`);
   return 0;
 }
 
@@ -40133,6 +41148,7 @@ async function flowDraftCmd(positional, flags, layout) {
   const url = platformFor(flags, "flow draft");
   const ws = platformWorkspace(flags, layout, "flow draft");
   const existing = typeof flags.flow === "string" ? flags.flow : undefined;
+  const dry = flags["dry-run"] === true; // the draft itself writes nothing
   console.log(`\n  ${c.dim(`drafting in ${ws}${existing ? ` (redraft of ${existing})` : ""} — one model call, charged like a step…`)}`);
   const d = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/flows/draft`, { method: "POST", body: JSON.stringify({ description, ...(existing ? { flow: existing } : {}) }) }, { seconds: Math.max(timeoutSeconds(flags), 180) });
   /** @type {{ path: string, content: string, before: string | null, sha256?: string | null }[]} */
@@ -40144,14 +41160,14 @@ async function flowDraftCmd(positional, flags, layout) {
     await printDiff(f.path, f.before ?? "", f.content);
     console.log();
   }
-  for (const i of d.issues ?? []) console.log(`  ${i.level === "error" ? c.red("error") : c.amber(" warn")}  ${c.bold(i.where)}  ${i.message}`);
+  for (const i of d.issues ?? []) console.log(`  ${levelTag(i.level)}  ${c.bold(i.where)}  ${i.message}`);
   if ((d.issues ?? []).length) console.log();
   if (d.repaired) console.log(`  ${c.dim("the first answer had errors; the model was asked once more")}`);
   if (!files.length) {
     console.log(`  ${c.dim("the draft came back with no files")}\n`);
     return 1;
   }
-  if (flags["dry-run"] === true) {
+  if (dry) {
     console.log(`  ${c.dim("--dry-run: nothing saved")}\n`);
     return 0;
   }
@@ -40247,6 +41263,7 @@ async function assistantCmd(positional, flags, layout) {
   if ((sub === "show" || sub === "rm") && positional.length === 2 && /^c_[a-z0-9]{8,40}$/.test(positional[1])) {
     return sub === "show" ? assistantShowCmd(url, flags, positional[1]) : assistantRmCmd(url, flags, positional[1]);
   }
+  const dry = flags["dry-run"] === true; // an answer writes nothing: what it proposes is saved after
   // A kept conversation knows its workspace; --to may still say another.
   let ws = typeof flags.conversation === "string" && typeof flags.to !== "string" ? "" : platformWorkspace(flags, layout, "assistant");
   const first = positional.join(" ").trim();
@@ -40279,7 +41296,7 @@ async function assistantCmd(positional, flags, layout) {
       await printDiff(f.path, f.before ?? "", f.content);
       console.log();
     }
-    for (const i of issues) console.log(`  ${i.level === "error" ? c.red("error") : c.amber(" warn")}  ${c.bold(i.where)}  ${i.message}`);
+    for (const i of issues) console.log(`  ${levelTag(i.level)}  ${c.bold(i.where)}  ${i.message}`);
     if (issues.length) console.log();
   };
 
@@ -40381,7 +41398,7 @@ async function assistantCmd(positional, flags, layout) {
     await ask(first);
     const p = proposal();
     if (p && !flags.json) {
-      if (flags["dry-run"] === true) {
+      if (dry) {
         console.log(`  ${c.dim("--dry-run: no project created")}\n`);
         return 0;
       }
@@ -40394,7 +41411,7 @@ async function assistantCmd(positional, flags, layout) {
       return made ? 0 : 1;
     }
     if (!files.length || flags.json) return 0;
-    if (flags["dry-run"] === true) {
+    if (dry) {
       console.log(`  ${c.dim("--dry-run: nothing saved")}\n`);
       return 0;
     }
@@ -40572,7 +41589,10 @@ async function librarySkillsCmd(url, args, flags) {
   const version = (verb === "info" || verb === "rm") && second !== undefined ? segment(second) : "";
   let result;
   if (verb === "ls") {
-    result = await remoteCall(url, flags, `/v1/skills${suffix}`, { headers });
+    result = await remoteCall(url, flags, `/v1/skills${suffix}`, { headers }).catch((err) => {
+      // The platform asks for a header; what a person types is --to.
+      throw err instanceof HttpError && /anthropic-workspace-id/i.test(err.message) ? new Error("which project's skills? `foldrun library skills ls --to <project>`, or --organization for the shared library") : err;
+    });
   } else if (verb === "put" || verb === "publish") {
     const folder = verb === "put" ? first : second;
     if (!folder) throw new Error("library skills put <folder> or library skills publish <skill_id> <folder>");
@@ -40715,8 +41735,15 @@ async function libraryCmd(positional, flags) {
   }
   if (verb === "rm") {
     const { kind, rel } = split(spec);
+    const gone = noSuch(`library file: ${kind}/${rel}`, `foldrun library ls ${kind}`);
+    const listed = await teamShelfListing(url, flags, kind).catch(() => null);
+    // One row may stand for a folder (a tool, a skill) and not name every file under it, so what no row names is
+    // read before it is called missing.
+    const at = rel.replace(/\/+$/, "");
+    const listedHere = (/** @type {any} */ e) => [e.path, ...(Array.isArray(e.files) ? e.files : [])].some((f) => typeof f === "string" && (f === at || f.startsWith(`${at}/`)));
+    if (listed && !listed.entries.some(listedHere) && !(await readable(url, flags, `${teamShelfPath(kind)}?path=${enc(rel)}`))) throw gone;
     if (!(await sureToDelete(flags, "library rm", `library/${kind}/${rel} — every project that names it loses it`))) return 1;
-    await remoteCall(url, flags, teamShelfPath(kind), { method: "DELETE", body: JSON.stringify({ path: rel }) });
+    await removeThere(() => remoteCall(url, flags, teamShelfPath(kind), { method: "DELETE", body: JSON.stringify({ path: rel }) }), gone);
     console.log(`\n  ${c.green("✓")} removed library/${kind}/${rel}\n`);
     return 0;
   }
@@ -41028,7 +42055,7 @@ async function billingPlansCmd(verb, arg, flags) {
       // cannot spend the account's money (owner, 23 Nov 2026: best practice).
       // The page is where the owner does it, signed in: opened in a terminal.
       if (err instanceof HttpError && err.status === 403) {
-        const page = `${String(appFor(url)).replace(/\/+$/, "")}/dashboard/billing/plans`;
+        const page = `${pageHost(url)}/dashboard/billing/plans`;
         const opened = flags["no-browser"] === true || !process.stdout.isTTY ? false : await openInBrowser(page).catch(() => false);
         throw new Error(`${what} is the organization owner's, signed in to the dashboard — a key cannot change billing. ${opened ? "Opened" : "Open"} ${page}`);
       }
@@ -41081,7 +42108,7 @@ async function billingPlansCmd(verb, arg, flags) {
   };
   if (verb === "plans") {
     const sub = await readSub();
-    if (!sub) throw new Error("this platform sells no subscription (no billing here) — `koder billing` shows what it charges");
+    if (!sub) throw new Error("this platform sells no subscription (no billing here) — `foldrun billing` shows what it charges");
     const mine = sub.plan && sub.plan.status === "active" ? sub.plan : null;
     // A brand that sells no plan (owner, 15 Dec 2026; GET /v1/billing/coding-plan plansSold: false): the
     // wallet and pay as you go only, and a plan bought before runs to its end.
@@ -41105,12 +42132,12 @@ async function billingPlansCmd(verb, arg, flags) {
     }
     if (mine) {
       const next = mine.nextPlan && mine.nextPlan !== mine.plan ? `, then ${name(mine.nextPlan)}` : "";
-      console.log(`\n  ${!sold ? c.amber(`ends ${String(mine.periodEnd).slice(0, 10)} and is not renewed`) : mine.renew ? `renews ${String(mine.periodEnd).slice(0, 10)}${next}` : c.amber(`ends ${String(mine.periodEnd).slice(0, 10)} — \`koder billing plan resume\` keeps it`)}`);
+      console.log(`\n  ${!sold ? c.amber(`ends ${String(mine.periodEnd).slice(0, 10)} and is not renewed`) : mine.renew ? `renews ${String(mine.periodEnd).slice(0, 10)}${next}` : c.amber(`ends ${String(mine.periodEnd).slice(0, 10)} — \`foldrun billing plan resume\` keeps it`)}`);
       // Who pays the renewal (FOL-452): the wallet, the saved card for what
       // it lacks, or nobody yet.
       const r = sub.renewal;
       if (sold && mine.renew && r) {
-        console.log(`  ${pad("renewal", 14)} ${r.walletCovers ? `${usd(r.priceUsd)} from your wallet` : r.cardBackup ? `${usd(r.priceUsd)}: your wallet holds ${usd(sub.balanceUsd)}, your saved card pays the rest` : c.amber(`${usd(r.priceUsd)}, but your wallet holds ${usd(sub.balanceUsd)} and no card pays the rest — \`koder billing top-up <usd>\` before then`)}`);
+        console.log(`  ${pad("renewal", 14)} ${r.walletCovers ? `${usd(r.priceUsd)} from your wallet` : r.cardBackup ? `${usd(r.priceUsd)}: your wallet holds ${usd(sub.balanceUsd)}, your saved card pays the rest` : c.amber(`${usd(r.priceUsd)}, but your wallet holds ${usd(sub.balanceUsd)} and no card pays the rest — \`foldrun billing top-up <usd>\` before then`)}`);
       }
       const pc = sub.allowance?.credit;
       if (pc && typeof pc.usd === "number") console.log(`  ${pad("subscription credit", 14)} ${usd(pc.leftUsd)} left of ${usd(pc.usd)} ${c.dim(`· ${usd(pc.usedUsd)} spent · unused credit ends ${String(pc.endsAt).slice(0, 10)}`)}`);
@@ -41138,19 +42165,19 @@ async function billingPlansCmd(verb, arg, flags) {
     } else if (sub.entitlement?.kind !== "none") {
       console.log(`\n  ${c.amber("the subscription could not be read just now")} ${c.dim("— try again in a moment")}`);
     } else {
-      console.log(`\n  ${c.amber("no active subscription")} ${c.dim("— choose a plan or top up your wallet (`koder billing top-up <usd>`)")}`);
+      console.log(`\n  ${c.amber("no active subscription")} ${c.dim("— choose a plan or top up your wallet (`foldrun billing top-up <usd>`)")}`);
     }
     // Past the period's end and not renewed yet (FOL-452): no plan for now.
     const g = sub.renewal;
     if (!mine && g?.graceUntil) {
       const until = String(g.graceUntil).slice(0, 16).replace("T", " ");
-      console.log(`\n  ${g.state === "pending" ? c.amber(`your ${name(g.plan)} plan is renewing — the payment from your card is on its way`) : g.state === "failed" ? c.amber(`your ${name(g.plan)} plan could not renew: your wallet is short of ${usd(g.priceUsd)}. Top up by ${until} UTC (\`koder billing top-up <usd>\`) and it renews within the hour; after that it ends`) : c.dim(`your ${name(g.plan)} plan is due to renew and will within the hour`)}`);
+      console.log(`\n  ${g.state === "pending" ? c.amber(`your ${name(g.plan)} plan is renewing — the payment from your card is on its way`) : g.state === "failed" ? c.amber(`your ${name(g.plan)} plan could not renew: your wallet is short of ${usd(g.priceUsd)}. Top up by ${until} UTC (\`foldrun billing top-up <usd>\`) and it renews within the hour; after that it ends`) : c.dim(`your ${name(g.plan)} plan is due to renew and will within the hour`)}`);
     }
-    console.log(`\n  ${c.dim(sold ? "koder billing plan starter|pro|max|ultra · plan cancel · plan resume · limit <usd|none> · top-up <usd>" : "foldrun billing top-up <usd> · limit <usd|none> · card")}\n`);
+    console.log(`\n  ${c.dim(sold ? "foldrun billing plan starter|pro|max|ultra · plan cancel · plan resume · limit <usd|none> · top-up <usd>" : "foldrun billing top-up <usd> · limit <usd|none> · card")}\n`);
     return 0;
   }
   if (verb === "plan") {
-    if (!arg) throw new Error("`koder billing plan starter|pro|max|ultra`, `plan cancel` or `plan resume` — `billing plans` shows them");
+    if (!arg) throw new Error("`foldrun billing plan starter|pro|max|ultra`, `plan cancel` or `plan resume` — `billing plans` shows them");
     const sub = await readSub();
     if (!sub) throw new Error("this platform sells no subscription (no billing here)");
     const mine = sub.plan && sub.plan.status === "active" ? sub.plan : null;
@@ -41178,13 +42205,13 @@ async function billingPlansCmd(verb, arg, flags) {
         return 0;
       }
       const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/coding-plan", { method: "DELETE" }), "cancelling the subscription");
-      console.log(`\n  ${c.green("✓")} it stops on ${String(r.plan?.periodEnd ?? mine.periodEnd).slice(0, 10)} ${c.dim(sub.plansSold === false ? "— then the wallet pays as it goes" : "— `koder billing plan resume` undoes it until then")}\n`);
+      console.log(`\n  ${c.green("✓")} it stops on ${String(r.plan?.periodEnd ?? mine.periodEnd).slice(0, 10)} ${c.dim(sub.plansSold === false ? "— then the wallet pays as it goes" : "— `foldrun billing plan resume` undoes it until then")}\n`);
       return 0;
     }
     const want = arg === "resume" ? mine?.plan : arg;
-    if (arg === "resume" && !want) throw new Error("this organization has no subscription to resume — `koder billing plan pro` starts one");
+    if (arg === "resume" && !want) throw new Error("this organization has no subscription to resume — `foldrun billing plan pro` starts one");
     if (!SIZES.includes(String(want))) {
-      throw new Error(`"${arg}" is not sold any more — the subscriptions are \`koder billing plan starter\`, \`plan pro\`, \`plan max\` and \`plan ultra\``);
+      throw new Error(`"${arg}" is not sold any more — the subscriptions are \`foldrun billing plan starter\`, \`plan pro\`, \`plan max\` and \`plan ultra\``);
     }
     const price = sub.prices?.[want];
     if (price == null) throw new Error(`${name(want)} is not for sale here right now`);
@@ -41216,11 +42243,11 @@ async function billingPlansCmd(verb, arg, flags) {
       const body = { plan: want, ...(same ? { resume: true } : { maxUsd: Number(price) }), ...(mine ? { period: mine.periodEnd, from: mine.plan } : { from: "none" }) };
       r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/coding-plan", { method: "POST", body: JSON.stringify(body) }), "choosing a plan");
     } catch (err) {
-      if (err instanceof HttpError && err.status === 402 && /costs more than this purchase may charge/.test(err.message)) throw new Error("the price changed since it was shown — nothing was charged; `koder billing plans` shows it now");
-      if (err instanceof HttpError && err.status === 402) throw new Error(`${err.message} — \`koder billing top-up <usd>\` adds credit`);
+      if (err instanceof HttpError && err.status === 402 && /costs more than this purchase may charge/.test(err.message)) throw new Error("the price changed since it was shown — nothing was charged; `foldrun billing plans` shows it now");
+      if (err instanceof HttpError && err.status === 402) throw new Error(`${err.message} — \`foldrun billing top-up <usd>\` adds credit`);
       // Refused by the platform: this team's brand sells no plan (owner, 15 Dec 2026).
       if (err instanceof HttpError && err.status === 409 && (/** @type {any} */ (err).body?.notSold === true || /not sold for this (team|organization)/.test(err.message))) throw new Error(NOT_SOLD);
-      if (err instanceof HttpError && err.status === 409 && /still renews at Stripe/.test(err.message)) throw new Error(`${err.message.replace(/(?:foldrun|koder) billing plan cancel/, "`koder billing plan cancel`")}`);
+      if (err instanceof HttpError && err.status === 409 && /still renews at Stripe/.test(err.message)) throw new Error(`${err.message.replace(/(?:foldrun|koder) billing plan cancel/, "`foldrun billing plan cancel`")}`);
       throw err;
     }
     const p = r.plan ?? {};
@@ -41229,7 +42256,7 @@ async function billingPlansCmd(verb, arg, flags) {
   }
   if (verb === "limit") {
     const cap = arg === "none" ? null : typeof arg === "string" && /^\d+(\.\d{1,2})?$/.test(arg) ? Number(arg) : NaN;
-    if (cap !== null && !(cap >= 0.01 && cap <= 100_000)) throw new Error("`koder billing limit <usd|none>` — give dollars from 0.01 to 100000 or none to clear the monthly limit");
+    if (cap !== null && !(cap >= 0.01 && cap <= 100_000)) throw new Error("`foldrun billing limit <usd|none>` — give dollars from 0.01 to 100000 or none to clear the monthly limit");
     const before = await readSub();
     current(before);
     const per = before.extraUsage?.wallet ? "a month" : "a period";
@@ -41246,7 +42273,7 @@ async function billingPlansCmd(verb, arg, flags) {
   }
   if (verb === "top-up") {
     const amount = Number(arg);
-    if (!(amount > 0)) throw new Error("`koder billing top-up <usd>` — how much to add, any amount from the platform's least ($5 by default), e.g. 25");
+    if (!(amount > 0)) throw new Error("`foldrun billing top-up <usd>` — how much to add, any amount from the platform's least ($5 by default), e.g. 25");
     const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/checkout", { method: "POST", body: JSON.stringify({ usd: amount }) }), "a top-up");
     return follow(r.url, `a ${usd(amount)} top-up`);
   }
@@ -43379,7 +44406,7 @@ async function billingInvoicesCmd(flags) {
     console.log(`  ${day(r.t)}  ${pad(`+${fmtUsd(Number(r.usd ?? 0), 2)}`, 10)} ${r.label ?? ""}`);
     console.log(`              ${r.receiptUrl ? c.dim(r.receiptUrl) : c.dim("no receipt — not paid by card")}`);
   }
-  console.log(`\n  ${c.dim("a month's statement: koder billing statement [YYYY-MM] (--csv)")}\n`);
+  console.log(`\n  ${c.dim("a month's statement: foldrun billing statement [YYYY-MM] (--csv)")}\n`);
   return 0;
 }
 
@@ -43541,6 +44568,7 @@ export async function run(command, positional, flags, workspace, layout) {
       if (positional[0] === "rates") return usageRatesCmd(flags);
       if (positional[0] === "budget") return usageBudgetCmd(flags);
       if (positional[0] === "members") return usageMembersCmd(flags);
+      if (positional[0] !== undefined) throw unknownVerb("usage", positional[0], ["compute", "meters", "rates", "budget", "members"]);
       return usageCmd(flags);
     case "project":
       if (positional[0] === "move") return projectMoveCmd(positional.slice(1), flags);
@@ -43610,7 +44638,11 @@ export async function run(command, positional, flags, workspace, layout) {
         }
         return assistantCmd([`Doctor: why did run ${positional[1]} fail, and how do I fix it?`], flags, layout);
       }
-      return flags.local === true ? logsCmd(positional, flags, layout) : runsCmd(flags, layout);
+      if (flags.local === true) return logsCmd(positional, flags, layout);
+      if (positional[0] !== undefined && !["ls", "list"].includes(positional[0])) {
+        throw /^run-|\d{4}/.test(positional[0]) ? new Error(`\`foldrun report ${plainText(positional[0])}\` shows one run; \`foldrun runs\` lists them`) : unknownVerb("runs", positional[0], ["ls", "rm", "outputs", "views", "doctor"]);
+      }
+      return runsCmd(flags, layout);
     case "approvals":
       return approvalsCmd(flags);
     case "issues":
@@ -43667,7 +44699,7 @@ export async function run(command, positional, flags, workspace, layout) {
     case "billing":
       return noBillingSaid(flags, () => {
         if (positional[0] === "invoices") return billingInvoicesCmd(flags);
-        if (positional[0] === "limit" && positional.length > 2) throw new Error("expected `koder billing limit <usd|none>`");
+        if (positional[0] === "limit" && positional.length > 2) throw new Error("expected `foldrun billing limit <usd|none>`");
         if (["plans", "plan", "limit", "top-up", "card"].includes(positional[0])) return billingPlansCmd(positional[0], positional[1], flags);
         return positional.length ? billingVerbCmd(positional, flags) : billingCmd(flags);
       });
@@ -43801,8 +44833,104 @@ function gitStdin(args, bytes, opts) {
   }
 }
 
+/**
+ * `foldrun generate <format> <file> --here`: the file made by the platform and saved in this folder, no project
+ * named. What Claude Code's /slides and /design run, on the key it runs on. The file it is made from stays here and
+ * is what gets edited; a picture it names by path goes with it.
+ * @param {string} format @param {string[]} sources @param {Record<string,any>} flags
+ */
+async function generateHere(format, sources, flags) {
+  const [source] = sources;
+  if (!format || sources.length !== 1) throw new Error("foldrun generate <format> <file> --here [--as <file>] [--template <name>] [--replace]");
+  if (flags.to !== undefined || flags.from !== undefined) throw new Error("--here saves the file in this folder: leave out --to and --from");
+  if (format === "zip") throw new Error("a .zip of files on this computer is made here for free: use zip or tar");
+  if (flags.as !== undefined && (typeof flags.as !== "string" || !flags.as.trim())) throw new Error("--as needs a filename, e.g. --as talk.pptx");
+  const { generateName, generateSource } = await import("@foldrun/core/generate-source");
+  const out = path.resolve(flags.as ?? `${path.parse(source).name}.${format}`);
+  const name = path.basename(out);
+  if (!generateName(name, format)) throw new Error(`${name} is not a name for a ${format} file: letters, digits, spaces, dots and dashes, ending in .${format}`);
+  // Claude Code may run this without asking, so it reads and writes this folder alone: not a key elsewhere, not
+  // somebody's file elsewhere. By name before anything is looked at, then where its links lead.
+  const here = fs.realpathSync(process.cwd());
+  const within = (/** @type {string} */ at, /** @type {string} */ dir) => { const rel = path.relative(dir, at); return rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel); };
+  const real = (/** @type {string} */ at) => { try { return fs.realpathSync(at); } catch { return at; } };
+  const from = path.resolve(source.replace(/(\.html?)#[\w-]+$/i, "$1"));
+  for (const at of [from, out]) {
+    if (!within(at, process.cwd()) && !within(at, here)) throw new Error(`${plainText(at)} is outside this folder: --here reads and saves in the folder it runs in`);
+    const lands = at === out ? path.join(real(path.dirname(at)), path.basename(at)) : real(at);
+    if (!within(lands, here)) throw new Error(`${plainText(at)} is a link out of this folder`);
+  }
+  if (out === from) throw new Error("that would write over the file it is made from: give another name with --as");
+  if (!fs.existsSync(path.dirname(out))) throw new Error(`there is no folder ${path.dirname(out)}`);
+  if (flags.replace !== true && fs.existsSync(out)) throw new Error(`${name} is already there: give another name with --as, or --replace to write over it`);
+  const door = claudeDoor();
+  if (!door.base || !door.key) throw new Error(`Claude Code is not set up with ${wordsBrand().name} on this computer, so there is no key to make the file with`);
+  const input = { format, name, ...(flags.template === undefined ? {} : { template: flags.template }), ...generateSource(source, here) };
+  const seconds = explicitTimeout(flags) ?? 360;
+  /** @param {Record<string, unknown>} options */
+  const ask = async (options) => {
+    const body = JSON.stringify({ input, options });
+    /** @type {any} */
+    let got;
+    let res;
+    try {
+      for (let tries = 0; ; tries++) {
+        // Kept alive: the first file after a quiet time waits for the engine to start.
+        res = await fetch(`${door.base}/v1/generate`, { method: "POST", redirect: "error", headers: { "content-type": "application/json", "x-api-key": door.key, "user-agent": USER_AGENT, "foldrun-keepalive": "json" }, body, signal: AbortSignal.timeout(seconds * 1000) });
+        got = await res.json().catch(() => null);
+        // Others are being made: refused before anything is charged, and it says how long to wait.
+        const wait = Number(res.headers.get("retry-after"));
+        if (tries >= 5 || ![429, 503].includes(res.status) || !(wait > 0 && wait <= 20)) break;
+        await sleep(wait * 1000);
+      }
+    } catch (err) {
+      throw new Error(`${name} was not made: ${explain(err)}. Try again`);
+    }
+    if (!res.ok || got?.error || !got?.result) throw new Error(`${name} was not made: ${plainText(String(got?.error?.message ?? `the service answered ${res.status}`)).slice(0, 600)}`);
+    return got.result;
+  };
+  // The price first, then the file at no more than it.
+  const quoted = await ask({ quote: true });
+  const { usd, base64, size } = flags["dry-run"] ? quoted : await ask({ max_usd: quoted.usd });
+  const credits = await fileCredits(door.base, usd);
+  if (flags["dry-run"]) {
+    console.log(flags.json ? JSON.stringify({ name, usd }) : `${name} would cost ${credits}`);
+    return 0;
+  }
+  const bytes = Buffer.from(String(base64 ?? ""), "base64");
+  if (!bytes.length || bytes.length !== size) throw new Error(`${name} did not arrive whole. Try again`);
+  const saved = saveMade(out, bytes, flags.replace === true);
+  const busy = saved === out ? "" : `${name} could not be written over (it may be open in another program), so this is a new file.\n`;
+  console.log(flags.json ? JSON.stringify({ wrote: saved, size, usd }) : `${busy}Saved ${saved} · ${Math.max(1, Math.round(size / 1024))} KB · ${credits}`);
+  return 0;
+}
+
+/** A paid file onto the disk, whole or not at all. One held open in PowerPoint on Windows cannot be written over: the
+ *  new one is kept beside it. @param {string} out @param {Buffer} bytes @param {boolean} replace */
+function saveMade(out, bytes, replace) {
+  const { dir, name, ext } = path.parse(out);
+  const beside = path.join(dir, `${name}-${Date.now().toString(36)}${ext}`);
+  fs.writeFileSync(beside, bytes, { flag: "wx" });
+  if (!replace && fs.existsSync(out)) return beside;
+  try {
+    fs.renameSync(beside, out);
+    return out;
+  } catch {
+    return beside;
+  }
+}
+
+/** A price as the person sees it: credits, at the rate the platform names. @param {string} base @param {number} usd */
+async function fileCredits(base, usd) {
+  const { ask } = await import("./claude-commands.mjs");
+  const pricing = await ask(`${base}/v1/pricing`, { userAgent: USER_AGENT });
+  const unit = Number(/** @type {any} */ (pricing?.body)?.creditUsd);
+  return unit > 0 ? `${Number((usd / unit).toFixed(2))} credits` : `$${usd}`;
+}
+
 /** @param {string[]} positional @param {Record<string,any>} flags @param {any} layout */
 async function generateCmd([format, ...sources], flags, layout) {
+  if (flags.here === true) return generateHere(format, sources, flags);
   if (!format || (flags.from !== undefined ? typeof flags.from !== "string" || sources.length : !sources.length || (format !== "zip" && sources.length !== 1)))
     throw new Error("foldrun generate <format> <file>... --to <project> (or --from <storage-path> instead of local files)");
   if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim()))
@@ -43816,14 +44944,14 @@ async function generateCmd([format, ...sources], flags, layout) {
   const body = {format,name,template:flags.template};
   if (flags.from) body.path = flags.from;
   else {
-    if (sources.length > 100 || sources.reduce((n,f) => n + fs.statSync(f).size, 0) > 4*1024*1024)
+    if (sources.length > 100 || sources.reduce((n,f) => n + fs.statSync(f.replace(/(\.html?)#[\w-]+$/i, "$1")).size, 0) > 4*1024*1024)
       throw new Error("Generate accepts up to 100 files and a 4 MiB JSON request.");
     if (format === "zip") body.files = sources.map(f => ({name:path.basename(f),base64:fs.readFileSync(f,"base64")}));
     else {
-      const text = new TextDecoder("utf-8",{fatal:true}).decode(fs.readFileSync(sources[0]));
-      if (/\.json$/i.test(sources[0])) body.spec = JSON.parse(text);
-      else if (/\.svg$/i.test(sources[0])) body.spec = {svg:text};
-      else body.markdown = text;
+      const { generateSource } = await import("@foldrun/core/generate-source");
+      // A spec, a page or a drawing goes with its pictures; anything else is text.
+      if (/\.(json|svg|html?(#[\w-]+)?)$/i.test(sources[0])) Object.assign(body, generateSource(sources[0], path.dirname(path.resolve(sources[0]))));
+      else body.markdown = new TextDecoder("utf-8",{fatal:true}).decode(fs.readFileSync(sources[0]));
     }
   }
   /** @param {Record<string,unknown>} options */

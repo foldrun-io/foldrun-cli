@@ -280,8 +280,21 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
+  koder gateway status        the key, plan and address Claude Code uses on this computer, and whether the service is up; /status in Claude Code shows the same
+  koder gateway upgrade       the larger plans, where they are sold, and the page to top up on; /upgrade and /usage-credits in Claude Code show the same
+  koder gateway limits        whether something is used up now, when it opens again and the other ways to go on; /rate-limit-options in Claude Code shows the same
+  koder gateway privacy       where to read what is kept and to see who has access; /privacy-settings in Claude Code shows the same
+  koder gateway feedback "<what happened>"  send a report about Claude Code on foldrun, with the versions and nothing else; /feedback and /bug in Claude Code do the same
+  koder gateway login         sign in again and give Claude Code a new key; /login in Claude Code does the same
+  koder gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
+  koder gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
+  koder gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
+  koder gateway cloud motion <name> [file]...  a short video made in the cloud from a brief on stdin and your own pictures or sound; `wait` saves it in this folder; /motion in Claude Code
+  koder gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  koder gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+  koder generate <format> <file> --here  the same with no project: a deck (.json), a page (.html), a drawing (.svg) or Markdown in, the file saved in this folder, on the key Claude Code runs on. --as <file>, --template default|dark|editorial|bold for a deck, --replace to write over the last one, --dry-run for the price; /slides, /design and /whiteboard in Claude Code run it
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -790,8 +803,21 @@ Signing in
   foldrun gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   foldrun gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   foldrun gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
+  foldrun gateway status        the key, plan and address Claude Code uses on this computer, and whether the service is up; /status in Claude Code shows the same
+  foldrun gateway upgrade       the larger plans, where they are sold, and the page to top up on; /upgrade and /usage-credits in Claude Code show the same
+  foldrun gateway limits        whether something is used up now, when it opens again and the other ways to go on; /rate-limit-options in Claude Code shows the same
+  foldrun gateway privacy       where to read what is kept and to see who has access; /privacy-settings in Claude Code shows the same
+  foldrun gateway feedback "<what happened>"  send a report about Claude Code on foldrun, with the versions and nothing else; /feedback and /bug in Claude Code do the same
+  foldrun gateway login         sign in again and give Claude Code a new key; /login in Claude Code does the same
+  foldrun gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
+  foldrun gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
+  foldrun gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
+  foldrun gateway cloud motion <name> [file]...  a short video made in the cloud from a brief on stdin and your own pictures or sound; `wait` saves it in this folder; /motion in Claude Code
+  foldrun gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  foldrun gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   foldrun gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   foldrun generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+  foldrun generate <format> <file> --here  the same with no project: a deck (.json), a page (.html), a drawing (.svg) or Markdown in, the file saved in this folder, on the key Claude Code runs on. --as <file>, --template default|dark|editorial|bold for a deck, --replace to write over the last one, --dry-run for the price; /slides, /design and /whiteboard in Claude Code run it
   foldrun text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   foldrun talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   foldrun a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -1359,8 +1385,21 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
+  koder gateway status        the key, plan and address Claude Code uses on this computer, and whether the service is up; /status in Claude Code shows the same
+  koder gateway upgrade       the larger plans, where they are sold, and the page to top up on; /upgrade and /usage-credits in Claude Code show the same
+  koder gateway limits        whether something is used up now, when it opens again and the other ways to go on; /rate-limit-options in Claude Code shows the same
+  koder gateway privacy       where to read what is kept and to see who has access; /privacy-settings in Claude Code shows the same
+  koder gateway feedback "<what happened>"  send a report about Claude Code on foldrun, with the versions and nothing else; /feedback and /bug in Claude Code do the same
+  koder gateway login         sign in again and give Claude Code a new key; /login in Claude Code does the same
+  koder gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
+  koder gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
+  koder gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
+  koder gateway cloud motion <name> [file]...  a short video made in the cloud from a brief on stdin and your own pictures or sound; `wait` saves it in this folder; /motion in Claude Code
+  koder gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  koder gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+  koder generate <format> <file> --here  the same with no project: a deck (.json), a page (.html), a drawing (.svg) or Markdown in, the file saved in this folder, on the key Claude Code runs on. --as <file>, --template default|dark|editorial|bold for a deck, --replace to write over the last one, --dry-run for the price; /slides, /design and /whiteboard in Claude Code run it
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -1939,6 +1978,18 @@ Options:
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
+  koder gateway status        the key, plan and address Claude Code uses on this computer, and whether the service is up; /status in Claude Code shows the same
+  koder gateway upgrade       the larger plans, where they are sold, and the page to top up on; /upgrade and /usage-credits in Claude Code show the same
+  koder gateway limits        whether something is used up now, when it opens again and the other ways to go on; /rate-limit-options in Claude Code shows the same
+  koder gateway privacy       where to read what is kept and to see who has access; /privacy-settings in Claude Code shows the same
+  koder gateway feedback "<what happened>"  send a report about Claude Code on foldrun, with the versions and nothing else; /feedback and /bug in Claude Code do the same
+  koder gateway login         sign in again and give Claude Code a new key; /login in Claude Code does the same
+  koder gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
+  koder gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
+  koder gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
+  koder gateway cloud motion <name> [file]...  a short video made in the cloud from a brief on stdin and your own pictures or sound; `wait` saves it in this folder; /motion in Claude Code
+  koder gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  koder gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
 
 `koder --help` for everything.
@@ -1946,6 +1997,7 @@ Options:
 === koder help generate (exit 0)
 
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+  koder generate <format> <file> --here  the same with no project: a deck (.json), a page (.html), a drawing (.svg) or Markdown in, the file saved in this folder, on the key Claude Code runs on. --as <file>, --template default|dark|editorial|bold for a deck, --replace to write over the last one, --dry-run for the price; /slides, /design and /whiteboard in Claude Code run it
 
 `koder --help` for everything.
 
@@ -2226,8 +2278,21 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
+  koder gateway status        the key, plan and address Claude Code uses on this computer, and whether the service is up; /status in Claude Code shows the same
+  koder gateway upgrade       the larger plans, where they are sold, and the page to top up on; /upgrade and /usage-credits in Claude Code show the same
+  koder gateway limits        whether something is used up now, when it opens again and the other ways to go on; /rate-limit-options in Claude Code shows the same
+  koder gateway privacy       where to read what is kept and to see who has access; /privacy-settings in Claude Code shows the same
+  koder gateway feedback "<what happened>"  send a report about Claude Code on foldrun, with the versions and nothing else; /feedback and /bug in Claude Code do the same
+  koder gateway login         sign in again and give Claude Code a new key; /login in Claude Code does the same
+  koder gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
+  koder gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
+  koder gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
+  koder gateway cloud motion <name> [file]...  a short video made in the cloud from a brief on stdin and your own pictures or sound; `wait` saves it in this folder; /motion in Claude Code
+  koder gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  koder gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+  koder generate <format> <file> --here  the same with no project: a deck (.json), a page (.html), a drawing (.svg) or Markdown in, the file saved in this folder, on the key Claude Code runs on. --as <file>, --template default|dark|editorial|bold for a deck, --replace to write over the last one, --dry-run for the price; /slides, /design and /whiteboard in Claude Code run it
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -2772,8 +2837,21 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
+  koder gateway status        the key, plan and address Claude Code uses on this computer, and whether the service is up; /status in Claude Code shows the same
+  koder gateway upgrade       the larger plans, where they are sold, and the page to top up on; /upgrade and /usage-credits in Claude Code show the same
+  koder gateway limits        whether something is used up now, when it opens again and the other ways to go on; /rate-limit-options in Claude Code shows the same
+  koder gateway privacy       where to read what is kept and to see who has access; /privacy-settings in Claude Code shows the same
+  koder gateway feedback "<what happened>"  send a report about Claude Code on foldrun, with the versions and nothing else; /feedback and /bug in Claude Code do the same
+  koder gateway login         sign in again and give Claude Code a new key; /login in Claude Code does the same
+  koder gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
+  koder gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
+  koder gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
+  koder gateway cloud motion <name> [file]...  a short video made in the cloud from a brief on stdin and your own pictures or sound; `wait` saves it in this folder; /motion in Claude Code
+  koder gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  koder gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+  koder generate <format> <file> --here  the same with no project: a deck (.json), a page (.html), a drawing (.svg) or Markdown in, the file saved in this folder, on the key Claude Code runs on. --as <file>, --template default|dark|editorial|bold for a deck, --replace to write over the last one, --dry-run for the price; /slides, /design and /whiteboard in Claude Code run it
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -3631,8 +3709,21 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
+  koder gateway status        the key, plan and address Claude Code uses on this computer, and whether the service is up; /status in Claude Code shows the same
+  koder gateway upgrade       the larger plans, where they are sold, and the page to top up on; /upgrade and /usage-credits in Claude Code show the same
+  koder gateway limits        whether something is used up now, when it opens again and the other ways to go on; /rate-limit-options in Claude Code shows the same
+  koder gateway privacy       where to read what is kept and to see who has access; /privacy-settings in Claude Code shows the same
+  koder gateway feedback "<what happened>"  send a report about Claude Code on foldrun, with the versions and nothing else; /feedback and /bug in Claude Code do the same
+  koder gateway login         sign in again and give Claude Code a new key; /login in Claude Code does the same
+  koder gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
+  koder gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
+  koder gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
+  koder gateway cloud motion <name> [file]...  a short video made in the cloud from a brief on stdin and your own pictures or sound; `wait` saves it in this folder; /motion in Claude Code
+  koder gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  koder gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+  koder generate <format> <file> --here  the same with no project: a deck (.json), a page (.html), a drawing (.svg) or Markdown in, the file saved in this folder, on the key Claude Code runs on. --as <file>, --template default|dark|editorial|bold for a deck, --replace to write over the last one, --dry-run for the price; /slides, /design and /whiteboard in Claude Code run it
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -4166,8 +4257,21 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
+  koder gateway status        the key, plan and address Claude Code uses on this computer, and whether the service is up; /status in Claude Code shows the same
+  koder gateway upgrade       the larger plans, where they are sold, and the page to top up on; /upgrade and /usage-credits in Claude Code show the same
+  koder gateway limits        whether something is used up now, when it opens again and the other ways to go on; /rate-limit-options in Claude Code shows the same
+  koder gateway privacy       where to read what is kept and to see who has access; /privacy-settings in Claude Code shows the same
+  koder gateway feedback "<what happened>"  send a report about Claude Code on foldrun, with the versions and nothing else; /feedback and /bug in Claude Code do the same
+  koder gateway login         sign in again and give Claude Code a new key; /login in Claude Code does the same
+  koder gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
+  koder gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
+  koder gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
+  koder gateway cloud motion <name> [file]...  a short video made in the cloud from a brief on stdin and your own pictures or sound; `wait` saves it in this folder; /motion in Claude Code
+  koder gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  koder gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+  koder generate <format> <file> --here  the same with no project: a deck (.json), a page (.html), a drawing (.svg) or Markdown in, the file saved in this folder, on the key Claude Code runs on. --as <file>, --template default|dark|editorial|bold for a deck, --replace to write over the last one, --dry-run for the price; /slides, /design and /whiteboard in Claude Code run it
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -4927,8 +5031,21 @@ Signing in
   koder gateway batches delete <id> [--yes]   delete an ended batch and its results and print the deletion receipt
   koder gateway batches results <id> [--out <file>]  download an ended batch as JSONL to stdout or a file
   koder gateway usage         the credits left, and any limits and when they reset, for the key Claude Code uses on this computer; /usage in Claude Code shows the same (GET /v1/usage)
+  koder gateway status        the key, plan and address Claude Code uses on this computer, and whether the service is up; /status in Claude Code shows the same
+  koder gateway upgrade       the larger plans, where they are sold, and the page to top up on; /upgrade and /usage-credits in Claude Code show the same
+  koder gateway limits        whether something is used up now, when it opens again and the other ways to go on; /rate-limit-options in Claude Code shows the same
+  koder gateway privacy       where to read what is kept and to see who has access; /privacy-settings in Claude Code shows the same
+  koder gateway feedback "<what happened>"  send a report about Claude Code on foldrun, with the versions and nothing else; /feedback and /bug in Claude Code do the same
+  koder gateway login         sign in again and give Claude Code a new key; /login in Claude Code does the same
+  koder gateway logout        take foldrun's address, key, commands and models out of Claude Code's settings on this computer; /logout in Claude Code does the same
+  koder gateway cloud start "<task>" | wait <job id> | list  a task on a copy of this folder in the cloud, its answer, and the latest jobs; /cloud and /teleport in Claude Code
+  koder gateway cloud review [base]  a deep review in the cloud of what changed since that branch or commit (the main branch when none is given); /ultrareview in Claude Code
+  koder gateway cloud motion <name> [file]...  a short video made in the cloud from a brief on stdin and your own pictures or sound; `wait` saves it in this folder; /motion in Claude Code
+  koder gateway cloud schedule <name> "<cron>" <time zone> | unschedule <name> [--to <project>]  the task on stdin, in the cloud at set times; /schedule in Claude Code
+  koder gateway cloud projects | project <name> | github  the project cloud jobs run in, and the address that connects GitHub; /remote-env and /web-setup in Claude Code
   koder gateway status-line   Claude Code's status line: with the session Claude Code sends on stdin, the model, context and plan bars, tokens, cache, the key's spend and limits, repo and folder (ASCII, every OS; NO_COLOR for no colour); with no session, the one spend line (asks the gateway; kept 10 s, --cache <s>)
   koder generate <format> <file>... --to <project>  create a file in project storage from Markdown, a JSON spec, SVG or ZIP inputs (txt md csv json zip docx pptx xlsx pdf svg png). --as <filename>, --template default, --dry-run for a quote, --json. Use --from <storage-path> instead of local files for a stored source.
+  koder generate <format> <file> --here  the same with no project: a deck (.json), a page (.html), a drawing (.svg) or Markdown in, the file saved in this folder, on the key Claude Code runs on. --as <file>, --template default|dark|editorial|bold for a deck, --replace to write over the last one, --dry-run for the price; /slides, /design and /whiteboard in Claude Code run it
   koder text <file>       a local file as text: uploads it to the platform, which reads it — a PDF or scan (OCR in Persian or English), a Word, sheet or slide file, a recording — and prints the text (--lang fa|en|auto, --ocr auto|always|never, --engine docling, --out <path> or -o <path>, --json, --wait <s>); a long job is polled until it ends
   koder talk              speak a prompt: records the microphone until you stop talking, foldrun's own Whisper turns it into text (Persian with the Persian model), prints the words — Claude Code's /talk runs it (--lang auto|fa|en…, --max <s> up to 120, --silence <s>, --file <audio or video> instead of the mic, --mic <name>, --plain, --json; the gateway key from ANTHROPIC_AUTH_TOKEN or --url/--key)
   koder a2a ls --to <ws>  what a project serves over A2A: each flow's a2a:, card and endpoint URLs, its A2A keys (admins), recent tasks and the key that asked (--json)
@@ -5314,7 +5431,7 @@ Options:
 
 === koder gateway (wrong word) (exit 1)
 
-  foldrun gateway status-line | usage | batches — see foldrun gateway --help
+  foldrun gateway status-line | usage | status | upgrade | limits | privacy | feedback | login | logout | cloud | batches — see foldrun gateway --help
 
 
 === koder keys (not signed in) (exit 1)

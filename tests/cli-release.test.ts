@@ -87,7 +87,7 @@ test("the CLI imports only what @foldrun/core declares public", async (t) => {
   }
   const api = pkg.foldrun?.publicApi;
   if (!api) return t.skip(`@foldrun/core ${pkg.version} predates the declared public API`);
-  const files = ["bin", "src"].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).map((f) => path.join(ROOT, d, f)));
+  const files = ["bin", "src"].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith(".mjs")).map((f) => path.join(ROOT, d, f)));
   const used = new Set<string>();
   for (const f of files) {
     for (const m of fs.readFileSync(f, "utf8").matchAll(/["']@foldrun\/core(\/[\w.-]+)?["']/g)) used.add(m[1] ? `.${m[1]}` : ".");
