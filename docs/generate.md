@@ -14,7 +14,7 @@ foldrun generate png --from charts/chart.svg --as chart.png --to studio
 
 ## Inputs
 
-Send `POST /v1/projects/{project}/storage/generate` with project write access. Use a new filename including its extension, without directories. The API defaults to `output.<format>`. Supply exactly one of `markdown`, `spec`, `files` or a stored source `path`. The CLI and dashboard read a JSON file as the spec itself, an SVG drawing as `spec.svg`, an HTML page as `spec.html`, and other text as Markdown. ZIP takes the original bytes.
+Send `POST /v1/projects/{project}/storage/generate` with project write access. Use a new filename, without directories; a missing extension is added. The API defaults to `output.<format>`. Supply exactly one of `markdown`, `spec`, `files` or a stored source `path`. The CLI and dashboard read a JSON file as the spec itself, an SVG drawing as `spec.svg`, an HTML page as `spec.html`, and other text as Markdown. ZIP takes the original bytes.
 
 ```json
 {"format":"pptx","name":"review.pptx","template":"default","spec":{"slides":[{"title":"Week 1","body":"Three orders shipped."}]},"quote":true}
