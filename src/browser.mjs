@@ -991,9 +991,15 @@ async function probe(ctx, args, look = "") {
   }
 }
 
+const WAIT_FIELDS = /** @type {any} */ (TOOLS.find((t) => t.name === "browser_wait_for_person")).inputSchema.properties;
+
 const CLOSED = "the person closed the Chrome window — ask them whether they finished, then browser_open the page again (logins they made are kept)";
 
 async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
+  // Claude Desktop calls a tool before it has read its fields: it sent `message`, and the bar said only "Your turn:
+  // your part" (25 Dec 2026). Another field is not used as the reason: it may hold a name or a password, and the page
+  // can read the bar.
+  if (typeof args.reason !== "string" || !args.reason.trim()) return textResult(`browser_wait_for_person needs reason: ${WAIT_FIELDS.reason.description}. Nothing was shown to the person yet; call it again with a reason.`, true);
   const timeout = Math.min(900, Math.max(15, Number(args.timeout_seconds) || 300)) * 1000;
   if (!(await windowOpen(ctx.paths))) return textResult("the Chrome window is not open — browser_open the page to hand over first", true);
   // The page's own bar says whose turn it is: the program's label would say "done — waiting for the next step" there.
@@ -1015,7 +1021,7 @@ async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
   const shown = windowSetting(ctx.paths) !== "hidden";
   if (shown) await toFront(ctx.paths, first.url, raise);
   const start = first.url;
-  const reason = args.reason ?? "their part";
+  const { reason } = args;
   let last = first;
   const deadline = now() + timeout;
   while (now() < deadline) {
@@ -1037,7 +1043,7 @@ async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
     if (how) return over(p, `${how} (${reason}) — on ${p.url}`);
   }
   if (last.turn) await runBrowse(quiet, ["--live", "true", "--actions", JSON.stringify([{ eval: end }])], { timeoutMs: 30_000 });
-  return textResult(`still waiting after ${Math.round(timeout / 1000)}s for: ${args.reason ?? "the person"}. So far ${turnDid(last.turn)}; the page is ${last.url}.${shown ? "" : " The window is set to run hidden, so they cannot see it: `foldrun browser window shown`, then open the page again."} Ask them in the chat whether they are done or stuck; call this again to keep waiting.`);
+  return textResult(`still waiting after ${Math.round(timeout / 1000)}s for: ${reason}. So far ${turnDid(last.turn)}; the page is ${last.url}.${shown ? "" : " The window is set to run hidden, so they cannot see it: `foldrun browser window shown`, then open the page again."} Ask them in the chat whether they are done or stuck; call this again to keep waiting.`);
 }
 
 /** The window in front of the other programs, on the tab the person is asked to use. Never fails. */

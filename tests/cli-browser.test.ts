@@ -859,6 +859,10 @@ test("browser_wait_for_person: says whose turn it is on the page, sees what they
   // A page that runs no script of ours (a PDF): the address still counts, and nothing is claimed about the person.
   assert.match(await w.wait({}, [{ noScript: true }, { noScript: true, url: "https://a.example/2" }]), /now on https:\/\/a\.example\/2/);
   assert.match(await w.wait({}, [{ noScript: true }]), /could not be seen/);
+  // Another field in place of reason (it held a password, 25 Dec 2026): asked again, and nothing of it reaches the page.
+  const before = w.calls().length;
+  assert.match(await w.wait({ reason: undefined, message: "log in with Secret1" }, [{}]), /needs reason: what the person must do[\s\S]*Nothing was shown/);
+  assert.equal(w.calls().length, before);
 });
 
 test("the bar's words are one plain line, whatever the model writes", () => {
