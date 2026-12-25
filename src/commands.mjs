@@ -16683,7 +16683,7 @@ const CASE_FILE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg
 
 /** `--file <path>` (repeatable) as a support case takes them: at most three of 2 MB, read before anything is sent. */
 function caseFilesOf(flags) {
-  if (flags.file === true) throw new Error("which file? `--file ./screenshot.png`");
+  if ([flags.file].flat().includes(true)) throw new Error("which file? `--file ./screenshot.png`");
   const given = many(flags.file);
   if (given.length > 3) throw new Error("a message carries at most 3 files");
   return given.map((p) => {
