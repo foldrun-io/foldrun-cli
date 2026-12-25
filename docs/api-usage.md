@@ -231,8 +231,11 @@ shape, so Claude Code and the Anthropic SDKs wait and retry by themselves:
   "request_id": "req_fr_…" }
 ```
 
-The refusal also carries `anthropic-ratelimit-requests-limit`,
-`anthropic-ratelimit-requests-remaining` and `anthropic-ratelimit-requests-reset`.
+Every answer to a model call carries `anthropic-ratelimit-requests-limit`,
+`anthropic-ratelimit-requests-remaining` and `anthropic-ratelimit-requests-reset`
+(an RFC 3339 time): your key's own requests a minute, or the organization's when
+fewer of those are left. They are never the model provider's numbers. How many
+calls may be open at once is not in them.
 
 The organization also has a limit on **model calls open at once** across all
 its keys: 24 (the operator's setting; on a self-hosted install
@@ -372,11 +375,12 @@ its calls for end customers.
 | `POST /v1/messages/batches`, `GET /v1/messages/batches` | submit [Message Batches](#message-batches) or list your organization's batches |
 | `POST /v1/messages/count_tokens` | what a request would count |
 | `GET /v1/models` | lists the models the key can call. Claude entries use Anthropic's model IDs. Other catalogue models use `provider/model`, such as `bedrock/us.amazon.ergo-1.0`, and share the same pagination. When an organization key requests a list that includes the active lifecycle (the default), entries include the provider and payer, plus the Claude family when known. Catalogue entries include any aliases. Managed entries can also include `supply`, `walletSupply`, `capabilities`, `maxOutputTokens` and `price` in USD per million tokens. See [hosted model availability](api.md#hosted-model-availability). Organizations on the operator's Claude credential see the catalogue models they can call, too. |
-| `GET /v1/usage` | the key's spend; for a key that sees the whole organization, also the plan (`plan`), [the wallet](#the-wallet) (`wallet`, and the whole of it in dollars as `leftUsd`), the plan's windows and caps (`caps`), `room` and `creditsPerUsd`, and where to top up (`topUpUrl`). `brand` is the platform's name. Claude Code's `/usage` shows these after setup. `?format=line` is the one line Claude Code's status line prints, after the platform's name: `1,240 credits left`; a project-scoped key, what it spent (`312 of 2,000 credits · today 110 of 500 credits`) |
+| `GET /v1/usage` | the key's spend; for a key that sees the whole organization, or one that opens no project and has no limit of its own (the key the setup gives Claude Code), also the plan (`plan`), [the wallet](#the-wallet) (`wallet`, and the whole of it in dollars as `leftUsd`), the plan's windows and caps (`caps`), `room` and `creditsPerUsd`, and where to top up (`topUpUrl`). `brand` is the platform's name. Claude Code's `/usage` shows these after setup. `?format=line` is the one line Claude Code's status line prints, after the platform's name: `1,240 credits left`; a project-scoped key, what it spent (`312 of 2,000 credits · today 110 of 500 credits`) |
 | `POST /v1/transcribe` | a recording to text (WAV, 16 kHz mono; `?lang=auto\|fa\|en`): `{text, language, model, seconds}` — what `foldrun talk` sends. Charged per second at the extract media-minute price. With billing enabled, a missing media-minute rate returns `503` (`not_priced`). The gateway authorizes the charge before starting transcription and returns a billing refusal if authorization fails. |
 | `POST /v1/browse` | one page in a cloud browser, no model: [below](#server-tool-a-page-in-a-cloud-browser) |
 | `POST /v1/review` | a code review by another provider's model, no conversation: [below](#server-tool-a-code-review-from-another-providers-model) |
 | `POST /v1/docs` | a library's current documentation, no model: [below](#server-tool-a-librarys-current-docs) |
+| `POST /v1/generate` | one file made from a spec, a page or Markdown and sent back, no model and no project: [Generate files](generate#files-on-your-computer) |
 | `POST /v1/code`, `GET /v1/code/{id}` | a command in a fresh cloud sandbox, no model: [below](#server-tool-code-in-a-cloud-sandbox) |
 | `POST /v1/search`, `GET /v1/search/{id}` | a web search, no model: [below](#tool-routes-search-fetch-and-debate-without-a-model) |
 | `POST /v1/fetch`, `GET /v1/fetch/{id}` | one web page's text, no model: [below](#tool-routes-search-fetch-and-debate-without-a-model) |
@@ -480,6 +484,12 @@ requests expire. Download results within 29 days of creation. After that,
 `404`. To remove results sooner, delete the ended batch.
 See the [batch routes](api.md#message-batches) for each method and path.
 
+A batch uses at most half of your key's requests a minute and open calls,
+and half of its end customer's; the other half is left for your direct calls.
+Direct calls may use the whole limit; the batch then goes on in what is left. When
+there is no room, the batch waits and goes on by itself. No request fails or
+uses up a retry for it.
+
 The console sets these limits. Concurrency counts individual requests.
 
 | Console setting | What it limits | Default |
@@ -503,6 +513,40 @@ own) goes on; one that would run, store or bill something on the provider's
 side (files, MCP servers, the provider's web search, managed agents, the
 advisor tool), or that names the caller, is left out, and the call goes on
 without it. The gateway sends the fast mode beta only for a fast call.
+
+When a beta of the Anthropic SDKs is left out because it is not turned on here,
+the answer names it: `foldrun-dropped-betas: compact-2026-09-04`. A beta foldrun
+serves itself (files, code execution, MCP servers, the advisor, batches) is not
+named: nothing was lost.
+
+### Headers: what comes back
+
+The answer's headers are foldrun's too. A provider's own headers do not pass,
+except the content type.
+
+| Header | |
+|---|---|
+| `request-id` | foldrun's id for the call (`req_fr_…`), on every answer, streams and refusals included; `request_id` in an error's body is the same. Quote it when you ask about a call |
+| `retry-after`, `x-should-retry` | how long to wait, and whether trying again can help. The Anthropic SDKs follow both |
+| `anthropic-ratelimit-requests-*` | your key's or organization's requests a minute ([above](#rate-limits)) |
+| `foldrun-dropped-betas` | the betas left out of this call |
+| `foldrun-call-id` | the metered call's id: what it cost is at `GET /v1/organization/usage/calls?ids=` |
+
+Send a W3C `traceparent` header and its trace id is kept with the call. `GET
+/v1/organization/diagnostics/calls` shows it as `traceId`, beside `requestId`.
+
+An error says what is wrong in foldrun's words. A mistake in the request (a
+prompt too long, a field the model does not take) keeps the model provider's
+explanation. A fault of foldrun's own at the provider is a `503`, never a `401`
+or a `402`: those two are always about your key and your credits.
+
+### Anthropic SDK routes that are not served
+
+These answer `404` with the code `route_not_offered` and what to use instead:
+one model by id (`models.retrieve`; list them with `GET /v1/models`), Text
+Completions, token exchange (`/v1/oauth/token`), Managed Agents and its
+sessions, environments, vaults and memory stores, MCP tunnels, user profiles,
+and the Admin API.
 
 ### Claude Code on the gateway
 

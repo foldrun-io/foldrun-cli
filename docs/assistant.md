@@ -12,6 +12,19 @@ Inside a project it works in that project. Anywhere else, such as the
 organization home, Billing or the docs, it works in the one chosen in its header;
 your browser remembers the choice. Each project keeps its own conversation.
 
+## Ask AI or your own coding agent
+
+Use Ask AI for a first version or a small change, with nothing to install; its
+replies use credits. Use [your own coding agent](coding-agents) for bigger work
+on your computer; there only runs use credits (koder's replies too). Both work
+on the same project: before you change it on your computer, run `foldrun pull
+<project>` to bring what was saved here, and deploy before you come back. A
+deploy that would replace something saved here stops and says so.
+
+In a project that follows a repository, saving works, but the next push to its
+branch may replace what you saved unless the change is in the repository too. The
+assistant says so above **Save**.
+
 ## What it knows
 
 Only three things:
@@ -113,10 +126,18 @@ a key into the chat. Open the conversation again from History and the card
 comes back, showing what is set and what is not. Setting a value needs
 `secrets:write`.
 
-**Test run** starts the flow once, for real, as soon as the files are saved
-and every value is set. The card says when it is running, done or failed, and
-links to the run. After a failure, **Find out why** asks the assistant about
-that run; nothing is asked, or charged, until you press it.
+Under it are two buttons, once the files are saved:
+
+- **Preview** runs the flow as a [test run](runs#test-runs) and shows the text
+  it wrote. Sending tools are held back, and a sending key that is not set yet
+  does not stop it. The text is what the last agent before the sending one produced.
+- **Run it for real** runs the flow once with everything it does, when every
+  value is set, and shows the text and that it was sent.
+
+The card follows a run in plain words, and picks up one already going when
+you open the panel again. After a failure it gives the reason, and **Ask the
+assistant** asks about that run; nothing is asked, or charged, until you
+press it. The cost appears when the run is settled, never as an estimate.
 
 The card shows each secret's own name. If a secret of that name already exists
 as another type, or is limited to certain sites, the card names it and asks
