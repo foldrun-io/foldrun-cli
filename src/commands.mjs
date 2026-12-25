@@ -9679,6 +9679,15 @@ async function gatewayCmd(positional, flags) {
   return 0;
 }
 
+/** The dashboard of the platform Claude Code was set up with, never another one (25 Dec 2026: a computer set up with
+ *  dash.foldrun.dev was sent to dash.cloudagent.ir). `home`: the brand's own site, "" where the brand does not run it. */
+function claudeSite(/** @type {string} */ base) {
+  const brand = wordsBrand();
+  const main = base ? loginAddress(base) ?? base : "";
+  if (!main || brandOfUrl(main)) return { dashboard: brand.dashboard, home: brand.home };
+  return { dashboard: pageHost(main), home: "" };
+}
+
 /** The gateway and key Claude Code runs on; both empty when it is on none. */
 function claudeDoor() {
   const at = (/** @type {any} */ env) => ({ base: String(env?.ANTHROPIC_BASE_URL ?? "").trim().replace(/\/+$/, ""), key: String(env?.ANTHROPIC_AUTH_TOKEN || env?.ANTHROPIC_API_KEY || "").trim() });
@@ -9726,7 +9735,8 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   }
   const on = claudeDoor();
   const brand = wordsBrand();
-  const billing = `${brand.dashboard}/dashboard/billing`;
+  const site = claudeSite(on.base);
+  const billing = `${site.dashboard}/dashboard/billing`;
   if (what === "usage") return say(await readUsage({ ...on, brand: brand.name, billing, userAgent: USER_AGENT }));
   if (what === "login") {
     if (hook) return say(await claudeSignInHere(on.base));
@@ -9741,7 +9751,7 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
     };
     return gatewayJob === "login" ? unwatchedLogin(both) : both(() => {});
   }
-  if (what === "logout") return say(await claudeLogout(brand.name));
+  if (what === "logout") return say(await claudeLogout(brand.name, site.dashboard));
   if (!on.base || !on.key) return say(`Claude Code is not set up with ${brand.name} on this computer.`);
   const { ask, statusText, upgradeText, limitsText, privacyText, sendFeedback } = await import("./claude-commands.mjs");
   const mine = { key: on.key, userAgent: USER_AGENT };
@@ -9749,14 +9759,15 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
     const [usage, me, service] = await Promise.all([ask(`${on.base}/v1/usage`, mine), ask(`${on.base}/v1/me`, mine), ask(`${on.base}/v1/status`, { userAgent: USER_AGENT })]);
     return say(statusText({ ...on, brand: brand.name, version: CLI_VERSION, usage, me, service, signIn: lastLogin(credentialsDir()) }));
   }
-  if (what === "privacy") return say(privacyText({ brand: brand.name, home: brand.home, dashboard: brand.dashboard, base: on.base }));
+  if (what === "privacy") return say(privacyText({ brand: brand.name, ...site, base: on.base }));
   if (what === "upgrade" || what === "limits") {
     const [usage, pricing] = await Promise.all([ask(`${on.base}/v1/usage`, mine), ask(`${on.base}/v1/pricing`, { userAgent: USER_AGENT })]);
     // The gateway names the brand it serves; this computer's own otherwise.
     const served = Object.values(BRANDS).find((b) => b.name === /** @type {any} */ (usage?.body)?.brand) ?? brand;
-    return say((what === "limits" ? limitsText : upgradeText)({ brand: served.name, brandId: served.id, billing: `${served.dashboard}/dashboard/billing`, usage, pricing }));
+    return say((what === "limits" ? limitsText : upgradeText)({ brand: served.name, brandId: served.id, billing: site.home ? `${served.dashboard}/dashboard/billing` : billing, usage, pricing }));
   }
-  const text = hook ? String(typed?.command_args ?? "") : words.join(" ");
+  // From the skill the report comes on stdin, its words untouched by the shell.
+  const text = hook ? String(typed?.command_args ?? "") : words.join(" ") || (process.stdin.isTTY ? "" : (await readAllStdin()).replace(/^\uFEFF/, ""));
   return say(await sendFeedback({ ...on, brand: brand.name, text, kind: typed?.command_name === "bug" ? "bug" : "feedback", version: CLI_VERSION, os: `${process.platform} ${os.release()}`.slice(0, 60), runtime: `node ${process.versions.node}`, userAgent: USER_AGENT }));
 }
 
@@ -9868,7 +9879,7 @@ async function cloudList(/** @type {any} */ flags) {
     scheduled = Array.isArray(got?.scheduled) ? got.scheduled : [];
   } catch { /* the jobs are still worth showing */ }
   const brand = wordsBrand();
-  return listText({ brand: brand.name, project: ws, dashboard: `${brand.dashboard}/dashboard`, exe: shownCommand(gatewayExe(statusLineCommand())), runs, scheduled, jobs: readJobs(credentialsDir()) });
+  return listText({ brand: brand.name, project: ws, dashboard: `${claudeSite(url).dashboard}/dashboard`, exe: shownCommand(gatewayExe(statusLineCommand())), runs, scheduled, jobs: readJobs(credentialsDir()) });
 }
 
 /** Why git did not answer, when it is not that the folder is in no repository: it is not installed, with how to get it,
@@ -10300,7 +10311,7 @@ async function claudeSignInHere(/** @type {string} */ base) {
 }
 
 /** `/logout`: our address, key, commands, model rows and status line out of Claude Code's settings; the rest stays. */
-async function claudeLogout(/** @type {string} */ name) {
+async function claudeLogout(/** @type {string} */ name, /** @type {string} */ dashboard) {
   const { withoutHooks, withoutChoice, removeSkills } = await import("./claude-commands.mjs");
   const file = claudeSettingsPath(process.env);
   const dir = credentialsDir();
@@ -10319,7 +10330,7 @@ async function claudeLogout(/** @type {string} */ name) {
   removeSkills(path.dirname(file));
   try { dropOwnership(dir); } catch { /* a record of a key that is gone moves nothing */ }
   const exe = shownCommand(gatewayExe(statusLineCommand()));
-  return `${name} is out of Claude Code on this computer. Sessions already open keep using the key until you close them.\nThe key itself still works: remove it in the dashboard, ${wordsBrand().dashboard}, under API keys.\nTo come back: ${exe} login`;
+  return `${name} is out of Claude Code on this computer. Sessions already open keep using the key until you close them.\nThe key itself still works: remove it in the dashboard, ${dashboard}, under API keys.\nTo come back: ${exe} login`;
 }
 
 /** Claude Code's session JSON from stdin, or null: none sent (a terminal, `</dev/null`), not JSON, or not closed

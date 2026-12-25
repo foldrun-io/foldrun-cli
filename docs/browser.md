@@ -183,9 +183,11 @@ always opened here: the cloud cannot reach it.
 Some things only a person can do: a sign-in with nothing saved, a code sent
 by SMS, email or an authenticator app, a passkey, an "is this you?" approval
 on your phone, a bank's payment confirmation, an image or slider puzzle. The
-app then tells you what to do and calls `browser_wait_for_person`; you do it
-in the window, and the app carries on when the page has moved on — you do
-not have to come back and say so.
+app then tells you what to do and calls `browser_wait_for_person`: the window
+comes to the front with "Your turn", what you are asked to do and a **Done**
+button on the page. You do it in the window, and the app carries on when you
+press Done, send the form or the page moves on, or when you have clicked or
+typed and then done nothing for a while. It sees that you typed, never what.
 
 It never asks for a password, a card number or a code in the chat. Type
 those in the window.
@@ -202,7 +204,7 @@ data centre. Clicks move the pointer the way a person's does.
 | `browser_read` | read the current page again: the accessibility tree with a `[ref=eN]` on everything that can be acted on, or its text, markdown, links, tables, head |
 | `browser_act` | actions in order — click, fill, type, press, choose, scroll, wait, go back, switch tabs, upload, download, read a value — then read the page; an element is named by its ref (`@e13`), a CSS selector or `text=…` |
 | `browser_screenshot` | a picture of what is in view, the whole page (`full_page`) or one element; one too big to send (a very long page) is refused with what to take instead |
-| `browser_wait_for_person` | hand the page to you; returns when the address changes, or the condition given (`until_url_contains`, `until_gone`, `until_visible`) |
+| `browser_wait_for_person` | hand the page to you; returns when you press Done, send the form, the address changes or you stop acting there, or on the condition given (`until_url_contains`, `until_gone`, `until_visible`) |
 | `browser_close` | close the window; the sign-ins stay |
 | `web` | the cloud's own `web` tool, `action: browse`, with every option this computer can run (`mode`, `actions`, `device`, `block`, `capture`, `har`…): the same tool a deployed agent and `foldrun code` browse with. What needs the cloud is refused by name ([the table](#in-foldrun-code-on-this-computer)). Offered once `foldrun browser setup` has fetched it |
 

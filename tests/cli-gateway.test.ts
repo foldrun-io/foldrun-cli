@@ -827,8 +827,17 @@ test("/privacy-settings gives each brand's own addresses and asks the platform n
   const r = await cli(["gateway", "privacy"], { env: { ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "k" } });
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /\/privacy$/m);
+  assert.doesNotMatch(r.out, /cloudagent\.ir|foldrun\.(io|dev)/, "a platform somebody else runs: no address of ours");
+  assert.match(r.out, new RegExp(`${s.url}/dashboard/profile$`, "m"));
   assert.equal(s.seen.length, 0);
+  // Set up with a platform of ours: its own dashboard, never another's (25 Dec 2026: dev was sent to production).
+  const on = async (base: string, site: string) => (await cli(["gateway", "privacy"], { env: { ANTHROPIC_BASE_URL: base, ANTHROPIC_AUTH_TOKEN: "k", KODER_SITE: site } })).out;
+  const dev = await on("https://api.foldrun.dev", "cloudagent.ir");
+  assert.match(dev, /https:\/\/dash\.foldrun\.dev\/dashboard\/profile$/m);
+  assert.doesNotMatch(dev, /cloudagent\.ir/);
+  const prod = await on("https://api.cloudagent.ir", "cloudagent.ir");
+  assert.match(prod, /https:\/\/cloudagent\.ir\/privacy$/m);
+  assert.match(prod, /https:\/\/dash\.cloudagent\.ir\/dashboard\/profile$/m);
 });
 
 test("usage text: a used-up plan says when it opens and what goes on; no plan, a key's own limits and an older gateway read right", async () => {
@@ -1117,11 +1126,42 @@ test("the skills of commands that act never run them: with hooks off they say wh
   withCommands({}, d, "koder gateway", "CloudAgent");
   for (const c of CLAUDE_COMMANDS) {
     const text = fs.readFileSync(path.join(d, "skills", c.name, "SKILL.md"), "utf8");
-    // Those that make a small file may also be used when the person asks in words of their own.
-    assert.equal(/^disable-model-invocation: true$/m.test(text), !c.makes, c.name);
+    // Those that make a small file, and those Claude Desktop cannot send by name, may also be used when the person
+    // asks in words of their own.
+    assert.equal(/^disable-model-invocation: true$/m.test(text), !c.makes && !c.when, c.name);
+    // The first lines are YAML: a colon and a space in a description would end the skill.
+    assert.doesNotMatch(/^description: (.*)$/m.exec(text)![1], /: | #/, c.name);
     assert.equal(text.includes("!`"), c.reads === true, c.name);
   }
   assert.doesNotMatch(fs.readFileSync(path.join(d, "skills", "bug", "SKILL.md"), "utf8"), /\$ARGUMENTS/);
+  // 25 Dec 2026, Claude Desktop's Code tab: /schedule arrives as these words, the others cannot be sent at all.
+  assert.deepEqual(CLAUDE_COMMANDS.filter((c: any) => c.when).map((c: any) => c.name), ["feedback", "schedule", "ultrareview"]);
+  const skill = (n: string) => fs.readFileSync(path.join(d, "skills", n, "SKILL.md"), "utf8");
+  assert.match(skill("schedule"), /^description: .*"Set this up to run on a schedule"/m);
+  assert.match(skill("schedule"), /what follows the colon is the task[\s\S]*do not guess others/);
+  assert.match(skill("feedback"), /^description: .*never for a bug in their own code$/m);
+  assert.match(skill("feedback"), /Send it only after a yes[\s\S]*koder gateway feedback <</, "asked first, and never through the shell's hands");
+  assert.match(skill("ultrareview"), /did not name ultrareview or the cloud, first say[\s\S]*only after a yes/, "it is paid");
+});
+
+test("gateway feedback takes the report on stdin, its words as they are", async () => {
+  let got: any = null;
+  const s = await serve({ "POST /v1/feedback": (b: any) => { got = b; return { id: "fb_1" }; }, "/v1/feedback": (b: any) => { got = b; return { id: "fb_1" }; } });
+  const r = await cli(["gateway", "feedback"], { env: { ANTHROPIC_BASE_URL: s.url, ANTHROPIC_AUTH_TOKEN: "k" }, input: "it said \"no\" $HOME `id`\n" });
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Sent to/);
+  assert.match(JSON.stringify(got ?? s.seen), /it said .*no.* \$HOME `id`/);
+});
+
+test("/upgrade with no plan to offer starts with the top-up, never with Or", async () => {
+  const { upgradeText, limitsText } = await import("../src/claude-commands.mjs");
+  const o = { brand: "CloudAgent", brandId: "cloudagent", billing: "https://dash.example/dashboard/billing", usage: { ok: true, status: 200, body: { plan: "Pro", brand: "CloudAgent", metered: true, limits: [{ name: "week", percent: 10 }] } } };
+  const none = { ok: true, status: 200, body: { creditUsd: 0.01, plansSold: { cloudagent: false }, subscriptions: [] } };
+  assert.equal(upgradeText({ ...o, pricing: none }), ["CloudAgent · Pro plan", "", "  Top up: $1 is 100 credits. Credits pay for every model, tools and cloud runs.", "", "  Top up: https://dash.example/dashboard/billing"].join("\n"));
+  assert.doesNotMatch(limitsText({ ...o, pricing: none }), /Or top up/);
+  const sold = { ok: true, status: 200, body: { ...none.body, plansSold: { cloudagent: true }, subscriptions: [{ id: "pro", name: "Pro", priceUsd: 25, model: {} }, { id: "max", name: "Max", priceUsd: 50, model: {} }] } };
+  assert.match(upgradeText({ ...o, pricing: sold }), /Max {2}\$50 a month\n\n {2}Or top up/);
 });
 
 const row = (provider: string, id: string, i: number, o: number, more = {}) => ({ type: "model", id, provider, available: true, price: { inputPerMTok: i, outputPerMTok: o }, ...more });

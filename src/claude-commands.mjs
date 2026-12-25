@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { limitNow, plain, num } from "./claude-usage.mjs";
 import { makeSkill, skillDescription } from "./claude-make.mjs";
-import { autofixSkill, cloudSkill, motionSkill, remoteEnvSkill, reviewSkill, scheduleSkill, teleportSkill, webSetupSkill } from "./claude-cloud.mjs";
+import { autofixSkill, cloudSkill, feedbackSkill, motionSkill, remoteEnvSkill, reviewSkill, scheduleSkill, teleportSkill, webSetupSkill } from "./claude-cloud.mjs";
 
 /**
  * One command in Claude Code. `run` is the `koder gateway <run>` that answers it from the hook; `reads`: that command
@@ -21,7 +21,10 @@ import { autofixSkill, cloudSkill, motionSkill, remoteEnvSkill, reviewSkill, sch
  * skill may run without asking again. With a `run` too, the hook answers what needs no thought and lets the rest through.
  * `makes`: Claude may also use the skill by itself when the person asks in their own words, and the kinds of file it
  * may make without asking again; a small price, said once by the skill.
- * @typedef {{ name: string, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string, allow?: readonly string[], makes?: readonly string[] }} ClaudeCommand
+ * `when`: Claude may use the skill by itself for these words of a person. Claude Desktop's Code tab hides some of our
+ * names from its list and cannot send them (/feedback, /bug, /ultrareview; 25 Dec 2026), and sends /schedule on as
+ * plain words, so for these the words are the way in.
+ * @typedef {{ name: string, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string, allow?: readonly string[], makes?: readonly string[], when?: string }} ClaudeCommand
  */
 /** @type {readonly ClaudeCommand[]} */
 export const CLAUDE_COMMANDS = Object.freeze([
@@ -31,18 +34,18 @@ export const CLAUDE_COMMANDS = Object.freeze([
   { name: "usage-credits", description: (b) => `Top up your ${b} credits`, run: "upgrade", reads: true },
   { name: "rate-limit-options", description: (b) => `Ways to go on when a ${b} limit is reached`, run: "limits", reads: true },
   { name: "privacy-settings", description: (b) => `What ${b} keeps, and who sees it`, run: "privacy", reads: true },
-  { name: "feedback", description: (b) => `Send ${b} a report`, hint: "<what happened>", run: "feedback" },
+  { name: "feedback", description: (b) => `Send ${b} a report`, hint: "<what happened>", run: "feedback", body: feedbackSkill, when: "the person asks to send feedback, or to report a bug or a problem to the service itself, never for a bug in their own code" },
   { name: "bug", description: (b) => `Report a problem to ${b}`, hint: "<what happened>", run: "feedback" },
   { name: "login", description: (b) => `Sign in to ${b} again, or with another account`, run: "login", timeout: 30 },
   { name: "logout", description: (b) => `Take ${b} out of Claude Code on this computer`, run: "logout" },
   { name: "cloud", description: (b) => `Give a task to ${b}'s cloud, on a copy of this folder; alone, your cloud jobs`, hint: "[task]", run: "cloud", body: cloudSkill, allow: ["cloud wait", "cloud list"] },
   { name: "teleport", description: (b) => `Bring a ${b} cloud job's changes into this folder`, hint: "[job id]", run: "cloud", body: teleportSkill, allow: ["cloud wait", "cloud list"] },
-  { name: "schedule", description: (b) => `Run a task in ${b}'s cloud at set times`, hint: "[what, and when]", run: "cloud", body: scheduleSkill, allow: ["cloud list"] },
+  { name: "schedule", description: (b) => `Run a task in ${b}'s cloud at set times`, hint: "[what, and when]", run: "cloud", body: scheduleSkill, allow: ["cloud list"], when: "the person says \"Set this up to run on a schedule\", or asks for something to be done every day, every week or at a set time, or to see or stop what is on a schedule" },
   { name: "autofix-pr", description: (b) => `Fix a pull request's failed checks and comments with a job in ${b}'s cloud`, hint: "[pull request]", run: "cloud", body: autofixSkill, allow: ["cloud wait"] },
   { name: "remote-env", description: (b) => `The ${b} project your cloud jobs run in`, hint: "[project]", run: "cloud", body: remoteEnvSkill, allow: ["cloud projects"] },
   { name: "web-setup", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
   { name: "install-github-app", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
-  { name: "ultrareview", description: (b) => `A deep code review of this branch in ${b}'s cloud`, hint: "[pull request or base branch]", run: "cloud", body: reviewSkill, allow: ["cloud wait"] },
+  { name: "ultrareview", description: (b) => `A deep code review of this branch in ${b}'s cloud`, hint: "[pull request or base branch]", run: "cloud", body: reviewSkill, allow: ["cloud wait"], when: "the person asks for an ultrareview, or for a deep review of their code in the cloud, not for an ordinary review" },
   { name: "motion", description: (b) => `Make a short video or an animation in ${b}'s cloud`, hint: "[what it should show]", run: "cloud", body: motionSkill, allow: ["cloud wait"] },
   ...["slides", "design", "whiteboard"].map((name) => ({
     name, description: () => skillDescription(name), hint: { slides: "[what the deck is about]", design: "[what to design]" }[name] ?? "[what to draw]",
@@ -131,10 +134,10 @@ export function projectsOwn(/** @type {unknown} */ cwd, /** @type {unknown} */ s
 /** @param {ClaudeCommand} cmd @param {string} exe "koder gateway" @param {string} brand */
 function skillText(cmd, exe, brand) {
   const command = cmd.run ? `${exe} ${cmd.run}` : "";
-  const head = ["---", `name: ${cmd.name}`, `description: ${cmd.description(brand)}`, ...(cmd.hint ? [`argument-hint: ${JSON.stringify(cmd.hint)}`] : [])];
+  const head = ["---", `name: ${cmd.name}`, `description: ${cmd.description(brand)}${cmd.when ? `. Use when ${cmd.when}` : ""}`, ...(cmd.hint ? [`argument-hint: ${JSON.stringify(cmd.hint)}`] : [])];
   const runs = [...(cmd.allow ?? []).map((a) => `${exe} ${a}`), ...(cmd.makes ?? []).map((f) => `${exe.replace(/ gateway$/, "")} generate ${f}`)];
   const may = runs.flatMap((r) => [`Bash(${r}:*)`, `PowerShell(${r}:*)`]);
-  if (cmd.body) return [...head, ...(cmd.makes ? [] : ["disable-model-invocation: true"]), ...(may.length ? [`allowed-tools: ${may.join(", ")}`] : []), "---", SKILL_MARK, "", cmd.body(brand, exe), ""].join("\n");
+  if (cmd.body) return [...head, ...(cmd.makes || cmd.when ? [] : ["disable-model-invocation: true"]), ...(may.length ? [`allowed-tools: ${may.join(", ")}`] : []), "---", SKILL_MARK, "", cmd.body(brand, exe), ""].join("\n");
   if (cmd.reads) return [...head, "disable-model-invocation: true", `allowed-tools: Bash(${command}), PowerShell(${command})`, "---", SKILL_MARK, "", `!\`${command}\``, "", "Show me the text above exactly as it is, in a code block. Add nothing.", ""].join("\n");
   return [...head, "disable-model-invocation: true", "---", SKILL_MARK, "", `Claude Code's hooks are turned off here, so nothing was done. Tell me only this: run \`${command}${cmd.hint ? ` "${cmd.hint}"` : ""}\` in a terminal. Do not run it yourself.`, ""].join("\n");
 }
@@ -328,8 +331,8 @@ export function statusText(o) {
 /**
  * `/upgrade` and `/usage-credits`: the plan now, the larger ones, and the page to pay on. Plans only where the brand
  * sells them (GET /v1/pricing plansSold); elsewhere, top-up. With one wallet a plan's size is in credits.
- * `topUp` false: more credits would not help this key, so they are not offered.
- * @param {{ brand: string, brandId: string, billing: string, usage: Answer, pricing: Answer, topUp?: boolean }} o
+ * `topUp` false: more credits would not help this key, so they are not offered. `after`: another way comes before these.
+ * @param {{ brand: string, brandId: string, billing: string, usage: Answer, pricing: Answer, topUp?: boolean, after?: boolean }} o
  */
 export function upgradeText(o) {
   const u = o.usage?.ok ? o.usage.body : null;
@@ -353,7 +356,7 @@ export function upgradeText(o) {
     })), "");
   } else if (plan && mine) out.push("  You are on the largest plan.", "");
   const rate = num(u?.creditsPerUsd) ?? (num(p?.creditUsd) ? 1 / p.creditUsd : null);
-  if (o.topUp !== false) out.push(`  Or top up${rate ? `: $1 is ${n(Math.round(rate))} credits` : ""}. Credits pay for every model, tools and cloud runs.`);
+  if (o.topUp !== false) out.push(`  ${larger.length || o.after ? "Or top up" : "Top up"}${rate ? `: $1 is ${n(Math.round(rate))} credits` : ""}. Credits pay for every model, tools and cloud runs.`);
   const url = link(u?.topUpUrl) || link(o.billing);
   if (url) out.push("", `  ${o.topUp === false ? "Your plan and credits" : larger.length ? "Upgrade or top up" : "Top up"}: ${url}`);
   return out.join("\n");
@@ -369,17 +372,18 @@ export function limitsText(o) {
   if (!o.usage.ok) return o.usage.status === 401 ? `${name} refused this key. /login signs you in again and makes a new one.` : `${name} did not give your limits (${o.usage.status}). Try again in a minute.`;
   const l = limitNow(o.usage.body, o);
   // The plans and the page, under a first part of our own.
-  const [head, , ...ways] = upgradeText({ ...o, topUp: l.topUpHelps }).split("\n");
+  const [head, , ...ways] = upgradeText({ ...o, topUp: l.topUpHelps, after: Boolean(l.opens) }).split("\n");
   const wait = l.opens ? ["", `  Wait: it opens again ${l.opens}.`] : [];
   // A larger plan does not raise a limit set on the key itself.
   if (l.keyOnly) return [head, "", `  ${l.said}`, ...wait, "", "  Or ask whoever made the key to raise it, or /login for a key of your own."].join("\n");
   return [head, "", `  ${l.said}`, ...wait, "", ...ways].join("\n");
 }
 
-/** `/privacy-settings`: where to read and change it. Nothing is asked of the platform. */
+/** `/privacy-settings`: where to read and change it. Nothing is asked of the platform. `home`: the brand's site; ""
+ *  on a platform somebody else runs, whose words those are not. */
 export function privacyText(/** @type {{ brand: string, home: string, dashboard: string, base: string }} */ o) {
   return [o.brand, "", ...table([
-    ["What is kept, and for how long", `${o.home}/privacy`],
+    ["What is kept, and for how long", o.home ? `${o.home}/privacy` : `ask whoever runs ${plain(o.dashboard)}`],
     ["Who can see your organization", `${o.dashboard}/dashboard/settings?tab=members`],
     ["Your name, email and sign-in", `${o.dashboard}/dashboard/profile`],
   ]), "", `  Claude Code's messages go to ${plain(o.base)}. The privacy settings on claude.ai are for an Anthropic account, which is not used here.`].join("\n");

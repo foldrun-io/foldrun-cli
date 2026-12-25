@@ -24,10 +24,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { tryFileLock } from "./credentials.mjs";
 import { otherListeners } from "./code-trace.mjs";
+import { raiseWindow, turnDid, turnDone, turnScripts } from "./browser-turn.mjs";
 
 /** When browse.mjs names no version (an older gallery), the runner image's. */
 export const PLAYWRIGHT_FALLBACK = "1.63.0";
@@ -122,9 +123,13 @@ export function koderBadge(/** @type {unknown} */ context) {
   return typeof context === "string" && /^code-[0-9a-f]{16}$/.test(context) ? `koder · ${context}` : "koder";
 }
 
+/** Claude's own programs by the name a person knows: Claude Desktop calls itself claude-desktop-3p on a gateway. */
+const CLIENTS = /** @type {const} */ ([[/^claude-(desktop|ai)\b/, "Claude Desktop"], [/^local-agent-mode/, "Claude Desktop"], [/^claude-code$/, "Claude Code"]]);
+
 /** An MCP client's badge: the name it gives, when that is a plain program name; else "an AI app" (FOL-451). */
 export function clientBadge(/** @type {unknown} */ name, tool = "foldrun browser") {
-  const n = typeof name === "string" ? name.trim() : "";
+  const given = typeof name === "string" ? name.trim() : "";
+  const n = CLIENTS.find(([is]) => is.test(given))?.[1] ?? given;
   return `${/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(n) ? n : "an AI app"} · ${tool}`;
 }
 
@@ -748,10 +753,30 @@ async function driveWindow(ctx, program, args, { timeoutMs, env, signal, held = 
   }
 }
 
+/**
+ * The program's words without Node's report of an error nothing caught (25 Dec 2026: "node:internal/modules …" was
+ * read out to a person as the reason a page did not open): what the error says stays, where in our files it was goes.
+ * @param {string} stderr
+ */
+export function withoutTrace(stderr) {
+  // eslint-disable-next-line no-control-regex
+  const lines = stderr.replace(/\u001b\[[0-9;]*m/g, "").split("\n");
+  // Node names the place, shows the line and a caret, then the error and its stack.
+  const from = lines.findIndex((l) => /^(node:internal\/|(file:\/\/\/|\/|[A-Za-z]:[\\/]).*\.m?js:\d+$)/.test(l));
+  if (from < 0) return lines.join("\n");
+  const caret = lines.findIndex((l, i) => i > from && i < from + 6 && /^\s*\^+\s*$/.test(l));
+  if (caret < 0) return lines.join("\n");
+  const rest = lines.slice(caret + 1);
+  const stack = rest.findIndex((l) => /^\s+at /.test(l));
+  const said = (stack < 0 ? rest.filter((l) => !/^Node\.js v\d/.test(l)) : rest.slice(0, stack)).join("\n").split(/^Call log:/m)[0];
+  // What the program wrote after the stack is its own (nothing does today): only the stack and its details go.
+  return [...lines.slice(0, from), ...said.split("\n").map((l) => l.trim().replace(/^(?:Error: )?(?:page|locator|frame)\.\w+: /, "").replace(/^Error: /, "")).filter(Boolean)].join("\n");
+}
+
 /** What the model reads: what happened (stderr, without the session chatter) then the page. */
 export function shapeOutput(r, max = 60_000) {
   const chatter = /^browser: (chrome|chromium|live session live|live page kept|with a window|headless)/;
-  const notes = r.stderr.split("\n").filter((l) => l.trim() && !chatter.test(l));
+  const notes = (r.code ? withoutTrace(r.stderr) : r.stderr).split("\n").filter((l) => l.trim() && !chatter.test(l));
   if (r.timedOut) notes.push("the call ran out of time — the page is as it stood; read it again before acting");
   const text = [...notes, r.stdout.trim()].filter(Boolean).join("\n");
   return text.length > max ? `${text.slice(0, max)}\n… (cut at ${max} characters — read a part with browser_read mode text or a selector)` : text || "(no output)";
@@ -762,7 +787,7 @@ export function shapeOutput(r, max = 60_000) {
 const instructionsFor = (/** @type {string} */ work) => `foldrun browser: a real Google Chrome window on this computer, in a profile of its own. Sites the person signed in to in that window stay signed in.
 
 - Read before you act. browser_open and browser_read give the page's accessibility tree, each element you can act on numbered like [ref=e13]; act on it with "@e13" in browser_act. Text is cheap; a screenshot is an image and uses far more of the person's plan, so take one only when layout or a picture matters.
-- When the page needs the person — a sign-in with no saved session, a code sent by SMS, email or an authenticator app, a passkey or fingerprint, an "is this you?" approval on their phone, a bank's payment confirmation, an image or slider puzzle — call browser_wait_for_person saying exactly what they should do. They do it in the window; the tool returns when the page has moved on. A plain "I'm not a robot" checkbox you may click once yourself.
+- When the page needs the person — a sign-in with no saved session, a code sent by SMS, email or an authenticator app, a passkey or fingerprint, an "is this you?" approval on their phone, a bank's payment confirmation, an image or slider puzzle — call browser_wait_for_person saying exactly what they should do. The window comes to the front with that on it; the tool returns when they press Done, send the form or the page moves on. A plain "I'm not a robot" checkbox you may click once yourself.
 - Never ask for a password, card number or code in the chat, and never type one the person pasted there: ask them to type it in the window.
 - Before anything that spends money, sends a message, posts, or deletes, say what you are about to do and wait for the person's yes.
 - To upload a file, copy it into ${path.join(work, "uploads")}/ first and name it as uploads/<file>. Screenshots and downloads land in ${path.join(work, "outputs")}/.
@@ -833,11 +858,11 @@ export const TOOLS = [
   },
   {
     name: "browser_wait_for_person",
-    description: "Hand the page to the person: a sign-in, a code by SMS/email/app, a passkey, a device approval, a payment confirmation, an image or slider puzzle — anything only they can do. Tell them in your reply what to do in the Chrome window; this waits until the page has moved on (by default: the address changes; or the condition you give) and returns what the page shows then.",
+    description: "Hand the page to the person: a sign-in, a code by SMS/email/app, a passkey, a device approval, a payment confirmation, an image or slider puzzle — anything only they can do. The window comes to the front with your reason and a Done button on it. This waits until they press Done, send the form, the address changes or they stop acting there (or until the condition you give), and returns what the page shows then. Say first, in your reply, what to do in the Chrome window.",
     inputSchema: {
       type: "object",
       properties: {
-        reason: { type: "string", description: "what the person must do, in a few words — e.g. \"enter the code Google texted you\"" },
+        reason: { type: "string", description: "what the person must do, in a few words they read on the page — e.g. \"enter the code Google texted you\". No name, code or other private detail: the page can see it" },
         until_url_contains: { type: "string", description: "done when the address contains this" },
         until_gone: { type: "string", description: "done when this element is gone (e.g. the password field)" },
         until_visible: { type: "string", description: "done when this element is visible" },
@@ -867,7 +892,7 @@ const textResult = (text, isError = false) => ({ content: [{ type: "text", text 
  * One tool call → its MCP result.
  * @param {{ browse: string, paths: ReturnType<typeof browserPaths> }} ctx
  */
-export async function callTool(ctx, name, args = {}, { sleep = (ms) => new Promise((r) => setTimeout(r, Math.ceil(ms))), now = () => Date.now() } = {}) {
+export async function callTool(ctx, name, args = {}, { sleep = (ms) => new Promise((r) => setTimeout(r, Math.ceil(ms))), now = () => Date.now(), raise = raiseWindow } = {}) {
   const live = ["--live", "true"];
   switch (name) {
     case "browser_open": {
@@ -908,7 +933,7 @@ export async function callTool(ctx, name, args = {}, { sleep = (ms) => new Promi
       return { content: [{ type: "image", data, mimeType: "image/png" }, { type: "text", text: url ? `page: ${url}` : "screenshot of the current page" }] };
     }
     case "browser_wait_for_person":
-      return waitForPerson(ctx, args, { sleep, now });
+      return waitForPerson(ctx, args, { sleep, now, raise });
     case "browser_close": {
       const r = await runBrowse(ctx, ["--live", "end"], { timeoutMs: 30_000 });
       return textResult(shapeOutput(r), r.code !== 0);
@@ -923,47 +948,85 @@ export async function callTool(ctx, name, args = {}, { sleep = (ms) => new Promi
  *  close the app's connection. */
 export const MAX_SHOT_BYTES = 3_700_000;
 
-/** Ask the page where it is, without changing it. */
-async function probe(ctx, args) {
+/** Ask the page where it is, without changing it; with `look`, also what the person did there (browser-turn.mjs). */
+async function probe(ctx, args, look = "") {
+  /** @type {Record<string, unknown>[]} */
   const steps = [{ get: "url" }];
   if (args.until_gone) steps.push({ get: args.until_gone, what: "count" });
   if (args.until_visible) steps.push({ get: args.until_visible, what: "visible" });
+  const asked = steps.length;
+  if (look) steps.push({ eval: look });
   const r = await runBrowse(ctx, ["--live", "true", "--actions", JSON.stringify(steps)], { timeoutMs: 30_000 });
   try {
     const got = JSON.parse(r.stdout);
-    return { url: String(got[0]?.value ?? ""), count: args.until_gone ? Number(got[1]?.value) : null, visible: args.until_visible ? got[got.length - 1]?.value === true : null };
+    const turn = look ? got[asked]?.value : null;
+    return { url: String(got[0]?.value ?? ""), count: args.until_gone ? Number(got[1]?.value) : null, visible: args.until_visible ? got[asked - 1]?.value === true : null, turn: turn && typeof turn === "object" ? /** @type {import("./browser-turn.mjs").Turn} */ (turn) : null };
   } catch {
-    return null;
+    // A page that runs no script of ours (a PDF, Chrome's own) can still say where it is.
+    return look ? probe(ctx, args) : null;
   }
 }
 
 const CLOSED = "the person closed the Chrome window — ask them whether they finished, then browser_open the page again (logins they made are kept)";
 
-async function waitForPerson(ctx, args, { sleep, now }) {
+async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
   const timeout = Math.min(900, Math.max(15, Number(args.timeout_seconds) || 300)) * 1000;
   if (!(await windowOpen(ctx.paths))) return textResult("the Chrome window is not open — browser_open the page to hand over first", true);
-  const first = await probe(ctx, args);
-  if (!first) return textResult("could not read the page to watch it — is the window open? browser_open a page first", true);
-  const start = first.url;
-  const done = (p) => {
+  // The page's own bar says whose turn it is: the program's label would say "done — waiting for the next step" there.
+  const quiet = { ...ctx, label: "" };
+  const { look, end } = turnScripts(`__turn${randomBytes(9).toString("hex")}`, String(ctx.label ?? "").split(" · ")[0], args.reason);
+  const over = (p, line) => (p?.turn ? runBrowse(quiet, ["--live", "true", "--actions", JSON.stringify([{ eval: end }])], { timeoutMs: 30_000 }) : Promise.resolve()).then(() => finish(ctx, line));
+  const condition = Boolean(args.until_url_contains || args.until_gone || args.until_visible);
+  const met = (p) => {
     if (args.until_url_contains) return p.url.includes(String(args.until_url_contains));
     if (args.until_gone) return p.count === 0;
-    if (args.until_visible) return p.visible === true;
-    return p.url !== start && p.url !== "about:blank";
+    return p.visible === true;
   };
-  if ((args.until_url_contains || args.until_gone || args.until_visible) && done(first)) {
-    return finish(ctx, "already done — the page had moved on before the wait began");
+  if (condition) {
+    const before = await probe(quiet, args);
+    if (before && met(before)) return finish(ctx, "already done — the page had moved on before the wait began");
   }
+  const first = await probe(quiet, args, look);
+  if (!first) return textResult("could not read the page to watch it — is the window open? browser_open a page first", true);
+  const shown = windowSetting(ctx.paths) !== "hidden";
+  if (shown) await toFront(ctx.paths, first.url, raise);
+  const start = first.url;
+  const reason = args.reason ?? "their part";
+  let last = first;
   const deadline = now() + timeout;
   while (now() < deadline) {
     await sleep(3_000);
     if (ctx.signal?.aborted) return textResult("stopped", true);
     if (ctx.hungUp?.aborted) return textResult("stopped: the app hung up", true);
     if (!(await windowOpen(ctx.paths))) return textResult(CLOSED, true);
-    const p = await probe(ctx, args);
-    if (p && done(p)) return finish(ctx, `the person is done (${args.reason ?? "their part"}) — now on ${p.url}`);
+    const p = await probe(quiet, args, look);
+    if (!p) continue;
+    last = p;
+    if (condition) {
+      if (met(p)) return over(p, `the person is done (${reason}) — now on ${p.url}`);
+      // Their word ends it, whatever the condition says.
+      if (p.turn?.done) return over(p, `the person pressed Done (${reason}), but the condition given is not met — on ${p.url}`);
+      continue;
+    }
+    if (p.url !== start && p.url !== "about:blank") return over(p, `the person is done (${reason}) — now on ${p.url}`);
+    const how = turnDone(first.turn, p.turn);
+    if (how) return over(p, `${how} (${reason}) — on ${p.url}`);
   }
-  return textResult(`still waiting after ${Math.round(timeout / 1000)}s for: ${args.reason ?? "the person"}. Ask them in the chat whether they are done or stuck; call this again to keep waiting.`);
+  if (last.turn) await runBrowse(quiet, ["--live", "true", "--actions", JSON.stringify([{ eval: end }])], { timeoutMs: 30_000 });
+  return textResult(`still waiting after ${Math.round(timeout / 1000)}s for: ${args.reason ?? "the person"}. So far ${turnDid(last.turn)}; the page is ${last.url}.${shown ? "" : " The window is set to run hidden, so they cannot see it: `foldrun browser window shown`, then open the page again."} Ask them in the chat whether they are done or stuck; call this again to keep waiting.`);
+}
+
+/** The window in front of the other programs, on the tab the person is asked to use. Never fails. */
+async function toFront(paths, url, raise) {
+  const live = liveRecord(paths);
+  if (!live?.alive) return;
+  try {
+    const list = await (await fetch(`${live.endpoint}/json/list`, { signal: AbortSignal.timeout(2_000) })).json();
+    const tab = Array.isArray(list) ? list.find((t) => t?.type === "page" && t.url === url) : null;
+    if (tab && /^[\w-]+$/.test(tab.id)) await fetch(`${live.endpoint}/json/activate/${tab.id}`, { signal: AbortSignal.timeout(2_000) });
+  } catch { /* the window itself is still raised */ }
+  // Never another program's window: the pid in an old record may since be anything's.
+  if (ourChrome(live.pid, live.root) === true) await raise(live.pid);
 }
 
 async function finish(ctx, line) {
