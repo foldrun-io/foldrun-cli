@@ -154,6 +154,7 @@ model: opus
 effort: medium
 tools: [write, code, video, docs]
 skills: [motion-video]
+compute: { memory: 4Gi }
 ---
 
 You make one short video, with nobody watching: nobody answers a question,
@@ -233,6 +234,9 @@ export function endedText({ run, result, ws, koder, patch, dir = null, from = nu
   const lines = [`Cloud job ${run.id}: ${jobState(run)}`, ""];
   if (from && from !== dir) lines.push(`It was started in another folder: ${plain(from, 300)}`, "");
   const into = dir ?? from;
+  // Why it failed, in the platform's words: a job that ran out of memory answered nothing, and "(nothing)" says nothing.
+  const why = run.status === "failed" ? [run.failure?.message, run.failure?.fix].filter((t) => typeof t === "string" && t).map((t) => plain(t, 400)) : [];
+  if (why.length) lines.push(`Why: ${why.join(" ")}`, "");
   // Ours first, the job's words last and marked: an answer that copies these lines is seen to be the job's.
   if (made) lines.push(made);
   else if (patch.status === "changed") {

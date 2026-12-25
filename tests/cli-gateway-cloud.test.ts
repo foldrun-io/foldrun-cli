@@ -48,6 +48,11 @@ test("a job's answer cannot steer the terminal, is cut when long, and its change
   assert.match(text, /not applied to this folder:\n\n {2}M a\.js/);
   assert.match(text, /koder report run-c1 patch --to claude-code --apply --yes/);
   assert.match(endedText({ run: run("completed"), result: "", ws: "w", koder: "koder", patch: { status: "unchanged", files: [] } }), /changed no files/);
+  // A job that ran out of memory answered nothing: the platform's reason is what there is to say.
+  const oom = { ...run("failed"), failure: { message: "The agent ran out of memory.\x1b[2J Memory limit: 1 GiB.", fix: "Give it more." } };
+  const failed = endedText({ run: oom, result: "", ws: "w", koder: "koder", patch: { status: "", files: [] }, made: "It stopped before there was a video." });
+  assert.match(failed, /^Why: The agent ran out of memory\.\[2J Memory limit: 1 GiB\. Give it more\.$/m);
+  assert.doesNotMatch(endedText({ run: run("completed"), result: "", ws: "w", koder: "koder", patch: { status: "unchanged", files: [] } }), /^Why:/m);
 });
 
 test("in Claude Code: both are skills Claude carries out, /cloud's list also from the hook, and applying is asked for", () => {
