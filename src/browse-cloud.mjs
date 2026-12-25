@@ -196,9 +196,13 @@ export function cloudBrowseBlock(read) {
       const l = list(v);
       if (!l) return { problem: "this agent's web.browse deny is not a list of actions" };
       deny = l.map((x) => x.toLowerCase());
+    } else if (k === "environment") {
+      // A page tested in another environment than the one asked for would answer wrongly: refused, not noted.
+      return { problem: `this agent's web.browse sets ${Object.keys(v ?? {}).join(", ")}, which the cloud browse door does not take — browse in a cloud turn (/where cloud), or on this computer (/where web here)` };
     } else if (k !== "engine" && k !== "version") notes.push(`${k}: not applied by the cloud browse door`);
   }
   const { engine, version } = read?.settings ?? {};
+  if (engine === "edge") return { problem: "this agent's web.browse engine is edge, which runs only where Microsoft Edge is installed — not in foldrun's cloud" };
   return { ...(engine ? { engine } : {}), ...(version ? { version } : {}), ...(allowed ? { allowed } : {}), ...(deny ? { deny } : {}), notes };
 }
 

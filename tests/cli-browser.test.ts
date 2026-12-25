@@ -591,6 +591,28 @@ const homePaths = () => {
 };
 const until = async (ok: () => boolean, ms = 8000) => { for (const t = Date.now(); !ok() && Date.now() - t < ms;) await new Promise((r) => setTimeout(r, 100)); return ok(); };
 
+test("the browser's environment on this computer: what the open window takes is kept, the rest refused by name", async () => {
+  const toEnv = (s: any) => ({ FOLDRUN_BROWSER_ENVIRONMENT: JSON.stringify(s.environment) });
+  const environment = { screen: "390x844", touch: true, network: "slow-3g", vision: "blurred" };
+  assert.deepEqual((localBrowseBlock({ settings: { environment } }, toEnv) as any).env, { FOLDRUN_BROWSER_ENVIRONMENT: JSON.stringify(environment) });
+  const dir = webGallery();
+  fs.writeFileSync(path.join(dir, "run.mjs"), fs.readFileSync(path.join(dir, "run.mjs"), "utf8").replace('"live" ]', '"live", "environment" ]'));
+  const d = localWebDefinition(path.join(dir, "browse.mjs"), readFrontmatter)!;
+  assert.ok("environment" in d.input_schema.properties);
+  const url = "https://example.com";
+  for (const v of [environment, JSON.stringify(environment)]) {
+    const { argv } = localWebArgv({ action: "browse", url, environment: v }, d) as any;
+    assert.equal(argv[argv.indexOf("--environment") + 1], JSON.stringify(environment), "an object is sent as JSON");
+  }
+  for (const [key, v] of Object.entries({ clock: "2030-01-01", cores: 4, fonts: ["a.ttf"], client_certificate: "CERT", camera: "test", microphone: "test" })) {
+    assert.match((localBrowseBlock({ settings: { environment: { [key]: v } } }, toEnv) as any).problem, new RegExp(`web\\.browse ${key} .*browse in the cloud for it`));
+    assert.match((localWebArgv({ action: "browse", url, environment: { [key]: v } }, d) as any).problem, new RegExp(`^environment: ${key} `));
+  }
+  // A platform from before it: refused, never dropped.
+  const old = await runLocalWeb({ browse: path.join(dir, "browse.mjs"), paths: homePaths() } as any, [], { env: toEnv({ environment }) });
+  assert.match(old.stderr, /screen, touch, network, vision, which the platform's browse tool does not know yet/);
+});
+
 test("FOL-580: a session is never a browser of its own — it is refused by name, and not offered", () => {
   const { dir } = loggingGallery();
   const d = localWebDefinition(path.join(dir, "browse.mjs"), readFrontmatter)!;

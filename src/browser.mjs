@@ -1143,6 +1143,24 @@ export function localWebDefinition(browse, readFront) {
 // headers, permissions and geolocation to it, so the context's own settings (device, user_agent, locale,
 // timezone, video) are not applied to the window kept open here; the locks are, by request routing.
 const BLOCK_HERE = ["deny", "boundaries", "webgpu", "ignore_https_errors", "cookie_domain", "storage_origin"];
+/** Keys of the browser's environment (core BROWSE_ENVIRONMENT) the window kept open here cannot be given. */
+const ENVIRONMENT_CLOUD = {
+  clock: "is set before a page opens, and the window on this computer is open already",
+  cores: "is given to a browser as it starts, and the window on this computer is open already",
+  fonts: "are installed for one browser on foldrun's Linux machines",
+  client_certificate: "uses a secret from foldrun's vault, which this computer does not have",
+  client_certificate_origin: "goes with client_certificate, a secret from foldrun's vault",
+  // The window is the person's own to use too: every site they open in it would meet the test device.
+  camera: "would replace the camera in the window you use yourself",
+  microphone: "would replace the microphone in the window you use yourself",
+};
+/** @param {unknown} env @returns {string | null} */
+function environmentNotHere(env) {
+  let o = env;
+  if (typeof o === "string") { try { o = JSON.parse(o); } catch { return null; } } // the browse program says what is wrong with it
+  const k = o && typeof o === "object" ? Object.keys(ENVIRONMENT_CLOUD).find((key) => key in /** @type {object} */ (o)) : undefined;
+  return k ? `${k} ${/** @type {Record<string, string>} */ (ENVIRONMENT_CLOUD)[k]} — browse in the cloud for it` : null;
+}
 /** Settings this computer cannot honour, and why: a call is refused while the agent's block names one. */
 const BLOCK_CLOUD = {
   cookies: "a vault secret's sign-in cookies — this computer has no vault; sign in in the window instead",
@@ -1190,6 +1208,12 @@ export function localBrowseBlock(read, toEnv) {
     }
     if (k in BLOCK_CLOUD) return { problem: `this agent's web.browse ${k} is ${/** @type {Record<string, string>} */ (BLOCK_CLOUD)[k]} — it runs in the cloud, not on this computer` };
     if (k in BLOCK_NOTED) { notes.push(/** @type {Record<string, string>} */ (BLOCK_NOTED)[k]); continue; }
+    if (k === "environment") {
+      const no = environmentNotHere(v);
+      if (no) return { problem: `this agent's web.browse ${no}` };
+      kept[k] = v;
+      continue;
+    }
     if (BLOCK_HERE.includes(k)) kept[k] = v;
     else return { problem: `this agent's web.browse ${k} is not known on this computer — browse in the cloud for it` };
   }
@@ -1210,11 +1234,13 @@ export function localWebArgv(input, def) {
     const why = notHere(k, def.help[k] ?? "");
     if (why) return { problem: why };
     if (!def.names.includes(k)) return { problem: `web action=browse does not take ${k}` };
+    const no = k === "environment" ? environmentNotHere(v) : null;
+    if (no) return { problem: `environment: ${no}` };
     if ((k === "browser" || k === "engine") && !/^(chrome|chromium)$/i.test(String(v))) return { problem: `${k}: ${String(v)} — this computer drives Google Chrome; ${String(v)} runs in the cloud` };
     if (k === "browser" || k === "engine") continue;
     if (k === "live" && String(v) !== "true" && String(v) !== "end") return { problem: "live: on this computer the page always stays open between calls (true); end closes the window" };
     if (k === "live") continue;
-    const value = k === "actions" && typeof v !== "string" ? JSON.stringify(humanise(/** @type {any[]} */ (Array.isArray(v) ? v : [v]))) : String(v);
+    const value = k === "actions" && typeof v !== "string" ? JSON.stringify(humanise(/** @type {any[]} */ (Array.isArray(v) ? v : [v]))) : k === "environment" && typeof v === "object" ? JSON.stringify(v) : String(v);
     argv.push(`--${k}`, value);
   }
   const ending = String(input?.live ?? "") === "end";
@@ -1229,6 +1255,10 @@ export function localWebArgv(input, def) {
  */
 export async function runLocalWeb(ctx, argv, { signal, timeoutMs = 180_000, env = {} } = {}) {
   if (signal?.aborted) return { code: 1, stdout: "", stderr: "stopped before it started\n", timedOut: false, started: false };
+  // The browse program comes from the platform: one from before the environment would drop it without a word.
+  if (env.FOLDRUN_BROWSER_ENVIRONMENT && !fs.readFileSync(ctx.browse, "utf8").includes("FOLDRUN_BROWSER_ENVIRONMENT")) {
+    return { code: 1, stdout: "", stderr: `not run: this agent's web.browse sets ${Object.keys(JSON.parse(env.FOLDRUN_BROWSER_ENVIRONMENT)).join(", ")}, which the platform's browse tool does not know yet\n`, timedOut: false, started: false };
+  }
   // A link in what a call may upload from or write to could point anywhere on this computer (Codex).
   // The whole of work/: a call may upload from, or download to, anywhere in it. Looked at under the window's
   // lock, right before the call: no other call is writing there then (FOL-580).
