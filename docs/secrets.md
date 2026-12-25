@@ -515,8 +515,8 @@ What it is and is not:
 Every organization has its own encryption key. Secrets are sealed under it, and
 the organization keys are wrapped by one root key the platform holds. A stolen
 copy of one organization's secrets file opens nothing without the root key, and
-the root key is not in any backup — every backup file, the platform's own
-configuration included, is encrypted to a key the platform does not hold. See
+the root key is not in any backup of them: it is kept in a separate store,
+away from the database and the files. See
 [Security](security) and, for the CLI on your machine, [Running it yourself](self-hosting).
 
 Rotating a secret is setting it again. The next run reads the new value; runs
