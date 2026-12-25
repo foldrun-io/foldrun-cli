@@ -63,7 +63,7 @@ export const CLOUD_BROWSE_TOOL = {
 
 const DOMAINS = { type: "array", items: { type: "string" } };
 
-/** The web in the cloud for an AI app (`foldrun mcp --cloud`), under the names /v1/messages has for the same three tools. */
+/** The web in the cloud for an AI app (`foldrun mcp --cloud-browser`), under the names /v1/messages has for the same three tools. */
 export const CLOUD_TOOLS = [
   {
     name: "web_search",

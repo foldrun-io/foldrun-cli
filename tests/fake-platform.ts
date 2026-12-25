@@ -107,6 +107,7 @@ export function cli(args: string[], opts: { cwd?: string; env?: Record<string, s
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (d) => { out += d; stdout += d; });
     child.stderr.setEncoding("utf8").on("data", (d) => { out += d; stderr += d; });
+    child.stdin.on("error", () => {}); // a command that ends before reading it
     child.stdin.end(opts.input ?? "");
     // A runtime that cannot be started (not on the PATH a test gave it) is an answer, never a wait for ever.
     // stdout and stderr apart, for a test that parses one; not enumerable, so a

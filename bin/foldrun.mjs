@@ -897,6 +897,9 @@ const WAIT_VALUE = /^(\d+(\.\d+)?\s*[smhd]|event)$/i;
 const textVerb = () => command === "text" || (command === "storage" && positional[0] === "text");
 const flags = {};
 const positional = [];
+/** The words that were not flags, before any `--`: a `-y` among them is looked at (src/known-flags.mjs). */
+const bare = [];
+const { isFlag, flagProblem, watchFlags, jsonUnread, wrote } = await import("../src/known-flags.mjs");
 // `-p` with a flag (or nothing) after it: the prompt is a word of its own, found after the loop (FOL-691).
 let promptLater = false;
 /** Where a `-p` with no prompt right after it stood among the words (FOL-691): a word after it is the prompt first. */
@@ -917,8 +920,15 @@ for (let i = 0; i < rest.length; i++) {
     promptAt = positional.length;
     continue;
   }
-  if (!rest[i].startsWith("--")) {
+  // After a lone `--` every word is a word, dashes and all.
+  if (rest[i] === "--") {
+    positional.push(...rest.slice(i + 1));
+    break;
+  }
+  // Text that only starts with dashes ("--- a heading") is a word too.
+  if (!isFlag(rest[i])) {
     positional.push(rest[i]);
+    bare.push(rest[i]);
     continue;
   }
   const name = rest[i].slice(2);
@@ -930,7 +940,7 @@ for (let i = 0; i < rest.length; i++) {
   const next = rest[i + 1];
   let value;
   if (name === "wait" && next !== undefined && (WAIT_VALUE.test(next) || (textVerb() && /^\d+(\.\d+)?$/.test(next)))) value = rest[++i];
-  else if ((BOOLEAN_FLAGS.has(name) && !(name === "organization" && command === "deploy")) || next === undefined || next.startsWith("--")) value = true;
+  else if ((BOOLEAN_FLAGS.has(name) && !(name === "organization" && command === "deploy")) || next === undefined || next === "--" || isFlag(next)) value = true;
   else value = rest[++i];
   if (REPEATABLE.has(name) && typeof value === "string") flags[name] = [...(Array.isArray(flags[name]) ? flags[name] : []), value];
   // Keep every occurrence of a flow slot, including a missing value, so
@@ -974,6 +984,29 @@ if (flags.help === true || rest.includes("-h") || command === "help") {
     ? ["gateway batches", action && HELP.includes(`foldrun gateway batches ${action} `) ? action : ""].filter(Boolean).join(" ")
     : parent === "project" && group === "move" ? "project move" : parent;
   await printAndExit(helpText(helpFor(which), !which));
+}
+
+// A flag nothing reads stops here, before a file or the platform is touched (src/known-flags.mjs). It used to be
+// ignored: `deploy desk --yes --dryrun` deployed for real.
+{
+  const wrong = flagProblem(command, positional, flags, bare, asKoder ? "koder" : "foldrun");
+  if (wrong) {
+    const said = "problem" in wrong ? `\n  ✗ ${wrong.problem}\n\n` : `  ${wrong.note}\n`;
+    process.stderr.write(streamWords() ? said : brandWords(said, WORDS));
+    if ("problem" in wrong) await exitDrained(1);
+  }
+}
+if (command !== "code") watchFlags(flags);
+// `--json` where only some verbs have it: text a verb prints without having read the flag goes to stderr, so a
+// script never takes it for JSON; the end of the command says so.
+let textForJson = false;
+if (jsonUnread()) {
+  const out = process.stdout.write;
+  process.stdout.write = /** @type {any} */ (function (/** @type {any[]} */ ...a) {
+    if (!jsonUnread()) return /** @type {any} */ (out).apply(process.stdout, a);
+    textForJson = true;
+    return /** @type {any} */ (process.stderr.write)(...a);
+  });
 }
 
 /** The lines of HELP about one command: its `foldrun <command>` usage lines
@@ -1111,6 +1144,11 @@ try {
   const remoteProjectMove = command === "project" && positional[0] === "move";
   const { workspace, layout } = remoteProjectMove ? {} : await localProjectContext();
   const code = await run(command, positional, flags, workspace, layout);
+  if (textForJson && jsonUnread() && !code) {
+    console.error(`  ✗ ${command}${positional[0] ? ` ${positional[0]}` : ""} has no --json: what it said above is text${wrote() ? ", and it was done" : ""}\n`);
+    // Done is done: a script that retries on a failure must not do it twice.
+    await exitDrained(wrote() ? 0 : 1);
+  }
   // Only once what was printed has left: a JSON document past a pipe's 64 KiB was cut (FOL-497).
   await exitDrained(code ?? 0);
 } catch (err) {

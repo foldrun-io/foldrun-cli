@@ -62,7 +62,7 @@ test("malformed preview flags never send a project move offer", nodePreload, asy
   for (const flags of [["--preview=true"], ["--preview=false"], ["--preveiw"], ["--preview", "true"]]) {
     const result = await cli([...command, ...flags, ...mockMovePlatform], { env });
     assert.equal(result.code, 1, result.out);
-    assert.match(result.out, /Usage: foldrun project move/);
+    assert.match(result.out, /Usage: foldrun project move|Nothing was run/);
   }
 });
 

@@ -70,6 +70,7 @@ import { wordsBrand, envSite, envSiteUrl, liveChecked, resolveSite, platformOf, 
 import { brandWords, KODER_ENV, keepLiteral, keepData, GIVEN_KODER, rebrandStreams, keepStreamLiteral, streamWords } from "./brand-words.mjs";
 import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, chosenProfile, apiOfAlias, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt, welcomeCreditLines } from "./money.mjs";
+import { beforeWrite } from "./known-flags.mjs";
 
 // NO_COLOR (no-color.org) turns the escapes off — for a log file, a CI
 // job, or a test that wants to match what a person reads. The tests had
@@ -4120,6 +4121,7 @@ const sharedStream = (/** @type {string} */ url, /** @type {any} */ flags) => {
  * @returns {Promise<any>}
  */
 async function remoteCall(url, flags, apiPath, init = {}, { seconds, sent, retry, deadline } = {}) {
+  beforeWrite(init.method, apiPath, init.body);
   const token = await renewedToken(url, flags);
   // Which sign-in the call went as, for a caller that keeps the answer for it (a renewal may change it).
   if (sent) sent.token = String(token ?? "");
@@ -13883,7 +13885,8 @@ async function answerCmd(positional, flags) {
   const url = platformFor(flags, "answer");
   const runId = positional[0];
   if (!runId) throw new Error("which run? `foldrun answer <run-id> \"…\"` — `foldrun approvals` lists the questions");
-  const { questions = [] } = await remoteCall(url, flags, "/v1/approvals");
+  const { questions: all = [] } = await remoteCall(url, flags, "/v1/approvals");
+  const questions = typeof flags.to === "string" ? all.filter((/** @type {any} */ q) => (q.project ?? q.workspace) === flags.to) : all;
   const named = typeof flags.question === "string" ? questions.find((q) => q.runId === runId && q.id === flags.question) : null;
   // A call a hook holds is decided, never answered (FOL-167).
   if (named?.approval) throw new Error(`${flags.question} is a call waiting for approval, not a question — \`foldrun approve ${runId} --gate ${flags.question}\` or \`foldrun reject ${runId} --gate ${flags.question}\``);
@@ -18290,7 +18293,8 @@ function localDeskDir(layout, flowName) {
  */
 async function openDesk(flags, layout, what, flowName) {
   const { isSourcePath } = await core();
-  if (namesPlatform(flags)) {
+  if (flags.local === true && flags.to !== undefined) throw new Error("--local is the files in this folder and --to a deployed project — one of them");
+  if (flags.local !== true && namesPlatform(flags)) {
     const url = platformFor(flags, what);
     const ws = platformWorkspace(flags, layout, what);
     const { files = [] } = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`);
@@ -40896,6 +40900,7 @@ async function flowDraftCmd(positional, flags, layout) {
   const url = platformFor(flags, "flow draft");
   const ws = platformWorkspace(flags, layout, "flow draft");
   const existing = typeof flags.flow === "string" ? flags.flow : undefined;
+  const dry = flags["dry-run"] === true; // the draft itself writes nothing
   console.log(`\n  ${c.dim(`drafting in ${ws}${existing ? ` (redraft of ${existing})` : ""} — one model call, charged like a step…`)}`);
   const d = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/flows/draft`, { method: "POST", body: JSON.stringify({ description, ...(existing ? { flow: existing } : {}) }) }, { seconds: Math.max(timeoutSeconds(flags), 180) });
   /** @type {{ path: string, content: string, before: string | null, sha256?: string | null }[]} */
@@ -40914,7 +40919,7 @@ async function flowDraftCmd(positional, flags, layout) {
     console.log(`  ${c.dim("the draft came back with no files")}\n`);
     return 1;
   }
-  if (flags["dry-run"] === true) {
+  if (dry) {
     console.log(`  ${c.dim("--dry-run: nothing saved")}\n`);
     return 0;
   }
@@ -41010,6 +41015,7 @@ async function assistantCmd(positional, flags, layout) {
   if ((sub === "show" || sub === "rm") && positional.length === 2 && /^c_[a-z0-9]{8,40}$/.test(positional[1])) {
     return sub === "show" ? assistantShowCmd(url, flags, positional[1]) : assistantRmCmd(url, flags, positional[1]);
   }
+  const dry = flags["dry-run"] === true; // an answer writes nothing: what it proposes is saved after
   // A kept conversation knows its workspace; --to may still say another.
   let ws = typeof flags.conversation === "string" && typeof flags.to !== "string" ? "" : platformWorkspace(flags, layout, "assistant");
   const first = positional.join(" ").trim();
@@ -41144,7 +41150,7 @@ async function assistantCmd(positional, flags, layout) {
     await ask(first);
     const p = proposal();
     if (p && !flags.json) {
-      if (flags["dry-run"] === true) {
+      if (dry) {
         console.log(`  ${c.dim("--dry-run: no project created")}\n`);
         return 0;
       }
@@ -41157,7 +41163,7 @@ async function assistantCmd(positional, flags, layout) {
       return made ? 0 : 1;
     }
     if (!files.length || flags.json) return 0;
-    if (flags["dry-run"] === true) {
+    if (dry) {
       console.log(`  ${c.dim("--dry-run: nothing saved")}\n`);
       return 0;
     }
