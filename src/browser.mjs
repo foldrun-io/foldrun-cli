@@ -145,13 +145,37 @@ export function windowSetting(/** @type {{ home: string }} */ paths) {
   }
 }
 
+/** The browser the person's AI app should normally use (owner, 25 Dec 2026), or null: not chosen, so the app asks once.
+ *  chrome: their own, through the extension. window: the one here. cloud. app: Claude Desktop's pane, which only the
+ *  setup script turns on. A preference, never a wall. */
+export const FIRST_BROWSERS = /** @type {const} */ ({ chrome: "your own Chrome, through the extension", window: "a separate Chrome window on this computer", cloud: "a browser in the cloud, on your credits", app: "the browser pane of the Claude app" });
+
+/** Read fresh each time: another app or a terminal may have changed it. @returns {keyof typeof FIRST_BROWSERS | null} */
+export function firstBrowser(/** @type {{ home: string }} */ paths) {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(paths.home, "settings.json"), "utf8"))?.first;
+    return Object.hasOwn(FIRST_BROWSERS, v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Save the choice; "ask" forgets it (throws when it could not be written). */
+export function setFirstBrowser(/** @type {{ home: string }} */ paths, /** @type {string} */ v) {
+  saveSetting(paths, { first: v === "ask" ? undefined : v });
+}
+
 /** Save the window setting (throws when it could not be written). */
 export function setWindowSetting(/** @type {{ home: string }} */ paths, /** @type {"shown" | "hidden"} */ v) {
+  saveSetting(paths, { window: v });
+}
+
+function saveSetting(/** @type {{ home: string }} */ paths, /** @type {Record<string, string | undefined>} */ change) {
   const f = path.join(paths.home, "settings.json");
   let cur = {};
   try { cur = JSON.parse(fs.readFileSync(f, "utf8")) ?? {}; } catch {}
   fs.mkdirSync(paths.home, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(f, JSON.stringify({ ...cur, window: v }, null, 2) + "\n", { mode: 0o600 });
+  fs.writeFileSync(f, JSON.stringify({ ...cur, ...change }, null, 2) + "\n", { mode: 0o600 });
 }
 
 /** The environment one call runs with; `label` names who drives it (FOL-451). */
@@ -967,9 +991,15 @@ async function probe(ctx, args, look = "") {
   }
 }
 
+const WAIT_FIELDS = /** @type {any} */ (TOOLS.find((t) => t.name === "browser_wait_for_person")).inputSchema.properties;
+
 const CLOSED = "the person closed the Chrome window — ask them whether they finished, then browser_open the page again (logins they made are kept)";
 
 async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
+  // Claude Desktop calls a tool before it has read its fields: it sent `message`, and the bar said only "Your turn:
+  // your part" (25 Dec 2026). Another field is not used as the reason: it may hold a name or a password, and the page
+  // can read the bar.
+  if (typeof args.reason !== "string" || !args.reason.trim()) return textResult(`browser_wait_for_person needs reason: ${WAIT_FIELDS.reason.description}. Nothing was shown to the person yet; call it again with a reason.`, true);
   const timeout = Math.min(900, Math.max(15, Number(args.timeout_seconds) || 300)) * 1000;
   if (!(await windowOpen(ctx.paths))) return textResult("the Chrome window is not open — browser_open the page to hand over first", true);
   // The page's own bar says whose turn it is: the program's label would say "done — waiting for the next step" there.
@@ -991,7 +1021,7 @@ async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
   const shown = windowSetting(ctx.paths) !== "hidden";
   if (shown) await toFront(ctx.paths, first.url, raise);
   const start = first.url;
-  const reason = args.reason ?? "their part";
+  const { reason } = args;
   let last = first;
   const deadline = now() + timeout;
   while (now() < deadline) {
@@ -1013,7 +1043,7 @@ async function waitForPerson(ctx, args, { sleep, now, raise = raiseWindow }) {
     if (how) return over(p, `${how} (${reason}) — on ${p.url}`);
   }
   if (last.turn) await runBrowse(quiet, ["--live", "true", "--actions", JSON.stringify([{ eval: end }])], { timeoutMs: 30_000 });
-  return textResult(`still waiting after ${Math.round(timeout / 1000)}s for: ${args.reason ?? "the person"}. So far ${turnDid(last.turn)}; the page is ${last.url}.${shown ? "" : " The window is set to run hidden, so they cannot see it: `foldrun browser window shown`, then open the page again."} Ask them in the chat whether they are done or stuck; call this again to keep waiting.`);
+  return textResult(`still waiting after ${Math.round(timeout / 1000)}s for: ${reason}. So far ${turnDid(last.turn)}; the page is ${last.url}.${shown ? "" : " The window is set to run hidden, so they cannot see it: `foldrun browser window shown`, then open the page again."} Ask them in the chat whether they are done or stuck; call this again to keep waiting.`);
 }
 
 /** The window in front of the other programs, on the tab the person is asked to use. Never fails. */
@@ -1548,6 +1578,15 @@ export async function browserCmd(positional, flags, deps) {
       return 0;
     }
 
+    case "first": {
+      if (arg !== undefined && arg !== "ask" && !Object.hasOwn(FIRST_BROWSERS, arg)) throw new Error("`foldrun browser first` takes chrome (your own Chrome), window (a separate Chrome window), cloud (uses credits) or ask (Claude asks you once)");
+      if (arg !== undefined) setFirstBrowser(paths, arg);
+      const now = firstBrowser(paths);
+      console.log(`\n  ${arg === undefined ? "" : `${c.green("✓")} `}Claude first uses ${now ? `${c.bold(now)} ${c.dim(`— ${FIRST_BROWSERS[now]}`)}` : `${c.bold("ask")} ${c.dim("— nothing chosen: it asks you once, then keeps the answer")}`}`);
+      console.log(`  ${c.dim("foldrun browser first chrome | window | cloud | ask — a browser you name for a task comes before it")}\n`);
+      return 0;
+    }
+
     case "doctor":
     case "status":
     case undefined: {
@@ -1564,12 +1603,13 @@ export async function browserCmd(positional, flags, deps) {
       console.log(`  ${c.dim("·")} profile            ${live?.root ?? paths.chrome}${live && live.root !== paths.chrome ? c.amber("  (temp folder: this platform's browser program predates a fixed profile)") : ""}`);
       const open = await windowOpen(paths);
       console.log(`  ${c.dim("·")} shown              ${windowSetting(paths)} ${c.dim("(foldrun browser window shown | hidden)")}`);
+      console.log(`  ${c.dim("·")} Claude first uses  ${firstBrowser(paths) ?? "ask"} ${c.dim("(foldrun browser first chrome | window | cloud | ask)")}`);
       console.log(`  ${c.dim("·")} window             ${open ? `open ${c.dim(`(pid ${live?.pid})`)}` : live?.alive ? `closed ${c.dim("(Chrome still running with no window; the next call opens one)")}` : "closed"}`);
-      console.log(`\n  ${c.dim("verbs: setup, open [url], close, reset, mcp — `foldrun browser --help`")}\n`);
+      console.log(`\n  ${c.dim("verbs: setup, open [url], close, reset, first, mcp — `foldrun browser --help`")}\n`);
       return chrome && p.browse && have === want ? 0 : 1;
     }
 
     default:
-      throw new Error(`\`foldrun browser ${verb}\` — the verbs are setup, open [url], close, reset, window, doctor and mcp`);
+      throw new Error(`\`foldrun browser ${verb}\` — the verbs are setup, open [url], close, reset, window, first, doctor and mcp`);
   }
 }

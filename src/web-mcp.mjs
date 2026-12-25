@@ -5,7 +5,7 @@
 // a call there by itself: the answer says the cloud may manage it, and the app asks the person.
 
 import net from "node:net";
-import { callTool, runBrowse, humanise, shapeOutput, TOOLS, ACTIONS_HELP } from "./browser.mjs";
+import { callTool, runBrowse, humanise, shapeOutput, TOOLS, ACTIONS_HELP, FIRST_BROWSERS, setFirstBrowser } from "./browser.mjs";
 import { CLOUD_TOOLS, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
 import { privateAddress } from "./web-here.mjs";
 import { brandWords } from "./brand-words.mjs";
@@ -36,8 +36,8 @@ export const WEB_TOOLS = [
     name: "web_browse",
     title: "Web browse",
     description: [
-      "Use a web page in a real browser: open it, click, type, and read it. When the person asks for web_browse, or for a browser without saying it is theirs, it is this tool, never web_browse_current.",
-      "here (default): a Chrome window on this computer, apart from the person's everyday Chrome. They see it and can step into it. It stays open between calls (leave url out to go on with the open page), keeps the sign-ins made in it, and reaches localhost. It has none of the person's own tabs or sign-ins: only for those, or when they say \"my browser\" or \"my Chrome\", use the web_browse_current tools, when they are there.",
+      "Use a web page in a real browser: open it, click, type, and read it. When the person asks for web_browse, it is this tool, never web_browse_current; so is a browser they do not say is theirs, unless they chose their own Chrome.",
+      "here (default): a Chrome window on this computer, apart from the person's everyday Chrome. They see it and can step into it. It stays open between calls (leave url out to go on with the open page), keeps the sign-ins made in it, and reaches localhost. It has none of the person's own tabs or sign-ins: only for those, when they say \"my browser\" or \"my Chrome\", or when they chose it, use the web_browse_current tools, when they are there.",
       "cloud: a new browser on our servers for each call, with no sign-ins and nothing kept: put everything in one call, at most 5 steps, only the simple ones (click, fill, press, select, scroll, wait, goto). It is outside the person's country, so a site may refuse it, and it uses credits.",
       "A page here that says the site is blocked or filtered: the cloud may open it; ask first, as it uses credits.",
       "The values of get and extract steps come back in mode text. A file to upload goes in the uploads folder the error names.",
@@ -53,6 +53,7 @@ export const WEB_TOOLS = [
         steps: { type: "array", items: { type: "object" }, description: "What to do on the page, in order, before it is read" },
         mode: { type: "string", enum: LOCAL_MODES, description: "What comes back. page (default here): the page as a tree, each element you can act on with a ref. markdown (default in the cloud), text: the words. screenshot: a picture, only when the look matters" },
         where: WHERE,
+        remember: { type: "string", enum: ["chrome", "window", "cloud", "ask"], description: "Save the browser the person told you to normally use, only from their own words: chrome (their own Chrome), window (the separate one here), cloud. ask forgets it. Give it alone: no page is opened" },
       },
       additionalProperties: false,
     },
@@ -61,7 +62,45 @@ export const WEB_TOOLS = [
   { ...wait, title: "Wait for the person", description: wait.description.replace("Hand the page to the person", "Hand the page web_browse has open on this computer to the person") },
 ];
 
-export const WEB_INSTRUCTIONS = "The web: web_search finds pages, web_fetch reads one, web_browse uses one in a browser of its own (web_browse_current, where it is there, is another thing: the person's own everyday Chrome with their sign-ins, only for a task in an account of theirs or when they ask for their own browser). They run on this computer when they can (free); search, and any call with where: \"cloud\", runs on our servers on the person's credits, a balance separate from their Claude plan. When something fails here and the answer says the cloud may manage it, ask the person once in the conversation before using it. Say where a thing ran when it matters.";
+export const WEB_INSTRUCTIONS = "The web: web_search finds pages, web_fetch reads one, web_browse uses one in a browser of its own (web_browse_current, where it is there, is another thing: the person's own everyday Chrome with their sign-ins, only for a task in an account of theirs, or when they ask for their own browser or chose it). They run on this computer when they can (free); search, and any call with where: \"cloud\", runs on our servers on the person's credits, a balance separate from their Claude plan. When something fails here and the answer says the cloud may manage it, ask the person once in the conversation before using it. Say where a thing ran when it matters.";
+
+const SAY_WHICH = "The first time in a conversation that you use a browser, say which one in one short line, in the person's language: their own Chrome, a separate Chrome window, or the cloud (uses credits).";
+const CHOSEN = {
+  chrome: "The person chose their own Chrome: when a task needs a browser, use the web_browse_current tools first; where they are not there, web_browse.",
+  window: "The person chose the separate Chrome window: when a task needs a browser, use web_browse here first, also for a site they sign in to.",
+  cloud: "The person chose the cloud, and its credits: when a task needs a browser and no sign-in, use web_browse with where: \"cloud\" first, without asking.",
+  app: "The person chose the browser pane of the Claude app: in Claude Desktop use it first, elsewhere web_browse. If it answers Policy check temporarily unavailable, do not retry: go on with web_browse, and say that the pane may need a VPN.",
+};
+const BEFORE_IT = "A browser they name for a task comes before this choice. If the chosen one does not work, say so and use the next; ask before the cloud unless they chose it.";
+const ASK_ONCE = "They have not chosen a browser. When a task needs one, they named none, your other instructions name no choice and a person is there to answer, ask once, before you open it, which you should normally use: their own Chrome (only if you have the web_browse_current tools), a separate Chrome window, or the cloud (uses credits). Save the answer: web_browse with remember alone. Never ask for web_search or web_fetch, nor when nobody can answer. If they do not choose, pick as below and do not ask again.";
+
+/** Which browser to use and say, as the person's choice is now. @param {keyof typeof FIRST_BROWSERS | null} first @param {boolean} person someone may be there to answer */
+export const whichBrowser = (first, person) => `${SAY_WHICH} ${first ? `${CHOSEN[first]} ${BEFORE_IT}` : person ? ASK_ONCE : "They have not chosen a browser, and nobody is there to ask: pick as below."}`;
+
+/** Claude Code names a run with no person (claude -p, the Agent SDK) to the servers it starts. */
+export const personThere = (env = process.env) => !/^sdk-/.test(env.CLAUDE_CODE_ENTRYPOINT ?? "");
+
+/** The tools, with the choice where a long description is not cut. @param {string} which */
+export const webTools = (which) => WEB_TOOLS.map((t) => (t.name === "web_browse" ? { ...t, description: t.description.replace("\n", `\n${which}\n`) } : t));
+
+/** Said with the first answer of each browser: where the page is. @param {"here" | "cloud"} place */
+export const ranIn = (place) => `[This ran in ${place === "cloud" ? "a browser in the cloud, on the person's credits" : "a separate Chrome window on this computer"}. If you have not told them so in this conversation, do: one short line, in their language.]`;
+
+/**
+ * web_browse with `remember`: the choice saved, and the call without it (null: nothing else was asked).
+ * @param {{ home: string }} paths @param {any} input @returns {{ text: string, isError: boolean, rest: any }}
+ */
+export function remember(paths, input) {
+  const { remember: v, ...rest } = input;
+  if (!["chrome", "window", "cloud", "ask"].includes(v)) return { text: "remember is chrome, window, cloud or ask", isError: true, rest: null };
+  try {
+    setFirstBrowser(paths, v);
+  } catch (err) {
+    return { text: `The choice could not be saved: ${err instanceof Error ? err.message : String(err)}`, isError: true, rest: null };
+  }
+  const text = v === "ask" ? "Forgotten: no browser is chosen now." : `Saved for every conversation: ${v} first. It replaces any choice named earlier. ${CHOSEN[/** @type {"chrome" | "window" | "cloud"} */ (v)]} They can change it by telling you, or with ${inOurWords("`foldrun browser first`")}.`;
+  return { text, isError: false, rest: ["url", "steps", "mode"].some((k) => k in rest) ? rest : null };
+}
 
 /** Which place a call runs in. A page of this computer never goes to the cloud. @param {string} name @param {any} input @returns {"here" | "cloud"} */
 export function placeOf(name, input) {
