@@ -528,6 +528,8 @@ const HELP = `foldrun — agents are just folders
   foldrun import <folder|file.skill|file.zip>  a skill from elsewhere into the project: reviewed for security (a blocking finding refuses it), converted, shown, then asks (--library: the organization library; --as <name>; --to, --dry-run, --overwrite, --yes, --json)
   foldrun import claude:<name> | codex:<name>  a skill this computer's Claude Code (~/.claude/skills, $CLAUDE_CONFIG_DIR) or Codex (~/.codex/skills, ~/.agents/skills) has, the same way; claude: or codex: alone lists them to pick (prints them with no terminal). Links are never followed
   foldrun snapshot push [dir]  send a git folder for an agent on foldrun to work on: what git would commit, checked for secrets here and on the platform, answers the snapshot id (--to <project>; --dry-run, --out <file.tar.gz> (--force over one that is there), --json)
+  foldrun snapshot list     the snapshots a project holds: when each was last sent, its size, what keeps it, and how full the organization is (--to <project>; --limit 1-500, default 100; --json)
+  foldrun snapshot rm <id>  delete one (its first 8 characters or more), or --before <7d|2026-12-10> for every one last sent before then; asks first (--yes, --json). One a run still works on is kept
   foldrun status [project]  per project: what is added, changed or gone since the last deploy
   foldrun status --platform  is the platform up: each component, and any incident or maintenance posted (--json)
   foldrun status --platform --history  uptime per component per day and the incidents in the window, as the status page's bars (--days 1-90, default 90; --json)
@@ -755,6 +757,7 @@ Options
   --limit <n>               runs, billing, history, changelog: how many rows; triggers: how many decisions and deliveries (default 10)
   --page <n>                runs: the nth page of --limit, newest first
   --before <cursor>         runs: the page after the cursor the last page printed (a time or a run id works too)
+  --before <7d|date>        snapshot rm: every snapshot last sent before then
   --limit <n>               usage: rows of by flow and by agent, the most charged first (default 10; 0 hides them)
   --value "<text>"          secrets set: skip the prompt (careful with shell history)
   --site <domain>           secrets set, secrets sites: a site the secret is bound to — the egress proxy fills it for those alone (repeatable, or a,b)

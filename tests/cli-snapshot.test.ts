@@ -132,3 +132,67 @@ test("--out never replaces a file that is there unless --force (Codex)", async (
   assert.equal(f.code, 0, f.out);
   assert.equal(unpackSnapshot(fs.readFileSync(out)).entries.length, 1);
 });
+
+const DAY = 864e5;
+const kept = (id: string, sentDaysAgo: number, more: object = {}) => ({ snapshotId: id.repeat(64), files: 2, bytes: 2048, compressedBytes: 300, createdAt: new Date(Date.now() - 30 * DAY).toISOString(), expiresAt: new Date(Date.now() + (7 - sentDaysAgo) * DAY).toISOString(), runIds: [], current: false, ...more });
+const listed = (...snapshots: object[]) => ({ ok: true, snapshots, total: snapshots.length, organization: { unused: 3, maxUnused: 50, bytes: 4096, maxBytes: 2 ** 31 } });
+
+test("list: each with what keeps it, and how full the organization is", async () => {
+  const s = await serve({ "GET /v1/projects/desk/snapshots": () => listed(kept("a", 1), kept("b", 9, { runIds: ["r1", "r2"] }), kept("c", 2, { current: true })) });
+  const r = await at(s.url, "snapshot", "list", "--to", "desk");
+  const j = await at(s.url, "snapshot", "list", "--to", "desk", "--json");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /a{12} .*2 files, 2\.0KB · goes /);
+  assert.match(r.out, /b{12} .*kept by 2 runs/);
+  assert.match(r.out, /c{12} .*the shared session's code/);
+  assert.match(r.out, /3 of 50 no run has used, 4\.0KB of 2\.00GB in all/);
+  assert.equal(JSON.parse(j.stdout).total, 3);
+});
+
+test("rm <id>: needs --yes with no terminal; the start of an id is enough when it is one snapshot's", async () => {
+  const twin = "ab".repeat(4) + "0".repeat(56);
+  const s = await serve({
+    "GET /v1/projects/desk/snapshots": () => listed(kept("a", 1), kept("b", 1), { ...kept("c", 1), snapshotId: twin }, { ...kept("c", 1), snapshotId: twin.replace(/0$/, "1") }),
+    "DELETE /v1/projects/desk/snapshots": () => ({ ok: true, deleted: ["a".repeat(64)], kept: [], more: false }),
+  });
+  const no = await at(s.url, "snapshot", "rm", "a".repeat(64), "--to", "desk");
+  assert.notEqual(no.code, 0);
+  assert.match(no.out, /--yes/);
+  assert.equal(s.seen.filter((x) => x.method === "DELETE").length, 0, "nothing deleted unasked");
+  const r = await at(s.url, "snapshot", "rm", "a".repeat(12), "--to", "desk", "--yes");
+  assert.equal(r.code, 0, r.out);
+  const sent = s.seen.filter((x) => x.method === "DELETE");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.query.toString(), `id=${"a".repeat(64)}`);
+  const two = await at(s.url, "snapshot", "rm", "abababab", "--to", "desk", "--yes");
+  assert.match(two.out, /2 snapshots start with abababab/);
+  const none = await at(s.url, "snapshot", "rm", "dddddddd", "--to", "desk", "--yes");
+  assert.match(none.out, /no snapshot dddddddd in desk/);
+  s.close();
+  assert.equal(s.seen.filter((x) => x.method === "DELETE").length, 1);
+});
+
+test("rm --before: an age or a date, asked again while more are left, and what was kept is said", async () => {
+  let calls = 0;
+  const s = await serve({
+    "GET /v1/projects/desk/snapshots": () => listed(kept("a", 1), kept("b", 9)),
+    "DELETE /v1/projects/desk/snapshots": () => (++calls === 1 ? { ok: true, deleted: ["1".repeat(64)], kept: [], more: true } : { ok: true, deleted: ["2".repeat(64)], kept: [{ snapshotId: "e".repeat(64), reason: "in_use" }], more: false }),
+  });
+  const no = await at(s.url, "snapshot", "rm", "--before", "7d", "--to", "desk");
+  assert.notEqual(no.code, 0);
+  assert.match(no.out, /--yes/);
+  assert.equal(calls, 0);
+  const r = await at(s.url, "snapshot", "rm", "--before", "2026-12-10", "--to", "desk", "--yes");
+  assert.equal(r.code, 0, r.out);
+  assert.equal(calls, 2);
+  assert.equal(s.seen.find((x) => x.method === "DELETE")!.query.get("before"), "2026-12-10T00:00:00.000Z");
+  assert.match(r.out, /2 snapshots deleted/);
+  assert.match(r.out, /kept e{12}: a run that has not ended works on it/);
+  for (const bad of [["rm"], ["rm", "a".repeat(64), "--before", "7d"], ["rm", "--before", "yesterday"], ["rm", "nothex!!"]]) {
+    const x = await at(s.url, "snapshot", ...bad, "--to", "desk", "--yes");
+    assert.notEqual(x.code, 0, bad.join(" "));
+  }
+  s.close();
+  assert.equal(calls, 2, "a request that does not say which is never sent");
+});
