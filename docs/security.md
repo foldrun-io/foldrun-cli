@@ -385,7 +385,7 @@ Signing in, in particular:
 - a mobile number signs in like the emailed code, with a code texted to it:
   the same six digits, five minutes, three tries, once, and only in the
   browser that asked. The sign-in field reads "Email or mobile number" where
-  the dashboard's site texts codes: CloudAgent's through Kavenegar, foldrun's
+  the dashboard's site texts codes: CloudAgent's through Melipayamak, foldrun's
   through Twilio; a site whose provider is not set up offers no number at
   all. A number is added in Profile → Mobile number with a code texted to it
   (a sign-in in the last ten minutes, a confirmed address, a notice mailed to
