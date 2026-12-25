@@ -4616,6 +4616,10 @@ const literalText = (/** @type {unknown} */ text) =>
   String(text).replace(/[\\\x00-\x09\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (ch) =>
     ch === "\\" ? "\\\\" : ch === "\t" ? "\\t" : ch === "\r" ? "\\r" : ch.charCodeAt(0) > 0xff ? `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}` : `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`);
 
+/** What another person wrote, as they wrote it, without the marks that turn a line's direction (they could reorder what
+ *  is printed after them); the joiner a Persian word is written with stays. */
+const theirText = (/** @type {unknown} */ text) => codeText(text).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+
 /** plainText for code and diffs (FOL-356): tabs kept, so a change to one can be drawn (Codex). */
 const codeText = (/** @type {unknown} */ text) => plainText(String(text).replace(/\t/g, "\uE000")).replace(/\uE000/g, "\t");
 
@@ -16701,7 +16705,7 @@ async function supportCmd(positional, flags) {
   if (verb && !verbs.includes(verb)) throw unknownVerb("support", verb, verbs);
   const out = (value) => (console.log(JSON.stringify(value, null, 2)), 0);
   const post = (at, body) => remoteCall(url, flags, at, { method: "POST", body: JSON.stringify(body), headers: { "idempotency-key": crypto.randomUUID() } });
-  const line = (k) => `${c.bold(`#${k.number}`)} ${plainText(k.subject)}  ${c.dim(`${k.severity} · ${CASE_WAITS[k.status] ?? k.status}${k.answerDueAt ? ` · first answer by ${when(k.answerDueAt)}` : ""} · ${k.id}`)}`;
+  const line = (k) => `${c.bold(`#${k.number}`)} ${theirText(k.subject)}  ${c.dim(`${k.severity} · ${CASE_WAITS[k.status] ?? k.status}${k.answerDueAt ? ` · first answer by ${when(k.answerDueAt)}` : ""} · ${k.id}`)}`;
   if (!verb || verb === "ls") {
     const q = new URLSearchParams();
     for (const k of ["status", "limit", "before"]) if (flags[k] !== undefined) q.set(k, String(flags[k]));
@@ -16727,7 +16731,7 @@ async function supportCmd(positional, flags) {
     console.log(`\n  ${line(k)}\n`);
     for (const m of messages) {
       console.log(`  ${c.bold(m.from === "support" ? "support" : literalText(m.author ?? "an API key"))} ${c.dim(when(m.createdAt))}`);
-      for (const text of codeText(m.body).split("\n")) console.log(`      ${text}`);
+      for (const text of theirText(m.body).split("\n")) console.log(`      ${text}`);
       for (const f of m.files) console.log(`      ${c.dim(`file ${f.id}  ${literalText(f.name)} (${Math.max(1, Math.round(f.size / 1024))} KB)`)}`);
       console.log();
     }

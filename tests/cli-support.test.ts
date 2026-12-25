@@ -52,7 +52,7 @@ test("support lists, opens with a file, answers, closes and reopens; each write 
 test("support show prints the messages without their control characters; file saves one, never over another or outside", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-support-")), out = path.join(dir, "got.txt");
   const s = await serve({
-    [`/v1/support-cases/${ID}`]: () => ({ case: one(), messages: [{ id: "sm_1", from: "support", author: null, body: "Try \u001b[31magain in C:\\logs", files: [{ id: FILE, name: "../../steps.txt", type: "text/plain", size: 6 }], createdAt: "2026-12-26T09:00:00.000Z" }] }),
+    [`/v1/support-cases/${ID}`]: () => ({ case: one(), messages: [{ id: "sm_1", from: "support", author: null, body: "Try \u202e\u001b[31magain in C:\\logs", files: [{ id: FILE, name: "../../steps.txt", type: "text/plain", size: 6 }], createdAt: "2026-12-26T09:00:00.000Z" }] }),
     [`/v1/support-cases/${ID}/files/${FILE}`]: () => raw("1. run", "text/plain"),
   });
   const show = await at(s.url, "support", "show", ID);
@@ -64,7 +64,7 @@ test("support show prints the messages without their control characters; file sa
   const plain = await cli(["support", "file", ID, FILE, "--url", s.url, "--token", "k"], { cwd: own });
   s.close();
   assert.match(show.out, /support/);
-  assert.ok(!show.out.includes("\u001b[31magain"));
+  assert.ok(!show.out.includes("\u001b[31magain") && !show.out.includes("\u202e"));
   assert.ok(show.out.includes("again in C:\\logs"), "a path reads as it was written");
   assert.match(show.out, new RegExp(FILE));
   assert.equal(save.code, 0, save.out);
