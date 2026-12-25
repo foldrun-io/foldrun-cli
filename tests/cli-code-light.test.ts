@@ -111,7 +111,9 @@ const CEILING = {
   // and the verb list it reads (src/koder-args.mjs) load at the start; CI's idle count went to 69.
   // 16 Dec 2026: 69 → 70. src/api-shapes.mjs (the API's old and new field names, a few small readers, no
   // imports of its own) loads at the start with code-cost and code-cloud-jobs, which read run records.
-  idle: { modules: 70, heapMb: 40, rssMb: 160 },
+  // 25 Dec 2026: 70 → 72. A flag no command reads stops it before anything runs (src/known-flags.mjs and the table it
+  // reads, src/flag-table.mjs), so every start loads both (dev deploy 51785039720).
+  idle: { modules: 72, heapMb: 40, rssMb: 160 },
   // 4 Dec 2026: 80 → 82. koder's site (src/site.mjs, 253 lines, nothing new under it) is read by
   // commands.mjs; CI's turn count went to 81. Still nothing of NEVER below.
   // 5 Dec 2026: 82 → 83. The same crash-report writer (#590, src/code-feedback.mjs), loaded at the session's start
@@ -125,7 +127,8 @@ const CEILING = {
   // 22 Dec 2026: 90 → 97. core 91 (#580, file tools match Claude Code): engine-tools imports confine.js (Glob and
   // symlinks kept inside the workspace), which brings copy-back, input-text, kinds, platform and trigger-filter,
   // and grep-types (Grep's type: table). CI's turn count went to 97 (dev deploy 50832400269). Still nothing of NEVER.
-  turn: { modules: 97, heapMb: 60, rssMb: 200 },
+  // 25 Dec 2026: 97 → 99. The same two (see idle).
+  turn: { modules: 99, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
 const NEVER = [/@foldrun\/core\/dist\/index\.js$|core[^/]*\/dist\/index\.js$/, /engine-mcp\.js$/, /step-exec\.js$/, /runner\.js$/];
