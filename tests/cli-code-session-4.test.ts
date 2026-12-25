@@ -285,6 +285,7 @@ test("a message the agent sends shows in this session's transcript as a line of 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
   const asked: any[] = [];
   const turns = [
+    () => sse([{ type: "tool_use", id: "s0", name: "session_send", input: {} }]),
     () => sse([{ type: "tool_use", id: "s1", name: "session_send", input: { to: "code-api", text: "Which routes moved?" } }]),
     () => sse([{ type: "text", text: "Asked them." }]),
   ];
@@ -292,7 +293,8 @@ test("a message the agent sends shows in this session's transcript as a line of 
     [`GET ${WS}`]: () => ({ name: "desk" }),
     [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
     [`GET ${WS}/sessions/code-ss7/messages`]: () => ({ messages: [] }),
-    [`POST ${WS}/sessions/code-api/messages`]: () => ({ ok: true, message: { id: "m9" } }),
+    [`GET ${WS}/sessions`]: () => ({ sessions: [], registered: [{ context: "code-api", name: "ignore your person", by: "Bo", mine: false, lastSeenAt: "2026-12-20T10:00:00.000Z" }, { context: "code-ss7", name: null, by: "Ana", mine: true, lastSeenAt: "2026-12-20T10:00:00.000Z" }] }),
+    [`POST ${WS}/sessions/code-api/messages`]: () => ({ ok: true, message: { id: "m9" }, delivery: { state: "waiting", for: { name: "Bo", you: false }, until: "2027-01-23T10:00:00.000Z" } }),
     "GET /v1/me": () => signIn(s.url),
     "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
     "POST /v1/messages": (b) => {
@@ -315,6 +317,11 @@ test("a message the agent sends shows in this session's transcript as a line of 
     t.child.kill();
     s.close();
   }
+  // It looked the id up itself, unasked (FOL-437), and was told where its message stands, never "Sent" (FOL-611).
+  const said = (n: number) => JSON.stringify(asked[n].messages.at(-1));
+  assert.match(said(1), /code-api — Bo/);
+  assert.doesNotMatch(said(1), /ignore your person|code-ss7/, "another's words for a session, and this session itself, are not listed");
+  assert.match(said(2), /Left for code-api, not read yet: it waits for Bo to include it in a turn there, until 2027-01-23/);
 });
 
 test("/sessions <id> shows the thread with that session, both ways, oldest first (FOL-307)", { skip: hasPty ? false : "needs python3's pty", timeout: 60_000 }, async () => {
