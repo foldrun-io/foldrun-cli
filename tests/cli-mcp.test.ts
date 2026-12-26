@@ -327,7 +327,7 @@ test("--web serves the web tools alone, and `mcp` without it is as it was", asyn
     assert.equal(rs.find((r) => r.id === null).error.code, -32600, "a batch is refused, never left unanswered");
     assert.equal(by(1).result.protocolVersion, "2025-06-18");
     assert.equal(by(1).result.serverInfo.name, "web");
-    assert.deepEqual(by(2).result.tools.map((x: any) => x.name), ["web_search", "web_fetch", "web_browse", "browser_wait_for_person", "code_execution"]);
+    assert.deepEqual(by(2).result.tools.map((x: any) => x.name), ["web_search", "web_fetch", "web_browse", "browser_wait_for_person", "code_execution", "generate", "extract", "docs"]);
     assert.equal(out((await mcp(s.url, [lines[2]], ["--cloud-browser"])).stdout)[0].result.tools.map((x: any) => x.name).join(), "web_browse", "what 86.1.0 setups start: the cloud browser alone");
     assert.match(out((await mcp(s.url, [browseCall({ url: "https://example.com" })], ["--cloud-browser"])).stdout)[0].result.content[0].text, /# Tea/);
     assert.equal(by(3).error.code, -32601);
@@ -440,6 +440,68 @@ test("code_execution runs a bash command in a cloud sandbox: POST /v1/code_execu
   assert.match(broke.text, /out of credits/);
 });
 
+test("platform tools generate, extract and docs run in the cloud through the gateway", async () => {
+  // docs end-to-end through the MCP server, to prove the runPlatform dispatch and the request body.
+  let at = "";
+  const s = await serve({
+    "GET /v1/me": () => ({ organization: "desk", modelsUrl: at }),
+    "POST /v1/docs": () => ({ id: "docs_1", tool: "docs", status: "succeeded", result: { text: "# Next.js\nuse the app router" }, usage: { requests: 1 } }),
+  });
+  at = s.url;
+  const call = (id: number, name: string, args: unknown) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+  try {
+    const rs = out((await mcp(s.url, [call(1, "docs", { library: "next.js", topic: "routing" })], ["--web"])).stdout);
+    const r = rs.find((x) => x.id === 1).result;
+    assert.equal(r.isError, false);
+    assert.match(r.content[0].text, /app router/);
+    const sent = s.seen.filter((x) => x.url.startsWith("/v1/docs"));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].headers["x-api-key"], "k");
+    assert.deepEqual(JSON.parse(sent[0].body), { input: { library: "next.js", topic: "routing" } });
+  } finally {
+    s.close();
+  }
+
+  const { cloudGenerate, cloudExtract, cloudDocs, EXTRACT_MAX_BYTES } = await import("../src/browse-cloud.mjs");
+  const { placeOf } = await import("../src/web-mcp.mjs");
+  for (const n of ["generate", "extract", "docs"]) assert.equal(placeOf(n, {}), "cloud", `${n} always runs in the cloud`);
+
+  // generate: the base64 the cloud returns is decoded and written on this computer; the path comes back.
+  let wrote: { name: string; bytes: Buffer } | null = null;
+  const gen = await cloudGenerate(
+    { gatewayUrl: "https://g.example", key: "k", writeFile: (name, bytes) => { wrote = { name, bytes }; return `/out/${name}`; },
+      fetchImpl: (async (u: string, init: any) => { assert.equal(JSON.parse(init.body).input.format, "pptx"); return Response.json({ id: "generate_1", tool: "generate", status: "succeeded", result: { name: "deck.pptx", usd: 0.5, size: 4, base64: Buffer.from("PPTX").toString("base64") }, usage: { requests: 1 } }); }) as any },
+    { format: "pptx", markdown: "# Title" },
+  );
+  assert.equal(gen.isError, false);
+  assert.match(gen.text, /deck\.pptx[\s\S]*\/out\/deck\.pptx/);
+  assert.equal(wrote!.name, "deck.pptx");
+  assert.equal(wrote!.bytes.toString(), "PPTX");
+  const quote = await cloudGenerate({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => Response.json({ id: "generate_q", status: "succeeded", result: { name: "deck.pptx", usd: 0.5 } })) as any }, { format: "pptx", quote: true });
+  assert.match(quote.text, /Quote for deck\.pptx/);
+
+  // extract: the local file is sent whole, polled, and read back as text; the size limit is enforced.
+  const seen: string[] = [];
+  const ext = await cloudExtract(
+    { gatewayUrl: "https://g.example", key: "k", readFile: () => Buffer.from("%PDF-1.7 bytes"),
+      fetchImpl: (async (u: string, init: any) => { seen.push(String(u)); if (seen.length < 2) { assert.equal(Buffer.from(init.body).toString(), "%PDF-1.7 bytes"); return Response.json({ id: "ex_1", status: "running" }, { status: 202 }); } return Response.json({ text: "the file's words", status: "done" }); }) as any },
+    { path: "/tmp/report.pdf", lang: "en" },
+  );
+  assert.equal(ext.isError, false);
+  assert.match(ext.text, /report\.pdf[\s\S]*the file's words/);
+  assert.match(seen[0], /\/v1\/extract\?.*name=report\.pdf/);
+  assert.match(seen[0], /lang=en/);
+  const tooBig = await cloudExtract({ gatewayUrl: "https://g.example", key: "k", readFile: () => Buffer.alloc(EXTRACT_MAX_BYTES + 1), fetchImpl: (async () => { throw new Error("should not be called"); }) as any }, { path: "/tmp/huge.pdf" });
+  assert.equal(tooBig.isError, true);
+  assert.match(tooBig.text, /over the .* limit/);
+
+  // docs unit: a result string is rendered; no credits names it.
+  const d = await cloudDocs({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => Response.json({ id: "docs_2", status: "succeeded", result: { text: "api docs here" } })) as any }, { library: "stripe" });
+  assert.match(d.text, /api docs here/);
+  const noCred = await cloudGenerate({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => Response.json({ error: { code: "credits_empty", message: "out of credits" } }, { status: 402 })) as any }, { format: "pdf", markdown: "x" });
+  assert.equal(noCred.noCredits, true);
+});
+
 test("--web starts signed out: this computer's tools work, the cloud's say to sign in", async () => {
   const s = await serve({});
   try {
@@ -449,7 +511,7 @@ test("--web starts signed out: this computer's tools work, the cloud's say to si
       JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "web_search", arguments: { query: "tea" } } }),
     ], ["--web"], null)).stdout);
     const by = (id: number) => rs.find((r) => r.id === id).result;
-    assert.equal(by(1).tools.length, 5);
+    assert.equal(by(1).tools.length, 8);
     assert.match(by(2).content[0].text, /from this computer/);
     assert.match(by(3).content[0].text, /login|signed in/);
     assert.equal(by(3).isError, true);
