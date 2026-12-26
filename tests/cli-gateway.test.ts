@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { API_VERSION, run } from "../src/commands.mjs";
 import { serve, at, cli, raw, failing } from "./fake-platform.ts";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -1453,4 +1453,20 @@ test("/login: says the code at once, finishes by itself when the browser approve
   assert.deepEqual(ended, ["g9"]);
   server.close();
   server.closeAllConnections();
+});
+
+test("/login: a CloudAgent computer on the front foldrun's API also has signs in at CloudAgent's own address", async () => {
+  // A process each: whether CloudAgent's API answers is kept for the run.
+  const at = (base: string, site: string, live: boolean) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-login-brand-"));
+    fs.writeFileSync(path.join(home, "brand-live.json"), JSON.stringify({ cloudagent: live ? { liveAt: Date.now() } : { notLiveAt: Date.now() } }));
+    const code = `import(${JSON.stringify(new URL("../src/commands.mjs", import.meta.url).href)}).then(async (m) => { process.stdout.write(String(await m.signInAddress(${JSON.stringify(base)}))); process.exit(0); })`;
+    return spawnSync(process.execPath, ["-e", code], { encoding: "utf8", env: { ...process.env, FOLDRUN_HOME: home, KODER_HOME: home, KODER_SITE: site, ANTHROPIC_BASE_URL: "" } }).stdout;
+  };
+  const front = "https://d3c69doqudkyqv.cloudfront.net";
+  assert.equal(at(front, "cloudagent.ir", true), "https://api.cloudagent.ir");
+  assert.equal(at(front, "cloudagent.ir", false), "https://api.foldrun.io", "not answering yet: foldrun's address, the same platform");
+  assert.equal(at(front, "foldrun.io", true), "https://api.foldrun.io");
+  assert.equal(at("https://api.foldrun.dev", "cloudagent.ir", true), "https://api.foldrun.dev", "dev stays dev");
+  assert.equal(at("https://llm.example.com", "cloudagent.ir", true), "undefined", "not ours");
 });
