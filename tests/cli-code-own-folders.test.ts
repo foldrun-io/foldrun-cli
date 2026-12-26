@@ -533,6 +533,31 @@ test("round 3 P1 index: nothing is taken on time — a file made in foldrun's fo
   assert.equal(walls.canRead(path.join(project, "swapped.json")), false);
 });
 
+test("an index made while a folder had just changed is not kept: a stamp moves in steps, and a file made in the same step would not show", async () => {
+  const { stampSettled, walkOwnFolders } = await import("../src/commands.mjs");
+  const at = (ms: number, ns = 1) => `1:2:0:${BigInt(ms) * 1_000_000n + BigInt(ns)}`;
+  const t0 = 1_800_000_000_500;
+  assert.equal(stampSettled(at(t0), t0), false, "changed in this very step");
+  assert.equal(stampSettled(at(t0), t0 + 99), false);
+  assert.equal(stampSettled(at(t0), t0 + 101), true);
+  assert.equal(stampSettled(at(t0 + 60_000), t0), false, "ahead of this computer's clock");
+  assert.equal(stampSettled(at(1_800_000_000_000, 0), 1_800_000_000_000 + 2_000), false, "a disk that keeps whole seconds, or two");
+  assert.equal(stampSettled(at(1_800_000_000_000, 0), 1_800_000_000_000 + 3_000), true);
+  assert.equal(stampSettled("none", t0), true);
+  assert.equal(stampSettled("?", t0), false);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-settle-"));
+  try {
+    fs.mkdirSync(path.join(dir, "deep"));
+    assert.equal(walkOwnFolders([dir]).settled, false, "made a moment ago");
+    fs.writeFileSync(path.join(dir, "deep", "a"), "x");
+    assert.equal(walkOwnFolders([dir]).settled, false, "a folder below it changed a moment ago");
+    await new Promise((r) => setTimeout(r, 3_100));
+    assert.equal(walkOwnFolders([dir]).settled, true, "still since: kept");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // --continue through the real start: a terminal (a pty) and a platform on this computer.
 import { hasPty } from "./pty-support.ts";
 const canListen = await new Promise<boolean>((resolve) => {
