@@ -1307,6 +1307,18 @@ web:
 | `brightdata` | Chromium behind a residential proxy pool, port 9222 — for the sites that refuse everything else | `BRIGHTDATA_BROWSER_AUTH` — the zone's whole `user:pass` |
 | `zenrows` | hosted Chromium with residential IPs and fingerprinting, one websocket with the key | `ZENROWS_API_KEY` |
 
+**Our own browser, and the browser on this computer.** Unset means the
+organization's own cloud browser; `foldrun` — or `cloudagent`, the same
+platform's other brand — names it explicitly, and takes no key. From a laptop
+client (koder or Claude Code), `local` drives the browser on *this computer*:
+`window: new` (the default) opens a fresh window signed into nothing, and
+`window: current` drives the person's own open, signed-in Chrome — their
+opt-in, enforced by the client, never the model's own choice, so a page it
+reads cannot act with their live sign-ins. `local` runs only on the client; an
+agent or flow runs on the server and refuses it (`foldrun check` errors), so
+use `foldrun` or a vendor there. `headless: false` gives `foldrun` and
+`local` + `new` a visible window the same way.
+
 Two things differ from the search and fetch switches. **The key is in the
 sandbox**, not at the proxy: CDP is a websocket, which the egress proxy does
 not carry, so the wrapper holds the real value the way it already holds a
