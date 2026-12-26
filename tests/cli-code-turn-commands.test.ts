@@ -674,12 +674,12 @@ test("a question over the input line (FOL-434): it waits for a pause in the typi
     let lastKey = 0;
     for (const ch of typing) {
       t.send(ch);
-      lastKey = Date.now();
+      lastKey = performance.now();
       await pause(250);
     }
     assert.doesNotMatch(t.out().slice(at), /allow\? \[y\]es/, "no question while the person typed");
     at = await t.until(/echo first > f1\.txt[\s\S]*allow\? \[y\]es/, at, 15_000);
-    assert.ok(Date.now() - lastKey >= 900, `shown a second after the last key, not ${Date.now() - lastKey} ms`);
+    assert.ok(performance.now() - lastKey >= 900, `shown a second after the last key, not ${performance.now() - lastKey} ms`);
     // A paste is text, never the answer: a pasted "y" and line break leave the question open.
     t.send("\x1b[200~y\r\x1b[201~");
     await pause(700);
