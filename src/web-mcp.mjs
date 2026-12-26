@@ -78,15 +78,15 @@ export const WEB_TOOLS = [
   {
     name: "generate",
     title: "Generate a file",
-    description: "Make one finished file in the CLOUD from your content and save it on this computer — a slide deck, document, spreadsheet, image, PDF, chart and more. Give the format and either markdown (the content) or a JSON spec; a template picks a reviewed design. The file is written to the working directory and its path is returned. It uses the person's credits: say so once in a conversation before the first use. Pass quote: true first for a price without making it.",
+    description: "Make one finished file in the CLOUD from your content and save it on this computer — a slide deck (pptx), a document (docx, pdf), a spreadsheet (xlsx) or a picture (png, svg). Give the format and either markdown (pptx, docx, pdf, png) or a JSON spec (xlsx and svg need one); a template picks a reviewed design. The file is saved in the working directory, or in Downloads when that is not the person's own folder, never over a file that is there, and its path is returned. A plain text, code or CSV file you write yourself, for free. It uses the person's credits: say so once in a conversation before the first use. Pass quote: true first for a price without making it.",
     inputSchema: {
       type: "object",
       properties: {
-        format: { type: "string", description: "The file type to make, e.g. pptx, docx, xlsx, pdf, png, svg, mp4" },
-        markdown: { type: "string", description: "The content as markdown (one of markdown or spec)" },
-        spec: { description: "The content as a JSON spec, for formats that take one (one of markdown or spec)" },
+        format: { type: "string", enum: ["pptx", "docx", "xlsx", "pdf", "png", "svg", "csv", "txt", "md"], description: "The file type to make" },
+        markdown: { type: "string", description: "The content as markdown, for pptx, docx, pdf, png, txt and md (one of markdown or spec)" },
+        spec: { description: "The content as a JSON spec (one of markdown or spec). xlsx and csv: {\"rows\": [[\"Item\", \"Count\"], [\"Tea\", 3]]}; svg: {\"svg\": \"<svg …>\"}; pptx, pdf, png: {\"slides\": [{\"title\": …, \"body\": …}]}; pdf, png also {\"html\": a whole page with nothing loaded from the internet}" },
         name: { type: "string", description: "A name for the file (the extension follows the format)" },
-        template: { type: "string", description: "A reviewed design to use" },
+        template: { type: "string", enum: ["default", "dark", "editorial", "bold"], description: "A reviewed design: pptx, pdf and png take all four; docx and xlsx only default" },
         quote: { type: "boolean", description: "true: return the price only, make nothing" },
       },
       required: ["format"],
