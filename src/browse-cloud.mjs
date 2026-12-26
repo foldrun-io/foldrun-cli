@@ -159,6 +159,50 @@ export async function cloudWeb(o, tool, body, signal) {
   }
 }
 
+/**
+ * One code_execution call: run a bash command in a fresh cloud sandbox via POST /v1/code, then poll its address
+ * until it ends. The same gateway door every app uses. Never throws, never sends the call twice.
+ * @param {{ gatewayUrl: string, key: string, userAgent?: string, fetchImpl?: typeof fetch, timeoutMs?: number }} o
+ * @param {{ command: string, timeout_s?: number }} input @param {AbortSignal} [signal]
+ * @returns {Promise<{ text: string, isError: boolean, noCredits?: boolean }>}
+ */
+export async function cloudCode(o, input, signal) {
+  const doFetch = o.fetchImpl ?? fetch;
+  // Wait out the command's own time limit (the server default is 300s, the tool allows up to 900),
+  // plus room for admission, the queue and the polls, so the server's timeout is the authority — not a
+  // fixed client deadline that would abort a legitimate long run while the cloud keeps running and charging.
+  const limitMs = (Number.isInteger(input.timeout_s) ? /** @type {number} */ (input.timeout_s) : 300) * 1000 + 60_000;
+  const both = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? limitMs), ...(signal ? [signal] : [])]);
+  const base = o.gatewayUrl.replace(/\/+$/, "");
+  const headers = { "content-type": "application/json", "x-api-key": o.key, ...(o.userAgent ? { "user-agent": o.userAgent } : {}) };
+  const bad = (/** @type {string} */ text) => ({ text, isError: true });
+  const body = { input: { command: input.command }, ...(Number.isInteger(input.timeout_s) ? { options: { timeout_s: input.timeout_s } } : {}) };
+  try {
+    // The key never follows a redirect to another host.
+    let res = await doFetch(`${base}/v1/code?wait=50`, { method: "POST", headers: { ...headers, "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(body), redirect: "error", signal: both });
+    /** @type {any} */
+    let j = await res.json().catch(() => null);
+    const id = typeof j?.id === "string" && /^[a-z]+_[A-Za-z0-9_-]{1,64}$/.test(j.id) ? j.id : null;
+    while (res.status === 202 && id) {
+      res = await doFetch(`${base}/v1/code/${id}?wait=50`, { headers, redirect: "error", signal: both });
+      j = await res.json().catch(() => null);
+    }
+    if (!res.ok || j?.error) return refused(j, `code_execution failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}${res.status >= 500 && !j?.error ? "; it may have run, and was not repeated" : ""}`);
+    const r = j?.result;
+    if (!r || typeof r.stdout !== "string") return bad("code_execution answered with something this koder cannot read; it was not repeated");
+    const parts = [`Exit code: ${r.exit_code ?? "null"} · ran ${r.seconds ?? j?.usage?.seconds ?? 0}s in the cloud`];
+    parts.push(`stdout:\n${r.stdout || "(empty)"}${r.stdout_truncated ? "\n…(truncated)" : ""}`);
+    if (r.stderr) parts.push(`stderr:\n${r.stderr}${r.stderr_truncated ? "\n…(truncated)" : ""}`);
+    // Files the command wrote to $OUTPUT_DIR are saved to the project's storage and returned as file ids; surface them so the caller can fetch them (and knows they cost storage).
+    const files = Array.isArray(r.content) ? r.content.map((/** @type {any} */ f) => f?.file_id).filter((/** @type {any} */ id) => typeof id === "string") : [];
+    if (files.length) parts.push(`saved files (file ids in your project storage):\n${files.join("\n")}`);
+    return { text: parts.join("\n"), isError: false };
+  } catch (err) {
+    if (signal?.aborted) return bad("stopped");
+    return bad(`code_execution's answer did not arrive (${err instanceof Error ? err.message : String(err)}); it may have run, and was not repeated`);
+  }
+}
+
 /** `text=Sign up` as its first VISIBLE match: Playwright takes the first in the page, often one in a closed menu, and the step waits on it until it fails. @param {any} steps */
 export function visibleTextSteps(steps) {
   if (!Array.isArray(steps)) return steps;

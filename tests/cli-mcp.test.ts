@@ -327,7 +327,7 @@ test("--web serves the web tools alone, and `mcp` without it is as it was", asyn
     assert.equal(rs.find((r) => r.id === null).error.code, -32600, "a batch is refused, never left unanswered");
     assert.equal(by(1).result.protocolVersion, "2025-06-18");
     assert.equal(by(1).result.serverInfo.name, "web");
-    assert.deepEqual(by(2).result.tools.map((x: any) => x.name), ["web_search", "web_fetch", "web_browse", "browser_wait_for_person"]);
+    assert.deepEqual(by(2).result.tools.map((x: any) => x.name), ["web_search", "web_fetch", "web_browse", "browser_wait_for_person", "code_execution"]);
     assert.equal(out((await mcp(s.url, [lines[2]], ["--cloud-browser"])).stdout)[0].result.tools.map((x: any) => x.name).join(), "web_browse", "what 86.1.0 setups start: the cloud browser alone");
     assert.match(out((await mcp(s.url, [browseCall({ url: "https://example.com" })], ["--cloud-browser"])).stdout)[0].result.content[0].text, /# Tea/);
     assert.equal(by(3).error.code, -32601);
@@ -404,6 +404,42 @@ test("web_search and web_fetch go to their own doors, a slow one is read at its 
   assert.equal(r.isError, false);
 });
 
+test("code_execution runs a bash command in a cloud sandbox: POST /v1/code with the sign-in, output back; 202 is polled, no credits is named", async () => {
+  let at = "";
+  const s = await serve({
+    "GET /v1/me": () => ({ organization: "desk", modelsUrl: at }),
+    "POST /v1/code": () => ({ id: "cj_1", tool: "code", status: "succeeded", result: { stdout: "4\n", stderr: "", exit_code: 0, seconds: 1, stdout_truncated: false, stderr_truncated: false }, usage: { seconds: 1, cost_usd: 0 } }),
+  });
+  at = s.url;
+  const call = (id: number, name: string, args: unknown) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+  try {
+    const rs = out((await mcp(s.url, [call(1, "code_execution", { command: "python3 -c 'print(2+2)'", timeout_s: 30 })], ["--web"])).stdout);
+    const r2 = rs.find((x) => x.id === 1).result;
+    assert.equal(r2.isError, false);
+    assert.match(r2.content[0].text, /Exit code: 0/);
+    assert.match(r2.content[0].text, /stdout:\n4/);
+    const sent = s.seen.filter((x) => x.url.startsWith("/v1/code"));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].headers["x-api-key"], "k");
+    assert.deepEqual(JSON.parse(sent[0].body), { input: { command: "python3 -c 'print(2+2)'" }, options: { timeout_s: 30 } });
+    assert.equal(s.seen.some((x) => x.url === "/v1/mcp"), false);
+  } finally {
+    s.close();
+  }
+  const { cloudCode, placeOf } = await import("../src/browse-cloud.mjs").then(async (m) => ({ cloudCode: m.cloudCode, placeOf: (await import("../src/web-mcp.mjs")).placeOf }));
+  assert.equal(placeOf("code_execution", {}), "cloud", "code_execution always runs in the cloud");
+  const seen: string[] = [];
+  const okr = await cloudCode({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async (u: string) => { seen.push(String(u)); return seen.length < 2 ? Response.json({ id: "cj_9", status: "running" }, { status: 202 }) : Response.json({ id: "cj_9", status: "succeeded", result: { stdout: "hi", stderr: "oops", exit_code: 0, seconds: 2, stdout_truncated: false, stderr_truncated: false } }); }) as any }, { command: "echo hi" });
+  assert.deepEqual(seen, ["https://g.example/v1/code?wait=50", "https://g.example/v1/code/cj_9?wait=50"]);
+  assert.equal(okr.isError, false);
+  assert.match(okr.text, /stdout:\nhi[\s\S]*stderr:\noops/);
+  const withFiles = await cloudCode({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => Response.json({ id: "cj_f", status: "succeeded", result: { stdout: "done", stderr: "", exit_code: 0, seconds: 1, stdout_truncated: false, stderr_truncated: false, content: [{ type: "bash_code_execution_output", file_id: "file_abc" }] } })) as any }, { command: "echo hi > $OUTPUT_DIR/a" });
+  assert.match(withFiles.text, /saved files[\s\S]*file_abc/, "persisted $OUTPUT_DIR file ids are surfaced, not dropped");
+  const broke = await cloudCode({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => Response.json({ error: { code: "credits_empty", message: "out of credits" } }, { status: 402 })) as any }, { command: "echo hi" });
+  assert.equal(broke.noCredits, true);
+  assert.match(broke.text, /out of credits/);
+});
+
 test("--web starts signed out: this computer's tools work, the cloud's say to sign in", async () => {
   const s = await serve({});
   try {
@@ -413,7 +449,7 @@ test("--web starts signed out: this computer's tools work, the cloud's say to si
       JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "web_search", arguments: { query: "tea" } } }),
     ], ["--web"], null)).stdout);
     const by = (id: number) => rs.find((r) => r.id === id).result;
-    assert.equal(by(1).tools.length, 4);
+    assert.equal(by(1).tools.length, 5);
     assert.match(by(2).content[0].text, /from this computer/);
     assert.match(by(3).content[0].text, /login|signed in/);
     assert.equal(by(3).isError, true);
