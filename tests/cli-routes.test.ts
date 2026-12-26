@@ -337,6 +337,7 @@ test("a profile signed in at the dashboard has its API's fronts, and the dashboa
   const DASH = "https://dash.foldrun.dev";
   assert.equal(routes.apiOf(DASH), MAIN);
   assert.equal(routes.apiOf(`${DASH}/`), MAIN);
+  assert.equal(routes.modelOrigin("https://dash-ir.foldrun.dev", MAIN), MAIN, "dev's CloudAgent dashboard names dev's API");
   assert.equal(routes.apiOf("https://example.com"), "https://example.com");
   assert.equal(routes.approved(DASH, FRONT), true, "the setup signs in at the dashboard: the API's front is approved for it");
   assert.equal(routes.approved(DASH, "https://evil.cloudfront.net"), false);

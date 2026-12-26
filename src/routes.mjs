@@ -54,6 +54,8 @@ export const BRAND_APIS = Object.freeze({
  *  404 to /v1/messages (28 Nov 2026, a tester in Iran). */
 export const DASHBOARDS = Object.freeze({
   "https://dash.foldrun.dev": "https://api.foldrun.dev",
+  // Dev's CloudAgent dashboard has no API name of its own.
+  "https://dash-ir.foldrun.dev": "https://api.foldrun.dev",
   "https://dash.foldrun.io": "https://api.foldrun.io",
   "https://dash.cloudagent.ir": "https://api.cloudagent.ir",
 });
