@@ -62,6 +62,12 @@ test("a hidden file is always asked about; the bytes read are the file chosen, a
   assert.throws(() => chosenBytes(f!), /changed after you chose/);
   // Rewritten in place, its inode the same: changed too.
   const [g] = filesIn("@swap.pdf", dir);
+  // Linux moves file times in steps of some milliseconds: the rewrite comes in a later step than the choice.
+  const chosenAt = fs.statSync(swap).ctimeMs;
+  for (const probe = path.join(dir, "clock"); ; ) {
+    fs.writeFileSync(probe, "");
+    if (fs.statSync(probe).ctimeMs > chosenAt) break;
+  }
   fs.writeFileSync(swap, "third!");
   assert.throws(() => chosenBytes(g!), /changed after you chose/);
   fs.rmSync(swap);
