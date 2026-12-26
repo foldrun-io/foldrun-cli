@@ -799,11 +799,11 @@ test("report live --control chooses a session, takes explicitly, drives once and
             return Response.json({error:"Status access denied"}, {status:403});
           }
           if (process.env.MODE === "confirm") {
-            retryAt = Date.now() + 1000;
+            retryAt = performance.now() + 980;
             return Response.json({}, {status:429,headers:{"Retry-After":"1"}});
           }
         }
-        if (Date.now() < retryAt) console.error("polled too early");
+        if (performance.now() < retryAt) console.error("polled too early");
         if (releasing) return Response.json({control:{sessionId:"s1",generation:1,epoch:process.env.MODE === "wrongRelease" ? 7 : 6,state:"idle",inputs}});
         return Response.json(!q.has("sessionId") ? {sessions:[state,{...state,sessionId:"s2"}]} : {control:inputs ? {...state,epoch:5,state:"held",mine:true,outcome:process.env.MODE === "unknown" ? "outcome_unknown" : "applied",lastAck:1,nextSeq:2} : state});
       }
