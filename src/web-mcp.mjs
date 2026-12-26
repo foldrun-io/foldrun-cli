@@ -63,7 +63,7 @@ export const WEB_TOOLS = [
   {
     name: "code_execution",
     title: "Code execution",
-    description: "Run a bash command in a fresh sandbox in the CLOUD (not this computer): isolated, no internet out, /work and /tmp writable, nothing kept between calls — for quick compute, data crunching or running a script. It uses the person's credits (like web_search): say so once in a conversation before the first use, then go on. It has none of this computer's files.",
+    description: "Run a bash command in a fresh sandbox in the CLOUD (not this computer): isolated, no internet out, /work and /tmp writable. The sandbox is thrown away after the call, but files the command writes to $OUTPUT_DIR are saved to the person's project storage and come back as file ids — for quick compute, data crunching or running a script. It uses the person's credits (like web_search): say so once in a conversation before the first use, then go on. It has none of this computer's files.",
     inputSchema: {
       type: "object",
       properties: {
@@ -77,7 +77,7 @@ export const WEB_TOOLS = [
   },
 ];
 
-export const WEB_INSTRUCTIONS = "The web: web_search finds pages, web_fetch reads one, web_browse uses one in a browser of its own (web_browse_current, where it is there, is another thing: the person's own everyday Chrome with their sign-ins, only for a task in an account of theirs, or when they ask for their own browser or chose it). They run on this computer when they can (free); search, and any call with where: \"cloud\", runs on our servers on the person's credits. When something fails here and the answer says the cloud may manage it, ask the person once in the conversation before using it. Say where a thing ran when it matters. code_execution runs a bash command in a fresh cloud sandbox (isolated, no internet out, nothing kept) — on the person's credits like web_search, so say so once before the first use.";
+export const WEB_INSTRUCTIONS = "The web: web_search finds pages, web_fetch reads one, web_browse uses one in a browser of its own (web_browse_current, where it is there, is another thing: the person's own everyday Chrome with their sign-ins, only for a task in an account of theirs, or when they ask for their own browser or chose it). They run on this computer when they can (free); search, and any call with where: \"cloud\", runs on our servers on the person's credits. When something fails here and the answer says the cloud may manage it, ask the person once in the conversation before using it. Say where a thing ran when it matters. code_execution runs a bash command in a fresh cloud sandbox (isolated, no internet out; the sandbox is discarded after the call, but files written to $OUTPUT_DIR are saved to the person's project storage and come back as file ids) — on the person's credits like web_search, so say so once before the first use.";
 
 const SAY_WHICH = "The first time in a conversation that you use a browser, say which one in one short line, in the person's language: their own Chrome, a separate Chrome window, or the cloud (uses credits).";
 const CHOSEN = {

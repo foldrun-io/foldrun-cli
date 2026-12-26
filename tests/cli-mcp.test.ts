@@ -433,6 +433,8 @@ test("code_execution runs a bash command in a cloud sandbox: POST /v1/code with 
   assert.deepEqual(seen, ["https://g.example/v1/code?wait=50", "https://g.example/v1/code/cj_9?wait=50"]);
   assert.equal(okr.isError, false);
   assert.match(okr.text, /stdout:\nhi[\s\S]*stderr:\noops/);
+  const withFiles = await cloudCode({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => Response.json({ id: "cj_f", status: "succeeded", result: { stdout: "done", stderr: "", exit_code: 0, seconds: 1, stdout_truncated: false, stderr_truncated: false, content: [{ type: "bash_code_execution_output", file_id: "file_abc" }] } })) as any }, { command: "echo hi > $OUTPUT_DIR/a" });
+  assert.match(withFiles.text, /saved files[\s\S]*file_abc/, "persisted $OUTPUT_DIR file ids are surfaced, not dropped");
   const broke = await cloudCode({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => Response.json({ error: { code: "credits_empty", message: "out of credits" } }, { status: 402 })) as any }, { command: "echo hi" });
   assert.equal(broke.noCredits, true);
   assert.match(broke.text, /out of credits/);

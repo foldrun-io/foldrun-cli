@@ -168,7 +168,11 @@ export async function cloudWeb(o, tool, body, signal) {
  */
 export async function cloudCode(o, input, signal) {
   const doFetch = o.fetchImpl ?? fetch;
-  const both = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 120_000), ...(signal ? [signal] : [])]);
+  // Wait out the command's own time limit (the server default is 300s, the tool allows up to 900),
+  // plus room for admission, the queue and the polls, so the server's timeout is the authority — not a
+  // fixed client deadline that would abort a legitimate long run while the cloud keeps running and charging.
+  const limitMs = (Number.isInteger(input.timeout_s) ? /** @type {number} */ (input.timeout_s) : 300) * 1000 + 60_000;
+  const both = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? limitMs), ...(signal ? [signal] : [])]);
   const base = o.gatewayUrl.replace(/\/+$/, "");
   const headers = { "content-type": "application/json", "x-api-key": o.key, ...(o.userAgent ? { "user-agent": o.userAgent } : {}) };
   const bad = (/** @type {string} */ text) => ({ text, isError: true });
@@ -189,6 +193,9 @@ export async function cloudCode(o, input, signal) {
     const parts = [`Exit code: ${r.exit_code ?? "null"} · ran ${r.seconds ?? j?.usage?.seconds ?? 0}s in the cloud`];
     parts.push(`stdout:\n${r.stdout || "(empty)"}${r.stdout_truncated ? "\n…(truncated)" : ""}`);
     if (r.stderr) parts.push(`stderr:\n${r.stderr}${r.stderr_truncated ? "\n…(truncated)" : ""}`);
+    // Files the command wrote to $OUTPUT_DIR are saved to the project's storage and returned as file ids; surface them so the caller can fetch them (and knows they cost storage).
+    const files = Array.isArray(r.content) ? r.content.map((/** @type {any} */ f) => f?.file_id).filter((/** @type {any} */ id) => typeof id === "string") : [];
+    if (files.length) parts.push(`saved files (file ids in your project storage):\n${files.join("\n")}`);
     return { text: parts.join("\n"), isError: false };
   } catch (err) {
     if (signal?.aborted) return bad("stopped");
