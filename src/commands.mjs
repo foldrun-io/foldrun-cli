@@ -28811,7 +28811,7 @@ function inOwnFolder(/** @type {string} */ d, /** @type {string} */ p) {
  *  their files — the work, not only what is kept (Codex). Past either, the index says it is not complete. */
 const OWN_WALK_ENTRIES = 200_000;
 const OWN_WALK_DIRS = 10_000;
-/** @typedef {{ key: string, ids: Set<string>, dirs: Map<string, string>, complete: boolean }} OwnIndex */
+/** @typedef {{ key: string, ids: Set<string>, dirs: Map<string, string>, complete: boolean, settled: boolean }} OwnIndex */
 /** @type {OwnIndex | null} */
 let ownIndex = null;
 
@@ -28826,9 +28826,21 @@ function folderStamp(/** @type {string} */ d) {
   }
 }
 
+/** Whether a stamp taken at `now` or later can show the folder's next change. The clock behind it moves in steps
+ *  (some milliseconds on Linux, a second or two on some disks), so a change in the step of the last one leaves the
+ *  stamp as it was (git's "racily clean"; core's file-sha.ts settles the same way). A whole second is read as a
+ *  disk that keeps no finer time. A time ahead of this computer's clock never settles. */
+export function stampSettled(/** @type {string} */ stamp, /** @type {number} */ now) {
+  if (stamp === "none") return true; // made later, it has a stamp
+  if (stamp === "?") return false;
+  const ns = BigInt(stamp.slice(stamp.lastIndexOf(":") + 1));
+  return now - Number(ns / 1_000_000n) >= (ns % 1_000_000_000n === 0n ? 3_000 : 100);
+}
+
 /** Every file of foldrun's own folders by (dev, ino), every folder walked with its stamp (so a change in
- *  any of them, however deep, is seen), and whether the walk saw everything: no folder it could not read,
- *  no bound reached. Exported for the self-update tests (FOL-542). */
+ *  any of them, however deep, is seen), whether the walk saw everything: no folder it could not read, no bound
+ *  reached, and whether every folder had been still long enough for its stamp to be believed (stampSettled).
+ *  Exported for the self-update tests (FOL-542). */
 export function walkOwnFolders(/** @type {string[]} */ roots) {
   /** @type {Set<string>} */
   const ids = new Set();
@@ -28837,6 +28849,7 @@ export function walkOwnFolders(/** @type {string[]} */ roots) {
   /** @type {Set<string>} */
   const seen = new Set();
   let complete = true;
+  let settled = true;
   let entries = 0;
   let entered = 0;
   /** @type {string[]} */
@@ -28862,7 +28875,9 @@ export function walkOwnFolders(/** @type {string[]} */ roots) {
       complete = false;
       break;
     }
+    const now = Date.now(); // before the look: later, it would make the folder seem stiller than it was
     const at = folderStamp(d);
+    settled &&= stampSettled(at, now);
     dirs.set(d, at);
     /** @type {fs.Dir | null} */
     let list = null;
@@ -28899,16 +28914,17 @@ export function walkOwnFolders(/** @type {string[]} */ roots) {
       break;
     }
   }
-  return { ids, dirs, complete };
+  return { ids, dirs, complete, settled };
 }
 
 /** The index of foldrun's own files, checked to be as the folders are now — every folder walked has the
- *  stamp it had, looked at on every use (cheap: one lstat a folder) — else made again. Nothing is taken on
- *  time alone: a file made or replaced in foldrun's folders a moment ago is in it (Codex, FOL-491). */
+ *  stamp it had, looked at on every use (cheap: one lstat a folder) — else made again. One made while a
+ *  folder had just changed is made again at the next use (a file made in the same instant would not show). Nothing
+ *  is taken on time alone: a file made or replaced in foldrun's folders a moment ago is in it (Codex, FOL-491). */
 function ownIndexNow() {
   const roots = ownFolders();
   const key = roots.join("\0");
-  if (ownIndex?.key === key && [...ownIndex.dirs].every(([d, at]) => folderStamp(d) === at)) return ownIndex;
+  if (ownIndex?.settled && ownIndex.key === key && [...ownIndex.dirs].every(([d, at]) => folderStamp(d) === at)) return ownIndex;
   ownIndex = { key, ...walkOwnFolders(roots) };
   return ownIndex;
 }
