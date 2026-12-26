@@ -48,9 +48,9 @@ test("a lock left by a process that died is taken over; a live one is waited for
   // the write waits, then goes through.
   fs.writeFileSync(lock, `${process.pid}:live`);
   setTimeout(() => fs.rmSync(lock, { force: true }), 300);
-  const started = Date.now();
+  const started = performance.now();
   assert.equal(await child(home, `import { saveCredential } from ${JSON.stringify(MOD)}; saveCredential("https://x.example", { token: "b", account: "acme", role: "admin" });`), 0);
-  assert.ok(Date.now() - started >= 250, "it waited for the lock");
+  assert.ok(performance.now() - started >= 250, "it waited for the lock");
   const { profiles } = JSON.parse(fs.readFileSync(path.join(home, "credentials.json"), "utf8"));
   assert.equal((Object.values(profiles)[0] as any).token, "b");
 });

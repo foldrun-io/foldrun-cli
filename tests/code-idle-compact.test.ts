@@ -199,10 +199,10 @@ test("engine lock: a second writer waits for the first; a stale lock is taken; a
   // Another process holds it for 500 ms.
   const child = spawn((process.env.KODER_RUNTIME || process.execPath), ["-e", `import(${JSON.stringify(mod)}).then(({ withEngineLock }) => withEngineLock(${JSON.stringify(lock)}, () => { process.stdout.write("held\\n"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); }))`]);
   await new Promise<void>((res, rej) => { child.stdout.on("data", (d) => String(d).includes("held") && res()); child.on("error", rej); child.on("close", () => res()); });
-  const t0 = Date.now();
+  const t0 = performance.now();
   const r = withEngineLock(lock, () => "mine");
   assert.deepEqual(r, { locked: true, value: "mine" });
-  assert.ok(Date.now() - t0 >= 250, `it waited (${Date.now() - t0} ms)`);
+  assert.ok(performance.now() - t0 >= 250, `it waited (${performance.now() - t0} ms)`);
   assert.equal(fs.existsSync(lock), false, "released");
   // Fresh and held by a live process (pid 1 exists on this host): give up, the function never runs.
   fs.writeFileSync(lock, JSON.stringify({ pid: 1, host: os.hostname(), at: Date.now(), token: "x" }));
@@ -227,9 +227,9 @@ test("lock (2): a dead holder on this host is taken over, however fresh its lock
   assert.deepEqual(fs.readdirSync(dir), [], "no .dead file is left");
   // Live holder (this process), a very old lock: still held, never taken by age alone.
   fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: os.hostname(), at: Date.now() - 3_600_000, token: "x" }));
-  const t0 = Date.now();
+  const t0 = performance.now();
   assert.deepEqual(withEngineLock(lock, () => 1, { maxWaitMs: 300, waitMs: 20 }), { locked: false, reason: "busy" });
-  assert.ok(Date.now() - t0 >= 250, "it waited for the live holder");
+  assert.ok(performance.now() - t0 >= 250, "it waited for the live holder");
   assert.ok(fs.existsSync(lock));
   // Another host: age over 60 s is dead, younger is not.
   fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: "elsewhere", at: Date.now() - 10_000, token: "x" }));
@@ -433,12 +433,12 @@ test("lock retries (2): a persistent filesystem error fails at once; every other
   // A directory at the lock path.
   const asDir = path.join(dir, "d.lock");
   fs.mkdirSync(asDir);
-  let t0 = Date.now();
+  let t0 = performance.now();
   assert.deepEqual(withEngineLock(asDir, () => 1, { maxWaitMs: 1_000, waitMs: 10 }), { locked: false, reason: "error" });
-  assert.ok(Date.now() - t0 < 500, "failed at once, did not spin");
-  t0 = Date.now();
+  assert.ok(performance.now() - t0 < 500, "failed at once, did not spin");
+  t0 = performance.now();
   assert.deepEqual(await withEngineLockAsync(asDir, () => 1, { maxWaitMs: 1_000, waitMs: 10 }), { locked: false, reason: "error" });
-  assert.ok(Date.now() - t0 < 500);
+  assert.ok(performance.now() - t0 < 500);
   // A link to nothing.
   const dangling = path.join(dir, "l.lock");
   fs.symlinkSync(path.join(dir, "nowhere"), dangling);
@@ -449,15 +449,15 @@ test("lock retries (2): a persistent filesystem error fails at once; every other
   const lock = path.join(dir, "c.lock");
   deadLock(lock);
   fs.mkdirSync(`${lock}.steal`);
-  t0 = Date.now();
+  t0 = performance.now();
   assert.deepEqual(withEngineLock(lock, () => 1, { maxWaitMs: 1_000, waitMs: 10 }), { locked: false, reason: "error" });
-  assert.ok(Date.now() - t0 < 500);
+  assert.ok(performance.now() - t0 < 500);
   // A live holder: bounded by maxWaitMs, not faster and not endless.
   const live = path.join(dir, "live.lock");
   fs.writeFileSync(live, JSON.stringify({ pid: process.pid, host: os.hostname(), at: Date.now(), token: "x" }));
-  t0 = Date.now();
+  t0 = performance.now();
   assert.deepEqual(withEngineLock(live, () => 1, { maxWaitMs: 200, waitMs: 20 }), { locked: false, reason: "busy" });
-  const took = Date.now() - t0;
+  const took = performance.now() - t0;
   assert.ok(took >= 150 && took < 1_000, `bounded (${took} ms)`);
   // And the source: every retry path goes through the one loop that checks and pauses.
   const src = fs.readFileSync(new URL("../src/code-idle-compact.mjs", import.meta.url), "utf8");
@@ -472,11 +472,11 @@ test("idle lock (3): the wait is async and cancelled by the signal; the checks r
   let ticks = 0;
   const timer = setInterval(() => ticks++, 5); // the event loop keeps turning while it waits
   setTimeout(() => ctl.abort(), 120);
-  const t0 = Date.now();
+  const t0 = performance.now();
   const r = await withEngineLockAsync(lock, () => "never", { maxWaitMs: 5_000, waitMs: 20, signal: ctl.signal });
   clearInterval(timer);
   assert.deepEqual(r, { locked: false, reason: "cancelled" });
-  assert.ok(Date.now() - t0 < 1_000, "ended by the abort, not by maxWaitMs");
+  assert.ok(performance.now() - t0 < 1_000, "ended by the abort, not by maxWaitMs");
   assert.ok(ticks >= 5, `not blocked (${ticks} ticks)`);
   assert.ok(fs.existsSync(lock), "another's lock is left alone");
   fs.unlinkSync(lock);
@@ -615,12 +615,12 @@ test("lock loops (3): the sleep is capped at the remaining budget", async () => 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-lock-cap-"));
   const lock = path.join(dir, "c.lock");
   fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: os.hostname(), at: Date.now(), token: "x" }));
-  let t0 = Date.now();
+  let t0 = performance.now();
   assert.deepEqual(withEngineLock(lock, () => 1, { maxWaitMs: 5, waitMs: 150 }), { locked: false, reason: "busy" });
-  assert.ok(Date.now() - t0 < 100, `sync took ${Date.now() - t0} ms`);
-  t0 = Date.now();
+  assert.ok(performance.now() - t0 < 100, `sync took ${performance.now() - t0} ms`);
+  t0 = performance.now();
   assert.deepEqual(await withEngineLockAsync(lock, () => 1, { maxWaitMs: 5, waitMs: 150 }), { locked: false, reason: "busy" });
-  assert.ok(Date.now() - t0 < 100, `async took ${Date.now() - t0} ms`);
+  assert.ok(performance.now() - t0 < 100, `async took ${performance.now() - t0} ms`);
 });
 
 test("lock guard (4): a dangling .steal fails at once as an error", () => {
@@ -628,9 +628,9 @@ test("lock guard (4): a dangling .steal fails at once as an error", () => {
   const lock = path.join(dir, "c.lock");
   deadLock(lock);
   fs.symlinkSync(path.join(dir, "nowhere"), `${lock}.steal`);
-  const t0 = Date.now();
+  const t0 = performance.now();
   assert.deepEqual(withEngineLock(lock, () => 1, { maxWaitMs: 2_000, waitMs: 50 }), { locked: false, reason: "error" });
-  assert.ok(Date.now() - t0 < 500);
+  assert.ok(performance.now() - t0 < 500);
 });
 
 test("idle (pass 8): a relay-local 502 is returned intact, sent once, gateway not marked off", async () => {
