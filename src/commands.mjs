@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, onlyInitTemplate, startPrompt, startPromptText, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, firstBrowser, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput, windowFor, letGoWindow, clientBadge } from "./browser.mjs";
-import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, cloudCode, cloudWeb, cloudWebBody, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
+import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, cloudCode, cloudDocs, cloudExtract, cloudGenerate, cloudWeb, cloudWebBody, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
 import { failedCommandLines } from "./code-failed.mjs";
 import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosenBytes, imageType, imageTokens, FILE_BYTES_MAX, IMAGE_BYTES_MAX, FILE_CHOICES, KIND_PLURAL } from "./code-files.mjs";
@@ -16399,6 +16399,40 @@ async function mcpCmd(positional, flags) {
     }
   };
 
+  /** A platform tool (generate, extract, docs) for this app: run in the cloud through the gateway. @param {any} msg */
+  const runPlatform = async (msg) => {
+    const name = msg.params?.name;
+    const say = (/** @type {string} */ text, isError = true) => send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }], isError } });
+    const told = (/** @type {{ text: string, noCredits?: boolean }} */ r) => (r.noCredits && web && !cloudOnly ? `${r.text}\n${web.NO_CREDITS}` : r.text);
+    const args = Object(msg.params?.arguments);
+    if (name === "generate" && !(typeof args.format === "string" && args.format.trim())) return say("generate needs a format, e.g. pptx, pdf or png.");
+    if (name === "extract" && !(typeof args.path === "string" && args.path.trim())) return say("extract needs the path of a file on this computer.");
+    if (name === "docs" && !(typeof args.library === "string" && args.library.trim())) return say("docs needs a library name.");
+    const stop = new AbortController();
+    browsing.set(msg.id, stop);
+    try {
+      const token = await currentToken();
+      const res = await remoteFetch(url, "/v1/me", {}, { token, seconds: 30 });
+      /** @type {any} */
+      const me = res.ok ? await res.json().catch(() => null) : null;
+      if (!me) return say(own(`the cloud could not read your sign-in (HTTP ${res.status})${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : ""}; nothing ran`));
+      if (typeof me.modelsUrl !== "string" || !me.modelsUrl) return say(`${new URL(url).host} has no ${name} in the cloud`);
+      const at = modelOrigin(url, me.modelsUrl.replace(/\/+$/, ""));
+      const to = new URL(at);
+      if (to.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(to.hostname)) return say("the platform named an address that is not https; nothing ran");
+      if (stop.signal.aborted) return;
+      const door = { gatewayUrl: at, key: token, userAgent: USER_AGENT };
+      const r = name === "generate" ? await cloudGenerate(door, args, stop.signal)
+        : name === "extract" ? await cloudExtract(door, args, stop.signal)
+        : await cloudDocs(door, args, stop.signal);
+      if (!stop.signal.aborted) say(told(r), r.isError);
+    } catch (err) {
+      if (!stop.signal.aborted) say(own(`${name} could not be reached: ${explain(err)}; nothing ran`));
+    } finally {
+      browsing.delete(msg.id);
+    }
+  };
+
   /** One web tool on this computer. @param {any} msg */
   const runHere = async (msg) => {
     const name = msg.params.name;
@@ -16463,6 +16497,7 @@ async function mcpCmd(positional, flags) {
         msg.params.arguments = r.rest;
       }
       if (msg.method === "tools/call" && !cloudOnly && web && msg.params?.name === "code_execution") return runCode(msg);
+      if (msg.method === "tools/call" && !cloudOnly && web && ["generate", "extract", "docs"].includes(msg.params?.name)) return runPlatform(msg);
       if (msg.method === "tools/call" && offered.some((t) => t.name === msg.params?.name)) return cloudOnly || web?.placeOf(msg.params.name, msg.params.arguments) === "cloud" ? runCloud(msg) : runHere(msg);
       return msg.method === "tools/call" ? fail(id, -32602, `no tool ${msg.params?.name}`) : fail(id, -32601, `no method ${msg.method}`);
     }

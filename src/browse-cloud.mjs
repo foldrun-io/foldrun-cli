@@ -203,6 +203,141 @@ export async function cloudCode(o, input, signal) {
   }
 }
 
+/**
+ * One generate call: make a file in the cloud via POST /v1/generate, then write the bytes to a local file (or return a
+ * quote). The same gateway door every app uses. Never throws, never sends the call twice.
+ * @param {{ gatewayUrl: string, key: string, userAgent?: string, fetchImpl?: typeof fetch, timeoutMs?: number, writeFile?: (name: string, bytes: Buffer) => string }} o
+ * @param {{ format: string, markdown?: string, spec?: unknown, name?: string, template?: string, quote?: boolean }} input @param {AbortSignal} [signal]
+ * @returns {Promise<{ text: string, isError: boolean, noCredits?: boolean }>}
+ */
+export async function cloudGenerate(o, input, signal) {
+  const doFetch = o.fetchImpl ?? fetch;
+  const both = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 300_000), ...(signal ? [signal] : [])]);
+  const base = o.gatewayUrl.replace(/\/+$/, "");
+  const headers = { "content-type": "application/json", "x-api-key": o.key, ...(o.userAgent ? { "user-agent": o.userAgent } : {}) };
+  const bad = (/** @type {string} */ text) => ({ text, isError: true });
+  const inner = /** @type {Record<string, unknown>} */ ({ format: input.format });
+  if (typeof input.name === "string" && input.name) inner.name = input.name;
+  if (typeof input.template === "string" && input.template) inner.template = input.template;
+  if (typeof input.markdown === "string") inner.markdown = input.markdown;
+  else if (input.spec !== undefined) inner.spec = input.spec;
+  const body = { input: inner, ...(input.quote ? { options: { quote: true } } : {}) };
+  try {
+    let res = await doFetch(`${base}/v1/generate?wait=50`, { method: "POST", headers: { ...headers, "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(body), redirect: "error", signal: both });
+    /** @type {any} */
+    let j = await res.json().catch(() => null);
+    const id = typeof j?.id === "string" && /^[a-z]+_[A-Za-z0-9_-]{1,64}$/.test(j.id) ? j.id : null;
+    while (res.status === 202 && id) {
+      res = await doFetch(`${base}/v1/generate/${id}?wait=50`, { headers, redirect: "error", signal: both });
+      j = await res.json().catch(() => null);
+    }
+    if (!res.ok || j?.error) return refused(j, `generate failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}`);
+    const r = j?.result;
+    if (!r || typeof r !== "object") return bad("generate answered with something this koder cannot read; it was not repeated");
+    if (input.quote) return { text: `Quote for ${r.name ?? input.format}: $${r.usd ?? "?"} (on the person's credits). Call generate again without quote to make the file.`, isError: false };
+    if (typeof r.base64 !== "string") return bad("generate did not return the file; it was not repeated");
+    const name = typeof r.name === "string" && r.name ? r.name : `file.${input.format}`;
+    let where;
+    try {
+      where = (o.writeFile ?? defaultWriteFile)(name, Buffer.from(r.base64, "base64"));
+    } catch (err) {
+      return bad(`generate made the file but it could not be written here (${err instanceof Error ? err.message : String(err)})`);
+    }
+    return { text: `Made ${name} (${r.size ?? "?"} bytes, $${r.usd ?? "?"} on the person's credits) and saved it to:\n${where}`, isError: false };
+  } catch (err) {
+    if (signal?.aborted) return bad("stopped");
+    return bad(`generate's answer did not arrive (${err instanceof Error ? err.message : String(err)}); it may have run, and was not repeated`);
+  }
+}
+
+/** Write a generated file beside the app's working directory; returns the absolute path. @param {string} name @param {Buffer} bytes */
+function defaultWriteFile(name, bytes) {
+  const safe = path.basename(String(name)).replace(/[^\w.\- ]+/g, "_") || "file";
+  const full = path.resolve(process.cwd(), safe);
+  fs.writeFileSync(full, bytes);
+  return full;
+}
+
+/**
+ * One docs call: read a library's current docs via POST /v1/docs. Never throws, never sends the call twice.
+ * @param {{ gatewayUrl: string, key: string, userAgent?: string, fetchImpl?: typeof fetch, timeoutMs?: number }} o
+ * @param {{ library: string, topic?: string, tokens?: number }} input @param {AbortSignal} [signal]
+ * @returns {Promise<{ text: string, isError: boolean, noCredits?: boolean }>}
+ */
+export async function cloudDocs(o, input, signal) {
+  const doFetch = o.fetchImpl ?? fetch;
+  const both = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 120_000), ...(signal ? [signal] : [])]);
+  const base = o.gatewayUrl.replace(/\/+$/, "");
+  const headers = { "content-type": "application/json", "x-api-key": o.key, ...(o.userAgent ? { "user-agent": o.userAgent } : {}) };
+  const bad = (/** @type {string} */ text) => ({ text, isError: true });
+  const inner = /** @type {Record<string, unknown>} */ ({ library: input.library });
+  if (typeof input.topic === "string" && input.topic) inner.topic = input.topic;
+  if (Number.isInteger(input.tokens)) inner.tokens = input.tokens;
+  try {
+    let res = await doFetch(`${base}/v1/docs?wait=50`, { method: "POST", headers: { ...headers, "idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ input: inner }), redirect: "error", signal: both });
+    /** @type {any} */
+    let j = await res.json().catch(() => null);
+    const id = typeof j?.id === "string" && /^[a-z]+_[A-Za-z0-9_-]{1,64}$/.test(j.id) ? j.id : null;
+    while (res.status === 202 && id) {
+      res = await doFetch(`${base}/v1/docs/${id}?wait=50`, { headers, redirect: "error", signal: both });
+      j = await res.json().catch(() => null);
+    }
+    if (!res.ok || j?.error) return refused(j, `docs failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}`);
+    const r = j?.result;
+    const text = typeof r === "string" ? r : typeof r?.text === "string" ? r.text : typeof r?.content === "string" ? r.content : r ? JSON.stringify(r) : "";
+    if (!text) return bad("docs answered with nothing this koder can read; it was not repeated");
+    return { text, isError: false };
+  } catch (err) {
+    if (signal?.aborted) return bad("stopped");
+    return bad(`docs' answer did not arrive (${err instanceof Error ? err.message : String(err)}); it may have run, and was not repeated`);
+  }
+}
+
+/** The most a file may weigh for POST /v1/extract sent whole (the API's per-request limit). */
+export const EXTRACT_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * One extract call: send a local file whole to POST /v1/extract and read it back as text. Never throws, never sends twice.
+ * @param {{ gatewayUrl: string, key: string, userAgent?: string, fetchImpl?: typeof fetch, timeoutMs?: number, readFile?: (p: string) => Buffer }} o
+ * @param {{ path: string, lang?: string }} input @param {AbortSignal} [signal]
+ * @returns {Promise<{ text: string, isError: boolean, noCredits?: boolean }>}
+ */
+export async function cloudExtract(o, input, signal) {
+  const doFetch = o.fetchImpl ?? fetch;
+  const both = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 300_000), ...(signal ? [signal] : [])]);
+  const base = o.gatewayUrl.replace(/\/+$/, "");
+  const bad = (/** @type {string} */ text) => ({ text, isError: true });
+  let bytes;
+  try {
+    bytes = (o.readFile ?? fs.readFileSync)(input.path);
+  } catch (err) {
+    return bad(`extract could not read the file at ${input.path}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (bytes.length === 0) return bad(`extract: the file at ${input.path} is empty`);
+  if (bytes.length > EXTRACT_MAX_BYTES) return bad(`extract: the file is ${bytes.length} bytes, over the ${EXTRACT_MAX_BYTES}-byte limit for a direct send; put it in project storage and extract it there`);
+  const name = path.basename(String(input.path));
+  const q = new URLSearchParams({ name, ...(typeof input.lang === "string" && input.lang ? { lang: input.lang } : {}) });
+  const headers = { "content-type": "application/octet-stream", "content-length": String(bytes.length), "x-api-key": o.key, ...(o.userAgent ? { "user-agent": o.userAgent } : {}) };
+  try {
+    let res = await doFetch(`${base}/v1/extract?${q}`, { method: "POST", headers: { ...headers, "idempotency-key": crypto.randomUUID() }, body: bytes, redirect: "error", signal: both });
+    /** @type {any} */
+    let j = await res.json().catch(() => null);
+    const id = typeof j?.id === "string" && /^[a-z]+_[A-Za-z0-9_-]{1,64}$/.test(j.id) ? j.id : null;
+    while (res.status === 202 && id) {
+      res = await doFetch(`${base}/v1/extract/${id}?wait=50`, { headers: { "x-api-key": o.key, ...(o.userAgent ? { "user-agent": o.userAgent } : {}) }, redirect: "error", signal: both });
+      j = await res.json().catch(() => null);
+    }
+    if (!res.ok || j?.error) return refused(j, `extract failed (${j?.error?.code ?? j?.error?.status ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}`);
+    // The answer spreads the job's result at the top level: the text is `text` (or `markdown`).
+    const text = typeof j?.text === "string" ? j.text : typeof j?.markdown === "string" ? j.markdown : typeof j?.result?.text === "string" ? j.result.text : "";
+    if (!text) return bad("extract answered with no text this koder can read; it was not repeated");
+    return { text: `${name}:\n\n${text}`, isError: false };
+  } catch (err) {
+    if (signal?.aborted) return bad("stopped");
+    return bad(`extract's answer did not arrive (${err instanceof Error ? err.message : String(err)}); it may have run, and was not repeated`);
+  }
+}
+
 /** `text=Sign up` as its first VISIBLE match: Playwright takes the first in the page, often one in a closed menu, and the step waits on it until it fails. @param {any} steps */
 export function visibleTextSteps(steps) {
   if (!Array.isArray(steps)) return steps;

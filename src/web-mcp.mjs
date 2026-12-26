@@ -75,9 +75,59 @@ export const WEB_TOOLS = [
     },
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
+  {
+    name: "generate",
+    title: "Generate a file",
+    description: "Make one finished file in the CLOUD from your content and save it on this computer — a slide deck, document, spreadsheet, image, PDF, chart and more. Give the format and either markdown (the content) or a JSON spec; a template picks a reviewed design. The file is written to the working directory and its path is returned. It uses the person's credits: say so once in a conversation before the first use. Pass quote: true first for a price without making it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        format: { type: "string", description: "The file type to make, e.g. pptx, docx, xlsx, pdf, png, svg, mp4" },
+        markdown: { type: "string", description: "The content as markdown (one of markdown or spec)" },
+        spec: { description: "The content as a JSON spec, for formats that take one (one of markdown or spec)" },
+        name: { type: "string", description: "A name for the file (the extension follows the format)" },
+        template: { type: "string", description: "A reviewed design to use" },
+        quote: { type: "boolean", description: "true: return the price only, make nothing" },
+      },
+      required: ["format"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  {
+    name: "extract",
+    title: "Read a file as text",
+    description: "Read a file on this computer as text in the CLOUD — a PDF, a Word, PowerPoint or Excel file, an image (OCR), audio or video (transcript). Give its path; the file is sent whole (up to 10 MB) and its text comes back. It uses the person's credits: say so once in a conversation before the first use.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "The path on this computer to the file to read" },
+        lang: { type: "string", description: "A language hint for OCR or transcription, e.g. fa, en" },
+      },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "docs",
+    title: "A library's current docs",
+    description: "Read a software library's current documentation in the CLOUD, so your code uses today's API, not a stale memory of it. Give the library name (and an optional topic to narrow it). It uses the person's credits: say so once in a conversation before the first use.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        library: { type: "string", description: "The library's name, e.g. next.js, stripe, react" },
+        topic: { type: "string", description: "A topic to narrow the docs to, e.g. routing, webhooks" },
+        tokens: { type: "integer", minimum: 1000, maximum: 50_000, description: "The most text to return" },
+      },
+      required: ["library"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
 ];
 
-export const WEB_INSTRUCTIONS = "The web: web_search finds pages, web_fetch reads one, web_browse uses one in a browser of its own (web_browse_current, where it is there, is another thing: the person's own everyday Chrome with their sign-ins, only for a task in an account of theirs, or when they ask for their own browser or chose it). They run on this computer when they can (free); search, and any call with where: \"cloud\", runs on our servers on the person's credits. When something fails here and the answer says the cloud may manage it, ask the person once in the conversation before using it. Say where a thing ran when it matters. code_execution runs a bash command in a fresh cloud sandbox (isolated, no internet out; the sandbox is discarded after the call, but files written to $OUTPUT_DIR are saved to the person's project storage and come back as file ids) — on the person's credits like web_search, so say so once before the first use.";
+export const WEB_INSTRUCTIONS = "The web: web_search finds pages, web_fetch reads one, web_browse uses one in a browser of its own (web_browse_current, where it is there, is another thing: the person's own everyday Chrome with their sign-ins, only for a task in an account of theirs, or when they ask for their own browser or chose it). They run on this computer when they can (free); search, and any call with where: \"cloud\", runs on our servers on the person's credits. When something fails here and the answer says the cloud may manage it, ask the person once in the conversation before using it. Say where a thing ran when it matters. code_execution runs a bash command in a fresh cloud sandbox (isolated, no internet out; the sandbox is discarded after the call, but files written to $OUTPUT_DIR are saved to the person's project storage and come back as file ids) — on the person's credits like web_search, so say so once before the first use. generate makes a finished file (slides, documents, spreadsheets, images, PDF, video) and saves it on this computer; extract reads a file here as text (PDF, office files, images by OCR, audio and video); docs reads a library's current documentation. These three also run in the cloud on the person's credits: say so once before the first use.";
 
 const SAY_WHICH = "The first time in a conversation that you use a browser, say which one in one short line, in the person's language: their own Chrome, a separate Chrome window, or the cloud (uses credits).";
 const CHOSEN = {
@@ -119,7 +169,7 @@ export function remember(paths, input) {
 
 /** Which place a call runs in. A page of this computer never goes to the cloud. @param {string} name @param {any} input @returns {"here" | "cloud"} */
 export function placeOf(name, input) {
-  if (name === "web_search" || name === "code_execution") return "cloud";
+  if (name === "web_search" || name === "code_execution" || name === "generate" || name === "extract" || name === "docs") return "cloud";
   if (name !== "web_fetch" && name !== "web_browse") return "here";
   return input?.where === "cloud" && !onThisNetwork(input?.url) ? "cloud" : "here";
 }

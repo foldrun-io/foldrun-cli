@@ -123,11 +123,15 @@ claude mcp add --scope user web -- foldrun mcp --web
 | `web_fetch` | reads one public page as text, without a browser | this computer, or the cloud |
 | `web_browse` | opens a page in a real browser, clicks and types, and reads it or takes a picture | this computer, or the cloud |
 | `code_execution` | runs a bash command in a fresh cloud sandbox (isolated, no internet) and returns its output | the cloud |
+| `generate` | makes one finished file (slides, document, spreadsheet, image, PDF, video) and saves it on this computer | the cloud |
+| `extract` | reads a file on this computer as text — PDF, office files, images (OCR), audio and video | the cloud |
+| `docs` | reads a software library's current documentation | the cloud |
 
 On this computer they are free: `web_fetch` uses your own connection and
 `web_browse` the Chrome window this page is about, which stays open between
-calls (`browser_wait_for_person` hands it to you). `code_execution` always runs
-in the cloud and is paid from your credits, like `web_search`. A call with
+calls (`browser_wait_for_person` hands it to you). `code_execution`, `generate`,
+`extract` and `docs` always run in the cloud and are paid from your credits,
+like `web_search`. A call with
 `where: "cloud"` runs on foldrun's servers and, like every search, is paid
 from your credits ([prices](budgets-and-billing#platform-tools)). A call that
 fails here never moves to the cloud by itself: the app is told the cloud may
