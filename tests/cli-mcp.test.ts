@@ -509,6 +509,28 @@ test("platform tools generate, extract and docs run in the cloud through the gat
   assert.equal(noCred.noCredits, true);
 });
 
+test("generate speaks the real route: no Idempotency-Key, kept alive, waits when asked, priced in credits", async () => {
+  const { cloudGenerate } = await import("../src/browse-cloud.mjs");
+  const posts: string[] = [];
+  const got = await cloudGenerate(
+    { gatewayUrl: "https://g.example", key: "k", writeFile: (name) => `/out/${name}`,
+      // The platform's own rules (gateway-door generateRoute): the header is refused, and a busy engine says how long.
+      fetchImpl: (async (u: string, init: any) => {
+        if (String(u).endsWith("/v1/pricing")) return Response.json({ creditUsd: 0.01 });
+        posts.push(String(u));
+        const h = new Headers(init.headers);
+        if (h.has("idempotency-key")) return Response.json({ error: { code: "invalid_tool_input", message: "this route takes no Idempotency-Key" } }, { status: 400 });
+        assert.equal(h.get("foldrun-keepalive"), "json");
+        if (posts.length === 1) return Response.json({ error: { code: "unavailable", message: "starting up" } }, { status: 503, headers: { "retry-after": "1" } });
+        return Response.json({ id: "generate_1", status: "succeeded", result: { name: "a.pdf", usd: 0.024, size: 1, base64: "QQ==" } });
+      }) as any },
+    { format: "pdf", markdown: "x" },
+  );
+  assert.equal(got.isError, false, got.text);
+  assert.deepEqual(posts, ["https://g.example/v1/generate", "https://g.example/v1/generate"]);
+  assert.match(got.text, /2\.4 credits/);
+});
+
 test("generate saves safely: a person's folder, no overwrite, Persian names kept", async () => {
   const { cloudGenerate, safeName, saveDirs } = await import("../src/browse-cloud.mjs");
   // Persian letters and digits survive; path separators, control and Windows-illegal characters do not; a reserved

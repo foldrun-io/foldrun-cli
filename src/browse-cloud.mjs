@@ -213,7 +213,7 @@ export async function cloudCode(o, input, signal) {
  */
 export async function cloudGenerate(o, input, signal) {
   const doFetch = o.fetchImpl ?? fetch;
-  const both = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 300_000), ...(signal ? [signal] : [])]);
+  const both = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 360_000), ...(signal ? [signal] : [])]);
   const base = o.gatewayUrl.replace(/\/+$/, "");
   const headers = { "content-type": "application/json", "x-api-key": o.key, ...(o.userAgent ? { "user-agent": o.userAgent } : {}) };
   const bad = (/** @type {string} */ text) => ({ text, isError: true });
@@ -224,18 +224,28 @@ export async function cloudGenerate(o, input, signal) {
   else if (input.spec !== undefined) inner.spec = input.spec;
   const body = { input: inner, ...(input.quote ? { options: { quote: true } } : {}) };
   try {
-    let res = await doFetch(`${base}/v1/generate?wait=50`, { method: "POST", headers: { ...headers, "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(body), redirect: "error", signal: both });
+    // The route answers with the file itself, takes no Idempotency-Key (a file that did not come back was not charged),
+    // and is kept alive because the first file after a quiet time waits for the engine to start.
+    /** @type {Response} */
+    let res;
     /** @type {any} */
-    let j = await res.json().catch(() => null);
-    const id = typeof j?.id === "string" && /^[a-z]+_[A-Za-z0-9_-]{1,64}$/.test(j.id) ? j.id : null;
-    while (res.status === 202 && id) {
-      res = await doFetch(`${base}/v1/generate/${id}?wait=50`, { headers, redirect: "error", signal: both });
+    let j;
+    for (let tries = 0; ; tries++) {
+      res = await doFetch(`${base}/v1/generate`, { method: "POST", headers: { ...headers, "foldrun-keepalive": "json" }, body: JSON.stringify(body), redirect: "error", signal: both });
       j = await res.json().catch(() => null);
+      // Others are being made, or the engine is starting: refused before anything is charged, and it says how long to wait.
+      const wait = Number(res.headers.get("retry-after"));
+      if (tries >= 5 || ![429, 503].includes(res.status) || !(wait > 0 && wait <= 20)) break;
+      await new Promise((done, stop) => {
+        const t = setTimeout(done, wait * 1000);
+        both.addEventListener("abort", () => (clearTimeout(t), stop(both.reason)), { once: true });
+      });
     }
     if (!res.ok || j?.error) return refused(j, `generate failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}`);
     const r = j?.result;
     if (!r || typeof r !== "object") return bad("generate answered with something this koder cannot read; it was not repeated");
-    if (input.quote) return { text: `Quote for ${r.name ?? input.format}: $${r.usd ?? "?"} (on the person's credits). Call generate again without quote to make the file.`, isError: false };
+    const price = await priceWords(doFetch, base, headers, r.usd);
+    if (input.quote) return { text: `Quote for ${r.name ?? input.format}: ${price} (from the person's credits). Call generate again without quote to make the file.`, isError: false };
     if (typeof r.base64 !== "string") return bad("generate did not return the file; it was not repeated");
     const name = typeof r.name === "string" && r.name ? r.name : `file.${input.format}`;
     let where;
@@ -245,11 +255,23 @@ export async function cloudGenerate(o, input, signal) {
       // The bytes exist and the call was paid for, so say they can be fetched again rather than lose them silently.
       return bad(`generate made the file but it could not be saved on this computer (${err instanceof Error ? err.message : String(err)}). It was paid for; free some space or a writable folder and ask again.`);
     }
-    return { text: `Made ${path.basename(where)} (${r.size ?? "?"} bytes, $${r.usd ?? "?"} on the person's credits) and saved it to:\n${where}`, isError: false };
+    return { text: `Made ${path.basename(where)} (${r.size ?? "?"} bytes, ${price} from the person's credits) and saved it to:\n${where}`, isError: false };
   } catch (err) {
     if (signal?.aborted) return bad("stopped");
-    return bad(`generate's answer did not arrive (${err instanceof Error ? err.message : String(err)}); it may have run, and was not repeated`);
+    return bad(`generate's answer did not arrive (${err instanceof Error ? err.message : String(err)}); a file that did not come back is not charged, so it can be asked for again`);
   }
+}
+
+/** A price as the person sees it: credits, at the rate the platform names; dollars only when it does not answer.
+ *  @param {typeof fetch} doFetch @param {string} base @param {Record<string, string>} headers @param {unknown} usd */
+async function priceWords(doFetch, base, headers, usd) {
+  if (typeof usd !== "number" || !Number.isFinite(usd)) return "a price it did not name";
+  try {
+    const res = await doFetch(`${base}/v1/pricing`, { headers, redirect: "error", signal: AbortSignal.timeout(10_000) });
+    const unit = Number((/** @type {any} */ (await res.json()))?.creditUsd);
+    if (unit > 0) return `${Number((usd / unit).toFixed(2))} credits`;
+  } catch {}
+  return `$${usd}`;
 }
 
 /** The folders a generated file may be saved in, best first: the working directory when it is the person's (under their
