@@ -60,9 +60,24 @@ export const WEB_TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
   { ...wait, title: "Wait for the person", description: wait.description.replace("Hand the page to the person", "Hand the page web_browse has open on this computer to the person") },
+  {
+    name: "code_execution",
+    title: "Code execution",
+    description: "Run a bash command in a fresh sandbox in the CLOUD (not this computer): isolated, no internet out, /work and /tmp writable, nothing kept between calls — for quick compute, data crunching or running a script. It uses the person's credits (like web_search): say so once in a conversation before the first use, then go on. It has none of this computer's files.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "The bash to run, e.g. python3 -c '…' or a shell pipeline" },
+        timeout_s: { type: "integer", minimum: 1, maximum: 900, description: "The most seconds it may run (default the platform's)" },
+      },
+      required: ["command"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
 ];
 
-export const WEB_INSTRUCTIONS = "The web: web_search finds pages, web_fetch reads one, web_browse uses one in a browser of its own (web_browse_current, where it is there, is another thing: the person's own everyday Chrome with their sign-ins, only for a task in an account of theirs, or when they ask for their own browser or chose it). They run on this computer when they can (free); search, and any call with where: \"cloud\", runs on our servers on the person's credits. When something fails here and the answer says the cloud may manage it, ask the person once in the conversation before using it. Say where a thing ran when it matters.";
+export const WEB_INSTRUCTIONS = "The web: web_search finds pages, web_fetch reads one, web_browse uses one in a browser of its own (web_browse_current, where it is there, is another thing: the person's own everyday Chrome with their sign-ins, only for a task in an account of theirs, or when they ask for their own browser or chose it). They run on this computer when they can (free); search, and any call with where: \"cloud\", runs on our servers on the person's credits. When something fails here and the answer says the cloud may manage it, ask the person once in the conversation before using it. Say where a thing ran when it matters. code_execution runs a bash command in a fresh cloud sandbox (isolated, no internet out, nothing kept) — on the person's credits like web_search, so say so once before the first use.";
 
 const SAY_WHICH = "The first time in a conversation that you use a browser, say which one in one short line, in the person's language: their own Chrome, a separate Chrome window, or the cloud (uses credits).";
 const CHOSEN = {
@@ -104,7 +119,7 @@ export function remember(paths, input) {
 
 /** Which place a call runs in. A page of this computer never goes to the cloud. @param {string} name @param {any} input @returns {"here" | "cloud"} */
 export function placeOf(name, input) {
-  if (name === "web_search") return "cloud";
+  if (name === "web_search" || name === "code_execution") return "cloud";
   if (name !== "web_fetch" && name !== "web_browse") return "here";
   return input?.where === "cloud" && !onThisNetwork(input?.url) ? "cloud" : "here";
 }
