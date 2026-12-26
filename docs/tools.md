@@ -1317,7 +1317,8 @@ opt-in, enforced by the client, never the model's own choice, so a page it
 reads cannot act with their live sign-ins. `local` runs only on the client; an
 agent or flow runs on the server and refuses it (`foldrun check` errors), so
 use `foldrun` or a vendor there. `headless: false` gives `foldrun` and
-`local` + `new` a visible window the same way.
+`local` + `new` a visible window the same way. In the long form the key is
+`provider:` (or the older `via:`); the editor offers every value above.
 
 Two things differ from the search and fetch switches. **The key is in the
 sandbox**, not at the proxy: CDP is a websocket, which the egress proxy does
@@ -1337,7 +1338,7 @@ new name. A file that writes both is refused.
 ```yaml
 web:
   browse:
-    via: browserbase
+    provider: browserbase
     vendor_session:
       proxy: { country: AU, city: Sydney }   # true · { country, state, city } · { own: MY_PROXY_SECRET }
       captcha: true                          # the vendor solves them
