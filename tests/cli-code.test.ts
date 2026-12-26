@@ -789,11 +789,12 @@ test("Ctrl-C while git checks the patch, with --yes: the apply never starts (Cod
   const d = repo(BASE);
   const s = await platform({ patch: patchFor(BASE, AFTER) });
   // A git first on PATH that, for the preflight's --numstat, says it started
-  // and holds for a moment; everything else is the real git.
+  // and holds until the Ctrl-C was sent (20 s at most: a busy machine sent it after a fixed second, 26 Dec 2026);
+  // everything else is the real git.
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-cli-git-"));
-  const marker = path.join(bin, "preflight-started");
+  const marker = path.join(bin, "preflight-started"), sent = path.join(bin, "ctrl-c-sent");
   const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase " $* " in *" --numstat "*) touch '${marker}'; sleep 1;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase " $* " in *" --numstat "*) touch '${marker}'; i=0; while [ ! -e '${sent}' ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
   const child = spawn((process.env.KODER_RUNTIME || process.execPath), [path.join(import.meta.dirname, "..", "bin/foldrun.mjs"), "code", d, "--to", "desk", "--task", "greet", "--yes", "--url", s.url, "--token", "k"], {
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" },
   });
@@ -806,6 +807,7 @@ test("Ctrl-C while git checks the patch, with --yes: the apply never starts (Cod
   for (let i = 0; i < 400 && !fs.existsSync(marker); i++) await new Promise((r) => setTimeout(r, 25));
   assert.ok(fs.existsSync(marker), out);
   child.kill("SIGINT");
+  fs.writeFileSync(sent, "");
   await done;
   assert.match(out, /not applied — you pressed Ctrl-C/);
   assert.doesNotMatch(out, /✓ applied/);
