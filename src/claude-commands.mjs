@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { limitNow, plain, num } from "./claude-usage.mjs";
 import { makeSkill, skillDescription } from "./claude-make.mjs";
-import { autofixSkill, cloudSkill, feedbackSkill, motionSkill, remoteEnvSkill, reviewSkill, scheduleSkill, teleportSkill, webSetupSkill } from "./claude-cloud.mjs";
+import { accountSkill, autofixSkill, cloudSkill, feedbackSkill, motionSkill, remoteEnvSkill, reviewSkill, scheduleSkill, teleportSkill, webSetupSkill } from "./claude-cloud.mjs";
 
 /**
  * One command in Claude Code. `run` is the `koder gateway <run>` that answers it from the hook; `reads`: that command
@@ -48,6 +48,7 @@ export const CLAUDE_COMMANDS = Object.freeze([
   { name: "install-github-app", description: (b) => `Connect GitHub to ${b}`, run: "cloud", body: webSetupSkill },
   { name: "ultrareview", app: true, description: (b) => `A deep code review of this branch in ${b}'s cloud`, hint: "[pull request or base branch]", run: "cloud", body: reviewSkill, allow: ["cloud wait"], when: "the person asks for an ultrareview, or for a deep review of their code in the cloud, not for an ordinary review" },
   { name: "motion", description: (b) => `Make a short video or an animation in ${b}'s cloud`, hint: "[what it should show]", run: "cloud", body: motionSkill, allow: ["cloud wait"] },
+  { name: "account", description: (b) => `Work with your ${b} account from here — run flows and agents, read runs, check and deploy`, hint: "[what to do]", body: accountSkill, when: "the person asks to run, build, deploy, schedule or inspect a flow, an agent, an eval or an automation on their account, or to see a run's result \u2014 not to write code on this computer" },
   ...["slides", "design", "whiteboard"].map((name) => ({
     name, app: name === "design", description: () => skillDescription(name), hint: { slides: "[what the deck is about]", design: "[what to design]" }[name] ?? "[what to draw]",
     body: (/** @type {string} */ brand, /** @type {string} */ exe) => makeSkill(name, brand, exe), makes: name === "slides" ? ["pptx", "pdf", "png"] : ["pdf", "png"],

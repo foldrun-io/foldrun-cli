@@ -1140,7 +1140,7 @@ test("the skills of commands that act never run them: with hooks off they say wh
   }
   assert.doesNotMatch(fs.readFileSync(path.join(d, "skills", "bug", "SKILL.md"), "utf8"), /\$ARGUMENTS/);
   // 25 Dec 2026, Claude Desktop's Code tab: /schedule arrives as these words, the others cannot be sent at all.
-  assert.deepEqual(CLAUDE_COMMANDS.filter((c: any) => c.when).map((c: any) => c.name), ["feedback", "schedule", "ultrareview"]);
+  assert.deepEqual(CLAUDE_COMMANDS.filter((c: any) => c.when).map((c: any) => c.name), ["feedback", "schedule", "ultrareview", "account"]);
   const skill = (n: string) => fs.readFileSync(path.join(d, "skills", n, "SKILL.md"), "utf8");
   assert.match(skill("schedule"), /^description: .*"Set this up to run on a schedule"/m);
   assert.match(skill("schedule"), /what follows the colon is the task[\s\S]*do not guess others/);
