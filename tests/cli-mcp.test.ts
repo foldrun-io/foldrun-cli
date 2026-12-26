@@ -9,6 +9,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import fs from "node:fs";
+import os from "node:os";
 import { spawn } from "node:child_process";
 import { serve, failing, raw, at } from "./fake-platform.ts";
 
@@ -483,7 +485,7 @@ test("platform tools generate, extract and docs run in the cloud through the gat
   // extract: the local file is sent whole, polled, and read back as text; the size limit is enforced.
   const seen: string[] = [];
   const ext = await cloudExtract(
-    { gatewayUrl: "https://g.example", key: "k", readFile: () => Buffer.from("%PDF-1.7 bytes"),
+    { gatewayUrl: "https://g.example", key: "k", statFile: () => ({ isFile: () => true, size: 14 }) as any, readFile: () => Buffer.from("%PDF-1.7 bytes"),
       fetchImpl: (async (u: string, init: any) => { seen.push(String(u)); if (seen.length < 2) { assert.equal(Buffer.from(init.body).toString(), "%PDF-1.7 bytes"); return Response.json({ id: "ex_1", status: "running" }, { status: 202 }); } return Response.json({ text: "the file's words", status: "done" }); }) as any },
     { path: "/tmp/report.pdf", lang: "en" },
   );
@@ -491,15 +493,47 @@ test("platform tools generate, extract and docs run in the cloud through the gat
   assert.match(ext.text, /report\.pdf[\s\S]*the file's words/);
   assert.match(seen[0], /\/v1\/extract\?.*name=report\.pdf/);
   assert.match(seen[0], /lang=en/);
-  const tooBig = await cloudExtract({ gatewayUrl: "https://g.example", key: "k", readFile: () => Buffer.alloc(EXTRACT_MAX_BYTES + 1), fetchImpl: (async () => { throw new Error("should not be called"); }) as any }, { path: "/tmp/huge.pdf" });
+  // The size is checked from stat, before the bytes are read: a huge file or a device never gets read whole.
+  let read = false;
+  const tooBig = await cloudExtract({ gatewayUrl: "https://g.example", key: "k", statFile: () => ({ isFile: () => true, size: EXTRACT_MAX_BYTES + 1 }) as any, readFile: () => { read = true; return Buffer.alloc(0); }, fetchImpl: (async () => { throw new Error("should not be called"); }) as any }, { path: "/tmp/huge.pdf" });
   assert.equal(tooBig.isError, true);
   assert.match(tooBig.text, /over the .* limit/);
+  assert.equal(read, false, "the file is never read when stat already says it is too big");
+  const notFile = await cloudExtract({ gatewayUrl: "https://g.example", key: "k", statFile: () => ({ isFile: () => false, size: 1 }) as any, fetchImpl: (async () => { throw new Error("should not be called"); }) as any }, { path: "/dev/zero" });
+  assert.match(notFile.text, /not a regular file/);
 
   // docs unit: a result string is rendered; no credits names it.
   const d = await cloudDocs({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => Response.json({ id: "docs_2", status: "succeeded", result: { text: "api docs here" } })) as any }, { library: "stripe" });
   assert.match(d.text, /api docs here/);
   const noCred = await cloudGenerate({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => Response.json({ error: { code: "credits_empty", message: "out of credits" } }, { status: 402 })) as any }, { format: "pdf", markdown: "x" });
   assert.equal(noCred.noCredits, true);
+});
+
+test("generate saves safely: a person's folder, no overwrite, Persian names kept", async () => {
+  const { cloudGenerate, safeName, saveDirs } = await import("../src/browse-cloud.mjs");
+  // Persian letters and digits survive; path separators, control and Windows-illegal characters do not; a reserved
+  // device name and a trailing dot/space are refused.
+  assert.match(safeName("گزارش.pptx", "pptx"), /^گزارش\.pptx$/);
+  assert.equal(safeName("a/b<>:*.docx", "docx").includes("/"), false);
+  assert.match(safeName("CON", "pdf"), /^file\.pdf$/);
+  assert.equal(safeName("report. ", "pdf"), "report");
+  // The working directory comes first only when it is under the person's home; Downloads then home always follow.
+  const home = path.join(os.tmpdir(), "h" + Date.now());
+  assert.deepEqual(saveDirs(home, path.join(home, "proj")), [path.join(home, "proj"), path.join(home, "Downloads"), home]);
+  assert.deepEqual(saveDirs(home, "/elsewhere"), [path.join(home, "Downloads"), home]);
+  // The real writer, under a temp home: it never writes over a file that is there.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gen-"));
+  const origHome = process.env.HOME; const origCwd = process.cwd();
+  process.env.HOME = dir; process.chdir(dir);
+  try {
+    const once = () => cloudGenerate({ gatewayUrl: "https://g.example", key: "k", fetchImpl: (async () => Response.json({ id: "generate_1", status: "succeeded", result: { name: "گزارش.pptx", usd: 0.5, size: 1, base64: Buffer.from("A").toString("base64") } })) as any }, { format: "pptx" });
+    const a = await once(); const b = await once();
+    assert.match(a.text, /گزارش\.pptx/);
+    assert.match(b.text, /گزارش \(2\)\.pptx/, "the second file does not overwrite the first");
+    assert.ok(fs.existsSync(path.join(dir, "گزارش.pptx")) && fs.existsSync(path.join(dir, "گزارش (2).pptx")));
+  } finally {
+    process.chdir(origCwd); if (origHome === undefined) delete process.env.HOME; else process.env.HOME = origHome;
+  }
 });
 
 test("--web starts signed out: this computer's tools work, the cloud's say to sign in", async () => {
