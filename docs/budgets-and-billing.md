@@ -300,19 +300,19 @@ PDFs a key set to `media: text` has read before its model calls (since 16 Dec
 
 | Tool | Price |
 |---|---|
-| web search | $0.01 a search |
+| web search | $0.018 a search |
 | web fetch | free (the page's tokens are what it costs) |
 | web browse | $0.002 a browser-minute, one minute at least |
 | extract | $0.001 a page, $0.003 a page read by OCR, $0.006 a minute of audio or video, as the extraction service counted them; the same file again is free ([Files to text](extract.md#what-it-costs)) |
 | docs | $0.002 a look-up that answered (`docs_read` on `/v1/messages`, `/v1/docs`); foldrun's own docs (`library: "foldrun"`) free |
-| code | The sandbox size × seconds at the compute prices. Execution time rounds up to whole seconds for `code_run`, `POST /v1/code` and `code_execution`. A reusable `code_execution` container also accrues idle time after each call. |
+| code | The sandbox size × seconds at the compute prices. Execution time rounds up to whole seconds for `POST /v1/code_execution` and the `code_execution` server tool. A reusable `code_execution` container also accrues idle time after each call. |
 
 **extract** holds the most a file can cost before it is read (the pages,
 those that may need OCR, its length, as the extraction service measures them)
 and charges what it actually read, never more. A price the operator has not
 set is not for sale: such a file is refused (`503`, `not_priced`).
 
-**code_run** (cloud code execution) is charged like compute, not per call.
+**code_execution** (cloud code execution) is charged like compute, not per call.
 Before it starts, the worst case (the size × the whole time limit) is held;
 the charge is the seconds the command was seen to run, never more than the
 time limit, and the rest of the hold is released. Credits cover the hold and

@@ -101,7 +101,7 @@ carries one, and a `/where cloud` turn says cloud once and tags nothing.
 | Write | `Write` | no tag |
 | Edit | `Edit`, `MultiEdit`, `NotebookEdit` | no tag |
 | Run | `Bash`, `BashJob`, `bash`, `bash_outside` | sandbox; outside sandbox (`bash_outside`, or the sandbox off) |
-| Run | `code_run` | cloud (a fresh sandbox of its own, no network) |
+| Run | `code_execution` | cloud (a fresh sandbox of its own, no network) |
 | Run | `cloud_jobs` | cloud (waiting for jobs too) |
 | Install | `install`, `mcp__foldrun_install__install` | sandbox / outside sandbox |
 | Find symbol | `Symbols`, `symbols`, `mcp__foldrun_symbols__symbols` | no tag |
@@ -711,12 +711,12 @@ same outside a run: `POST /v1/search`, `POST /v1/fetch` and `POST
 ([Using the API](api-usage#tool-routes-search-fetch-and-debate-without-a-model)).
 
 Cloud code execution is the same idea for code: outside a run, the
-`code_run` server tool on `/v1/messages` and `POST /v1/code` run a bash
+`code_execution` server tool on `/v1/messages` and `POST /v1/code_execution` run a bash
 command in a fresh foldrun sandbox with no network, charged at the compute
-prices ([Using the API](api-usage#server-tool-code-in-a-cloud-sandbox)). In
+prices ([Using the API](api-usage#server-tool-anthropics-code-execution)). In
 a run, an agent's own `code` grant is unchanged. `foldrun code` on this
-computer offers `code_run` to the model when web is in the cloud and the
-organization has it (on for every organization unless the operator turned it off); `disallowedTools: [code_run]` (or `[code]`) leaves it out.
+computer offers `code_execution` to the model when web is in the cloud and the
+organization has it (on for every organization unless the operator turned it off); `disallowedTools: [code_execution]` (or `[code]`) leaves it out.
 
 ### Video — `video`
 
