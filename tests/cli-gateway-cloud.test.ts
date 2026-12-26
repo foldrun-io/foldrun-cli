@@ -636,6 +636,33 @@ test("/slides, /design and /whiteboard: the gallery's text, how to make the file
   }
 });
 
+test("/account: a model-invocable skill to use the platform account through the MCP server, never write code", async () => {
+  const dir = tmp();
+  withCommands({}, dir, "koder gateway", "CloudAgent");
+  const file = fs.readFileSync(path.join(dir, "skills", "account", "SKILL.md"), "utf8");
+  const [, head, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(file)!;
+  assert.match(head, /^name: account$/m);
+  // It has a `when`, so Claude may reach for it on its own: no disable-model-invocation.
+  assert.doesNotMatch(head, /^disable-model-invocation:/m);
+  assert.match(head, /^description: .*Use when the person asks/m);
+  // The MCP server is named for the CLI on both brands; it points there, and at the local verbs, and warns.
+  assert.match(body, /`koder` MCP server/);
+  assert.match(body, /koder check[\s\S]*koder run[\s\S]*koder deploy/);
+  assert.match(body, /paid from the person's credits/);
+  assert.match(body, /ask first/);
+  assert.ok(body.includes(SKILL_MARK));
+  assert.doesNotMatch(file, /foldrun/i, "the brand is CloudAgent");
+  // On foldrun it names foldrun, and never CloudAgent.
+  const f = tmp();
+  withCommands({}, f, "foldrun gateway", "foldrun");
+  const foldrun = fs.readFileSync(path.join(f, "skills", "account", "SKILL.md"), "utf8");
+  assert.match(foldrun, /`foldrun` MCP server/);
+  assert.match(foldrun, /foldrun check[\s\S]*foldrun run[\s\S]*foldrun deploy/);
+  // The SKILL_MARK says "written by koder" on both brands, so only the CLI/MCP references must not be koder.
+  assert.doesNotMatch(foldrun, /cloudagent/i);
+  assert.doesNotMatch(foldrun, /`koder`|koder (check|run|deploy)/);
+});
+
 /** What a job does with the copy it was sent: an LF line at the end of every text file, as a patch the platform makes. */
 function jobPatch(archive: Buffer, edit: (dir: string) => void) {
   const dir = tmp();
