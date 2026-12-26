@@ -4,6 +4,7 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 const STEP_KINDS = ["click", "dblclick", "hover", "fill", "type", "press", "select", "check", "uncheck", "wait", "scroll", "goto", "back", "forward", "reload", "focus", "clear"];
@@ -239,23 +240,59 @@ export async function cloudGenerate(o, input, signal) {
     const name = typeof r.name === "string" && r.name ? r.name : `file.${input.format}`;
     let where;
     try {
-      where = (o.writeFile ?? defaultWriteFile)(name, Buffer.from(r.base64, "base64"));
+      where = (o.writeFile ?? defaultWriteFile)(name, Buffer.from(r.base64, "base64"), input.format);
     } catch (err) {
-      return bad(`generate made the file but it could not be written here (${err instanceof Error ? err.message : String(err)})`);
+      // The bytes exist and the call was paid for, so say they can be fetched again rather than lose them silently.
+      return bad(`generate made the file but it could not be saved on this computer (${err instanceof Error ? err.message : String(err)}). It was paid for; free some space or a writable folder and ask again.`);
     }
-    return { text: `Made ${name} (${r.size ?? "?"} bytes, $${r.usd ?? "?"} on the person's credits) and saved it to:\n${where}`, isError: false };
+    return { text: `Made ${path.basename(where)} (${r.size ?? "?"} bytes, $${r.usd ?? "?"} on the person's credits) and saved it to:\n${where}`, isError: false };
   } catch (err) {
     if (signal?.aborted) return bad("stopped");
     return bad(`generate's answer did not arrive (${err instanceof Error ? err.message : String(err)}); it may have run, and was not repeated`);
   }
 }
 
-/** Write a generated file beside the app's working directory; returns the absolute path. @param {string} name @param {Buffer} bytes */
-function defaultWriteFile(name, bytes) {
-  const safe = path.basename(String(name)).replace(/[^\w.\- ]+/g, "_") || "file";
-  const full = path.resolve(process.cwd(), safe);
-  fs.writeFileSync(full, bytes);
-  return full;
+/** The folders a generated file may be saved in, best first: the working directory when it is the person's (under their
+ *  home) and the two sure places under home. In Claude Desktop the MCP server's working directory is often NOT the
+ *  person's folder (on Windows System32 or the app's own), so a file written there could be lost or refused. */
+export function saveDirs(home = os.homedir(), cwd = process.cwd()) {
+  const under = (/** @type {string} */ d) => { const r = path.resolve(d); return r === home || r.startsWith(home + path.sep); };
+  const dirs = [...(under(cwd) ? [path.resolve(cwd)] : []), path.join(home, "Downloads"), home];
+  return [...new Set(dirs)];
+}
+
+/** A file name safe to write on every OS: the base name only, Unicode letters and digits kept (Persian included),
+ *  path separators, control characters and the characters Windows forbids turned to "_", trailing dots and spaces
+ *  dropped, and the Windows reserved device names refused. @param {string} name @param {string} [format] */
+export function safeName(name, format = "bin") {
+  let base = String(name).split(/[\\/]/).pop() ?? "";
+  base = base.replace(/[\u0000-\u001f<>:"|?*]+/g, "_").replace(/[^\p{L}\p{N}.\-_ ]+/gu, "_").replace(/^[.\s]+|[.\s]+$/gu, "").trim();
+  const stem = base.replace(/\.[^.]*$/, "");
+  if (!base || /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i.test(stem)) base = `file.${safeName(format).replace(/[^\p{L}\p{N}]/gu, "") || "bin"}`;
+  return base;
+}
+
+/** Write a generated file in a folder that is the person's and writable, never over one that is there (the next free
+ *  "name (2).ext" instead), trying each folder in turn. Returns the absolute path. @param {string} name @param {Buffer} bytes @param {string} [format] */
+function defaultWriteFile(name, bytes, format) {
+  const safe = safeName(name, format);
+  const ext = path.extname(safe);
+  const stem = safe.slice(0, safe.length - ext.length) || "file";
+  let last;
+  for (const dir of saveDirs()) {
+    for (let i = 0; i < 1000; i++) {
+      const at = path.join(dir, i === 0 ? safe : `${stem} (${i + 1})${ext}`);
+      try {
+        fs.writeFileSync(at, bytes, { flag: "wx" });
+        return at;
+      } catch (err) {
+        if (err && /** @type {any} */ (err).code === "EEXIST") continue;
+        last = err; // this folder is not writable: fall back to the next
+        break;
+      }
+    }
+  }
+  throw last ?? new Error("no writable folder for the file");
 }
 
 /**
@@ -298,7 +335,7 @@ export const EXTRACT_MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * One extract call: send a local file whole to POST /v1/extract and read it back as text. Never throws, never sends twice.
- * @param {{ gatewayUrl: string, key: string, userAgent?: string, fetchImpl?: typeof fetch, timeoutMs?: number, readFile?: (p: string) => Buffer }} o
+ * @param {{ gatewayUrl: string, key: string, userAgent?: string, fetchImpl?: typeof fetch, timeoutMs?: number, readFile?: (p: string) => Buffer, statFile?: (p: string) => import("node:fs").Stats }} o
  * @param {{ path: string, lang?: string }} input @param {AbortSignal} [signal]
  * @returns {Promise<{ text: string, isError: boolean, noCredits?: boolean }>}
  */
@@ -307,14 +344,23 @@ export async function cloudExtract(o, input, signal) {
   const both = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 300_000), ...(signal ? [signal] : [])]);
   const base = o.gatewayUrl.replace(/\/+$/, "");
   const bad = (/** @type {string} */ text) => ({ text, isError: true });
+  // Look at the file before reading it: a device or a huge file would hang or exhaust memory if read whole first.
+  let st;
+  try {
+    st = (o.statFile ?? fs.statSync)(input.path);
+  } catch (err) {
+    return bad(`extract could not read the file at ${input.path}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!st.isFile()) return bad(`extract: ${input.path} is not a regular file`);
+  if (st.size === 0) return bad(`extract: the file at ${input.path} is empty`);
+  if (st.size > EXTRACT_MAX_BYTES) return bad(`extract: the file is ${st.size} bytes, over the ${EXTRACT_MAX_BYTES}-byte limit for a direct send; put it in project storage and extract it there`);
   let bytes;
   try {
     bytes = (o.readFile ?? fs.readFileSync)(input.path);
   } catch (err) {
     return bad(`extract could not read the file at ${input.path}: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (bytes.length === 0) return bad(`extract: the file at ${input.path} is empty`);
-  if (bytes.length > EXTRACT_MAX_BYTES) return bad(`extract: the file is ${bytes.length} bytes, over the ${EXTRACT_MAX_BYTES}-byte limit for a direct send; put it in project storage and extract it there`);
+  if (bytes.length > EXTRACT_MAX_BYTES) return bad(`extract: the file grew past the ${EXTRACT_MAX_BYTES}-byte limit while it was read`);
   const name = path.basename(String(input.path));
   const q = new URLSearchParams({ name, ...(typeof input.lang === "string" && input.lang ? { lang: input.lang } : {}) });
   const headers = { "content-type": "application/octet-stream", "content-length": String(bytes.length), "x-api-key": o.key, ...(o.userAgent ? { "user-agent": o.userAgent } : {}) };

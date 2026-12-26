@@ -107,7 +107,9 @@ export const WEB_TOOLS = [
       required: ["path"],
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    // Not read-only: it sends a local file to the cloud. It must be confirmed like an action, so a page cannot trick
+    // Claude into exfiltrating a private file through a tool the host may run without asking.
+    annotations: { readOnlyHint: false, openWorldHint: true },
   },
   {
     name: "docs",
