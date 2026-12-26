@@ -50,7 +50,7 @@ export const WEB_TOOLS = [
       type: "object",
       properties: {
         url: { type: "string", description: "The page, http(s). Left out: the page already open here" },
-        steps: { type: "array", items: { type: "object" }, description: "What to do on the page, in order, before it is read" },
+        steps: { type: "array", items: { type: "object" }, description: "What to do on the page, in order, before it is read (in the cloud no get or extract step: read the page it answers with)" },
         mode: { type: "string", enum: LOCAL_MODES, description: "What comes back. page (default here): the page as a tree, each element you can act on with a ref. markdown (default in the cloud), text: the words. screenshot: a picture, only when the look matters" },
         where: WHERE,
         remember: { type: "string", enum: ["chrome", "window", "cloud", "ask"], description: "Save the browser the person told you to normally use, only from their own words: chrome (their own Chrome), window (the separate one here), cloud. ask forgets it. Give it alone: no page is opened" },
