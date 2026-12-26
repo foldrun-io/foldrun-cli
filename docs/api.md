@@ -776,7 +776,7 @@ returns `400`. An unknown, expired or different project's id returns `404
 not_found_error`. Legacy model-only gateway keys have no storage access.
 
 A `container_upload` block returns `400`. Running code with files needs a code
-execution environment, such as foldrun's `code_run` tool.
+execution environment, such as foldrun's `code_execution` tool.
 
 ## Files to text
 

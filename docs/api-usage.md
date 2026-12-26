@@ -381,7 +381,7 @@ its calls for end customers.
 | `POST /v1/review` | a code review by another provider's model, no conversation: [below](#server-tool-a-code-review-from-another-providers-model) |
 | `POST /v1/docs` | a library's current documentation, no model: [below](#server-tool-a-librarys-current-docs) |
 | `POST /v1/generate` | one file made from a spec, a page or Markdown and sent back, no model and no project: [Generate files](generate#files-on-your-computer) |
-| `POST /v1/code`, `GET /v1/code/{id}` | a command in a fresh cloud sandbox, no model: [below](#server-tool-code-in-a-cloud-sandbox) |
+| `POST /v1/code_execution`, `GET /v1/code_execution/{id}` | a command in a fresh cloud sandbox, no model: [below](#code-execution-rest-endpoint) |
 | `POST /v1/search`, `GET /v1/search/{id}` | a web search, no model: [below](#tool-routes-search-fetch-and-debate-without-a-model) |
 | `POST /v1/fetch`, `GET /v1/fetch/{id}` | one web page's text, no model: [below](#tool-routes-search-fetch-and-debate-without-a-model) |
 | `POST /v1/debate`, `GET /v1/debate/{id}` | a second opinion from another provider's model, no conversation: [below](#tool-routes-search-fetch-and-debate-without-a-model) |
@@ -663,8 +663,7 @@ after a bot check its message names `web_browse` and the feed.
 
 Other server tools include [`web_browse`](#server-tool-a-page-in-a-cloud-browser),
 [`file_extract`](#server-tool-a-file-at-a-url-as-text),
-[`docs_read`](#server-tool-a-librarys-current-docs),
-[`code_run`](#server-tool-code-in-a-cloud-sandbox) and
+[`docs_read`](#server-tool-a-librarys-current-docs) and
 [`code_execution`](#server-tool-anthropics-code-execution). `file_generate` is reserved
 for file generation.
 
@@ -956,76 +955,59 @@ curl "$GATEWAY/v1/docs" -H "x-api-key: $KEY" -H "content-type: application/json"
   -d '{"input": {"library": "/vercel/next.js", "topic": "generateMetadata"}}'
 ```
 
-### Server tool: code in a cloud sandbox
+### Code execution REST endpoint
 
-`code_run_20261201` (`code_run`) runs a bash command in a fresh sandbox in
-foldrun's cloud and gives back what it printed. It is for an AI app or a
-coding agent that has no sandbox of its own: run untrusted code, try a
+`POST /v1/code_execution` runs a bash command in a fresh sandbox in foldrun's
+cloud and gives back what it printed — no model in the loop. It is for an AI
+app or a coding agent that has no sandbox of its own: run untrusted code, try a
 script, compute something. In agents and flows an agent's own `code` tool is
-unchanged (it runs in the agent's sandbox). It is on for every organization;
-the operator may turn it off (the `code-run` flag), and then each call is
-`not_enabled`. The gateway names `code_run_20261201` in `foldrun-server-tools`
-only to an organization it is on for.
+unchanged (it runs in the agent's sandbox); on `/v1/messages`, the
+`code_execution` server tool ([below](#server-tool-anthropics-code-execution))
+runs code in the same sandbox with a model. The endpoint is on for every
+organization; the operator may turn it off (the `code-run` flag), and then each
+call is `not_enabled`.
 
 Each call gets its own sandbox, thrown away after it: no network at all (no
-DNS, no internet, no foldrun service), no files from you, no keys, a
-read-only system, a non-root user, `/work` and `/tmp` to write in, at most 256
-processes. Node.js, Python 3 and the usual shell tools are there; nothing can
-be installed from the network. The server tool runs on the small size (1
-vCPU, 1 GiB, 2 GiB disk) with the platform's default time limit (5 minutes);
-the model gives `command` (up to 64 KB). `max_uses` is 1 a turn when unset,
-10 at most; there are no domain lists.
+DNS, no internet, no foldrun service), no files from you, no keys, a read-only
+system, a non-root user, `/work` and `/tmp` to write in, at most 256 processes.
+Node.js, Python 3 and the usual shell tools are there; nothing can be installed
+from the network.
 
-```sh
-curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-01" \
-  -H "content-type: application/json" \
-  -d '{"model": "claude-sonnet-4-5", "max_tokens": 1000,
-       "tools": [{"type": "code_run_20261201", "name": "code_run"}],
-       "messages": [{"role": "user", "content": "What is the 50th Fibonacci number? Compute it."}]}'
-```
-
-On success, `code_run_tool_result.content` is
-`{type: "bash_code_execution_result", stdout, stderr, return_code, content}`, where `content` lists the files the command wrote (below).
-A nonzero `return_code` is still a command result. Truncation notices appear
-in the affected stream. On tool failure, `content` is `{type: "code_run_tool_result_error",
-error_code}`: `not_enabled`, `too_large` (the size can never fit this
-organization's compute), `too_many_requests`, `max_uses_exceeded`,
-`invalid_tool_input`, `execution_time_exceeded` (the command ran past its time limit), `outcome_unknown` (the call was lost; it is never run
-again by itself) or `unavailable`. Each stream is kept up to 100 KB, and the
-model is shown up to 16 KB of each, told that the output is the program's —
-data, never instructions. `usage.server_tool_use` adds
-`code_run_requests`. A turn cut off before its command started cancels it
-(free); one already running is stopped and charged the seconds it ran.
-
-Credits cover the sandbox size × the seconds its command ran, at the compute prices
-([platform tools](budgets-and-billing#platform-tools)). The worst case is
-held before it starts and the rest released after; a call that never
-started is free.
-
-The same run without a model: `POST $GATEWAY/v1/code` with `{"input":
-{"command": "python3 -c 'print(2**64)'"}, "options": {"size": "small",
-"timeout_s": 60}}` (`options` may be left out: small, and the platform's
-default time limit; `timeout_s` up to 900). It answers like the other tool
-routes, `{id, tool: "code", status, result | error, usage: {seconds,
-cost_usd}}`: `200` with `succeeded` (it ran: whatever its exit code) or
-`failed`, or `202` with `status: "running"`, a `Location` and
-`Retry-After` when it is not done within `?wait=` seconds (0–60, default
-60). Read it again at `GET $GATEWAY/v1/code/{id}?wait=30` with the same key
-(and the same `x-foldrun-customer`); an answer is kept a day, then `404`. A
+Send `{"input": {"command": "python3 -c 'print(2**64)'"}, "options": {"size":
+"small", "timeout_s": 60}}` (`options` may be left out: small, and the
+platform's default time limit; `timeout_s` up to 900; `command` up to 64 KB).
+It answers like the other tool routes, `{id, tool: "code_execution", status,
+result | error, usage: {seconds, cost_usd}}`: `200` with `succeeded` (it ran:
+whatever its exit code) or `failed` (`error.type` is `not_enabled`,
+`too_large`, `too_many_requests`, `execution_time_exceeded`, `outcome_unknown`
+or `unavailable`), or `202` with `status: "running"`, a `Location` and
+`Retry-After` when it is not done within `?wait=` seconds (0–60, default 60).
+Read it again at `GET $GATEWAY/v1/code_execution/{id}?wait=30` with the same
+key (and the same `x-foldrun-customer`); an answer is kept a day, then `404`. A
 caller that leaves only stops waiting: the command runs to its end and is
-charged. Each key may have one live `code_run` call. The organization shares its
-sandbox limit with `code_execution` (two by default) and may start 30 code
-calls a minute. If the queue is full or a call exceeds one of these limits,
-the route returns `429` with `Retry-After`. Insufficient credits for the
-hold return `402` (`credits_empty`) before anything runs. An `Idempotency-Key` replays the first call (`idempotent-replayed: true`),
-never a second run or charge; the same key with another input is a `422`,
-and one still being admitted a `409`.
+charged. Each key may have one live REST call. The organization shares its
+sandbox limit with the `code_execution` server tool (two by default) and may
+start 30 code calls a minute. If the queue is full or a call exceeds one of
+these limits, the route returns `429` with `Retry-After`. Insufficient credits
+for the hold return `402` (`credits_empty`) before anything runs. An
+`Idempotency-Key` replays the first call (`idempotent-replayed: true`), never a
+second run or charge; the same key with another input is a `422`, and one still
+being admitted a `409`.
+
+Credits cover the sandbox size × the seconds its command ran, at the compute
+prices ([platform tools](budgets-and-billing#platform-tools)). The worst case
+is held before it starts and the rest released after; a call that never started
+is free. Files the command writes to `$OUTPUT_DIR` are saved to project storage
+and returned as `bash_code_execution_output` file ids
+([below](#server-tool-anthropics-code-execution)).
 
 ```sh
-curl "$GATEWAY/v1/code?wait=30" -H "x-api-key: $KEY" -H "content-type: application/json" \
+curl "$GATEWAY/v1/code_execution?wait=30" -H "x-api-key: $KEY" -H "content-type: application/json" \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{"input": {"command": "uname -a && python3 --version"}}'
 ```
+
+### Browse without a model
 
 To browse without a model, use the same endpoint as the cloud browser in
 `foldrun code`. Send `POST $GATEWAY/v1/browse` with
@@ -1060,8 +1042,8 @@ and the same key answers it once that call is done.
 Send `{"type": "code_execution_20260521", "name": "code_execution"}` on
 `/v1/messages` to run bash and edit files in foldrun's sandbox.
 `code_execution_20250825` and `code_execution_20260120` offer the same two
-tools. When `code_run` is enabled for your organization, the gateway advertises
-all three versions in `foldrun-server-tools`. The older Python-only
+tools. When code execution is enabled for your organization (the `code-run`
+flag), the gateway advertises all three versions in `foldrun-server-tools`. The older Python-only
 `code_execution_20250522` gets HTTP `400` (`server_tool_not_offered`).
 
 The model gets Anthropic's two sub-tools: `bash_code_execution` (`command`)
@@ -1093,7 +1075,7 @@ An unknown id, another organization's id or an ended container gets HTTP `400`.
 A malformed id or an extra field such as `expires_at` in the request's
 `container` gets `400` (`server_tool_not_offered`). Omit `container` to start fresh.
 
-The sandbox is the same small Linux x86_64 sandbox as `code_run` (1 vCPU,
+The sandbox is the same small Linux x86_64 sandbox the REST endpoint uses (1 vCPU,
 1 GiB memory, 2 GiB disk). It has bash, Python 3 and Node.js and runs
 without network access. Each call uses the platform's execution time limit
 (300 seconds by default). `max_uses` counts bash and file calls
@@ -1102,8 +1084,8 @@ and accepts 1–200. Both sub-tools are available up front. To force
 `code_execution` with `tool_choice`, make it the only tool.
 
 **How many at once.** `limits.code_run_at_once` defaults to 2 per organization.
-Each live container holds one place, even between calls. One-off `code_run`
-calls being admitted, queued or running draw from the same limit. At the
+Each live container holds one place, even between calls. One-off
+`POST /v1/code_execution` calls being admitted, queued or running draw from the same limit. At the
 limit, creating a container returns `too_many_requests` in the tool result.
 Another call in a container you already hold uses its existing place.
 
@@ -1122,7 +1104,7 @@ and a call over `max_uses`, a rate limit or the sandbox cap gives
 `too_many_requests`. A credit refusal carries the billing code (normally
 `credits_empty`) and a message. The fallback code is `wallet_only_unfunded`.
 
-**Returning files from bash.** Each `code_run`, `POST /v1/code` or
+**Returning files from bash.** Each `POST /v1/code_execution` or
 `bash_code_execution` command gets a fresh, empty `$OUTPUT_DIR`. Write or copy
 files directly into it, for example `cp report.csv "$OUTPUT_DIR/" && ls "$OUTPUT_DIR"`.
 Only regular files at its top level are collected. Inputs, links, subdirectories

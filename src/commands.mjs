@@ -16369,7 +16369,7 @@ async function mcpCmd(positional, flags) {
     }
   };
 
-  /** code_execution for this app: run one bash command in a fresh cloud sandbox, through the gateway's POST /v1/code. @param {any} msg */
+  /** code_execution for this app: run one bash command in a fresh cloud sandbox, through the gateway's POST /v1/code_execution. @param {any} msg */
   const runCode = async (msg) => {
     const say = (/** @type {string} */ text, isError = true) => send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }], isError } });
     const told = (/** @type {{ text: string, noCredits?: boolean }} */ r) => (r.noCredits && web && !cloudOnly ? `${r.text}\n${web.NO_CREDITS}` : r.text);

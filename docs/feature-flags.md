@@ -51,7 +51,7 @@ everyone still decides a beta flag first. `example-beta` is the registered
 example: on for organizations in the beta, and read by nothing.
 
 `code-run` is the first real one: cloud code execution
-([`code_run` and `/v1/code`](api-usage#server-tool-code-in-a-cloud-sandbox)),
+([`code_execution` and `/v1/code_execution`](api-usage#code-execution-rest-endpoint)),
 on for every organization of the hosted platform. It is a switch the operator can
 turn off, for everyone or for one organization; nobody has to turn it on. A
 self-hosted install has it off: it has no sandboxes to run it in.
