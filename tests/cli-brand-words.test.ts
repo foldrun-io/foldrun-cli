@@ -311,6 +311,8 @@ test("the site's own installers (served as cloudagent.ir/install.sh and install.
     const text = fs.readFileSync(path.join(ROOT, f), "utf8");
     assert.doesNotMatch(text, /foldrun/i, f);
     for (const k of ["__SITE_URL__", "__SITE__"]) assert.ok(text.includes(k), `${f} has ${k}`);
+    // Windows PowerShell 5.1 misreads anything else in a saved copy (27 Dec 2026).
+    if (f.endsWith(".ps1")) assert.doesNotMatch(text, /[^\x00-\x7f]/, `${f} is plain ASCII`);
   }
 });
 

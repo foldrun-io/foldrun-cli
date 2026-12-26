@@ -11,7 +11,7 @@
 # (This file is a template: the site that serves it fills __SITE_URL__ and __SITE_HOST__, and __SITE__,
 # the site koder belongs to.)
 
-# `irm … | iex` runs this in the caller's scope: everything below runs in a child scope, so the caller's
+# `irm ... | iex` runs this in the caller's scope: everything below runs in a child scope, so the caller's
 # $ErrorActionPreference and variables are left as they were (a setup script that runs this goes on, Codex).
 & {
 $ErrorActionPreference = "Stop"
