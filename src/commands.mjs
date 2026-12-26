@@ -9765,7 +9765,7 @@ async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} *
   if (what === "login") {
     if (hook) return say(await claudeSignInHere(on.base));
     // The sign-in, then a key of its own for Claude Code, written into its settings: what the setup does.
-    const url = flags.url ?? loginAddress(on.base);
+    const url = flags.url ?? (await signInAddress(on.base));
     const more = url ? { url } : {};
     const both = async (/** @type {() => void} */ approved) => {
       const signedIn = await login({ ...flags, ...more });
@@ -10270,6 +10270,15 @@ function loginAddress(/** @type {string} */ base) {
   return groupOf(base)?.main ?? (base && readOwnership(credentialsDir())?.baseUrl === originOfUrl(base) ? base : undefined);
 }
 
+/** loginAddress, on the brand this computer belongs to: a CloudAgent customer in Iran is on the front foldrun's API
+ *  also has, and signs in at CloudAgent's own page once its API answers (27 Dec 2026: `/login` sent them to foldrun's). */
+export async function signInAddress(/** @type {string} */ base) {
+  const main = loginAddress(base);
+  const { id } = wordsBrand();
+  if (!main || id === "foldrun" || brandOfUrl(main) !== "foldrun") return main;
+  return (liveKnown(id) ? knownLive(id) : await brandLive(id)) ? platformOf(id) : main;
+}
+
 /** The sign-in `/login` started: from the approval on nothing it prints is written anywhere (the key is among it), and
  *  how it failed is kept for `/status`. */
 async function unwatchedLogin(/** @type {(approved: () => void) => Promise<any>} */ run) {
@@ -10307,7 +10316,7 @@ async function claudeSignInHere(/** @type {string} */ base) {
   const { plain } = await import("./claude-usage.mjs");
   const name = wordsBrand().name;
   const cmd = `${shownCommand(gatewayExe(statusLineCommand()))} login`;
-  const main = loginAddress(base);
+  const main = await signInAddress(base);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-login-"));
   const file = path.join(dir, "out.txt");
   const out = fs.openSync(file, "wx", 0o600);
