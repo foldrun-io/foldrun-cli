@@ -12413,7 +12413,7 @@ async function workspacesCmd(positional, flags, layout) {
   // alike, with exit 0 (FOL-41).
   if (!all.length && reach) throw new Error(`could not read the platform's projects: ${reach}`);
   if (!all.length) {
-    console.log(`\n  ${c.dim("no projects — `foldrun new <name>` makes one")}\n`);
+    console.log(`\n  ${c.dim(ownSays("no projects — `foldrun new <name>` makes one"))}\n`);
     return 0;
   }
   const width = Math.max(...all.map((n) => n.length));
@@ -16881,7 +16881,7 @@ async function supportCmd(positional, flags) {
     for (const k of ["status", "limit", "before"]) if (flags[k] !== undefined) q.set(k, String(flags[k]));
     const page = await remoteCall(url, flags, `/v1/support-cases${q.size ? `?${q}` : ""}`);
     if (flags.json === true) return out(page);
-    if (!page.cases.length) console.log(`\n  ${c.dim("no support cases — `foldrun support open \"<subject>\" --category technical --message \"…\"` opens one")}\n`);
+    if (!page.cases.length) console.log(`\n  ${c.dim(ownSays("no support cases — `foldrun support open \"<subject>\" --category technical --message \"…\"` opens one"))}\n`);
     else console.log(`\n${page.cases.map((k) => `  ${line(k)}`).join("\n")}\n${page.more ? `  ${c.dim(`more: --before ${page.cases.at(-1).id}`)}\n` : ""}`);
     return 0;
   }
@@ -18724,7 +18724,7 @@ async function hookLsCmd(flags, layout) {
     return 0;
   }
   if (!hooks.length) {
-    console.log(`\n  ${c.dim("no hooks — `foldrun hook add <name> --on tool.before` makes one")}\n`);
+    console.log(`\n  ${c.dim(ownSays("no hooks — `foldrun hook add <name> --on tool.before` makes one"))}\n`);
     return 0;
   }
   console.log();

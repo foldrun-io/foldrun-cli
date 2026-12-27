@@ -18,6 +18,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { brandWords } from "./brand-words.mjs";
 import { wordsBrand } from "./site.mjs";
 
@@ -319,9 +320,9 @@ export function removeAgentHomeFiles(home, env = process.env) {
 
 // ------------------------------------------------------------------ docs
 
-/** The docs that ship with this CLI. */
+/** The docs that ship with this CLI. fileURLToPath, never URL.pathname: on Windows that is "/C:/…", and a space in it is "%20". */
 export function docsDir() {
-  return path.join(path.dirname(new URL(import.meta.url).pathname), "..", "docs");
+  return path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "docs");
 }
 
 /** Every page: its slug and its first heading. */
