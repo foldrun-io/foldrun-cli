@@ -24638,7 +24638,7 @@ export function wallsDownRefusal(s, name, input) {
 /** A sandbox that could not start, said once the same way everywhere. */
 function sayNoSandbox(/** @type {{ refused: string, hint?: string }} */ no, /** @type {{ turn?: boolean }} */ o = {}) {
   console.log(`  ${c.red("✗")} ${c.white("no sandbox on this computer:")} ${c.grey(plainText(no.refused))}`);
-  if (no.hint) console.log(`    ${c.grey(plainText(no.hint))}`);
+  if (no.hint) console.log(`    ${c.grey(sessionWords(plainText(no.hint)))}`);
   // A turn still answers (FOL-616): it reads, and refuses each command and change with this reason.
   console.log(`    ${c.grey(`${o.turn ? "this turn answers from what it can read: no command runs and no file is changed" : "nothing was run"}. /permissions sandbox off works without it — every command is then asked, and runs as you · /where cloud works in a sandbox on the platform`)}`);
 }
@@ -28340,7 +28340,7 @@ async function localKeyFor(s, cancel) {
         : !signIn
           ? `this ${me?.actor?.kind === "key" ? "key" : "credential"} is not a \`foldrun login\` sign-in, so koder cannot call models with it — \`foldrun login\` signs this computer in${env("FOLDRUN_TOKEN") ? " (and unset FOLDRUN_TOKEN, which is used before it)" : ""}`
           : "this sign-in cannot call foldrun's models — `foldrun login` signs in again with your plan (only an admin of every project can let a sign-in spend the organization's balance)";
-      console.log(`  ${c.red("✗")} ${why}`);
+      console.log(`  ${c.red("✗")} ${sessionWords(why)}`);
       // Asked of the platform again next turn, not of the answer kept for this token: a `foldrun login`
       // in another terminal, or an admin widening this person's access, may have changed it.
       s.meRead = null;
@@ -34687,7 +34687,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     ["session", `${c.white(plainText(s.context))} ${c.grey(resumed ? "· continuing" : "· new")}`, `${plainText(s.context)} ${resumed ? "· continuing" : "· new"}`],
   ])}`);
   const cloudNote = /** @type {any} */ (s).localOnly === true ? (repo ? " · the agent sends nothing to the cloud (/where)" : " · the agent sends nothing to the cloud; this folder has no git, which the cloud needs (/where offers to set it up)") : ` · agents in the cloud may take heavy jobs, ${cloudAsks(s) ? "each asked first" : "started without a question"} (/where, /permissions cloud)`;
-  if (/** @type {any} */ (s).bypass !== true) console.log(`    ${c.grey(mode === "local" ? `${sessionWords(/** @type {any} */ (s).sandboxOff === true ? "the agent works in this folder on your foldrun plan, with no sandbox (--no-sandbox); it asks before every change and command" : "the agent works in this folder on your foldrun plan; its commands run in a sandbox (/permissions sandbox), and it asks before every change to a file")}${cloudNote}` : "each message takes your folder to the agent; you apply what comes back")}`);
+  if (/** @type {any} */ (s).bypass !== true) console.log(`    ${c.grey(mode === "local" ? `${sessionWords(/** @type {any} */ (s).sandboxOff === true ? "the agent works in this folder on your foldrun plan, with no sandbox (--no-sandbox); it asks before every change and command" : process.platform === "win32" ? "the agent works in this folder on your foldrun plan. Windows has no sandbox for its commands, so for now it only reads: /permissions sandbox off lets it change files and run commands, each asked first · /where cloud works in a sandbox on the platform" : "the agent works in this folder on your foldrun plan; its commands run in a sandbox (/permissions sandbox), and it asks before every change to a file")}${cloudNote}` : "each message takes your folder to the agent; you apply what comes back")}`);
   if (/** @type {any} */ (s).bypass === true) console.log(`    ${c.red("BYPASS")} ${c.grey("nothing is asked, outside the sandbox and for cloud jobs too — your last /permissions choice; /permissions relaxed turns it off")}`);
   console.log(`    ${[["/help", "commands"], ["!cmd", "shell"], ["@", "+ Tab a file"], ["Ctrl-C", "stops a turn"]].map(([k, v]) => `${c.bold(String(k))} ${c.grey(String(v))}`).join(c.grey("  ·  "))}\n`);
   // The sandbox comes up now, while the person types, not when the first message is sent: in a big folder its

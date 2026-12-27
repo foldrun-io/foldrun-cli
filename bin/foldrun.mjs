@@ -198,6 +198,7 @@ if (legacyCode && process.argv[3] !== undefined) {
 // The brand whose words this prints (src/site.mjs wordsBrand: KODER_SITE, else the saved site; offline).
 // One package, two names (owner, 15 Dec 2026: "we want foldrun users to keep using foldrun"): `foldrun`
 // stays foldrun's program and `koder` is CloudAgent's; nothing tells a foldrun person to change.
+(await import("../src/terminal.mjs")).plainMarks();
 const { wordsBrand } = await import("../src/site.mjs");
 const { brandWords, brandStreams, ownWordsCommand, streamWords, keepData } = await import("../src/brand-words.mjs");
 let WORDS = wordsBrand();

@@ -133,3 +133,19 @@ test("console.log and console.error pass the guard too, on whatever runtime runs
   assert.equal(r.stdout, "ab { n: 1 }\n");
   assert.equal(r.stderr, "cd\nef\n");
 });
+
+test("the old Windows console gets › for the prompt's ❯, which it draws as an empty box; no other screen or file does", async () => {
+  const { plainMarks } = await import("../src/terminal.mjs");
+  const said = (platform: string, env: Record<string, string>, isTTY: boolean) => {
+    const out: any[] = [];
+    const stream = { isTTY, write: (x: any) => (out.push(x), true) };
+    plainMarks({ platform, env, streams: [stream] });
+    stream.write("shop ❯ hi");
+    stream.write(Buffer.from("❯"));
+    return [out[0], String(out[1])];
+  };
+  assert.deepEqual(said("win32", {}, true), ["shop › hi", "❯"]);
+  assert.deepEqual(said("win32", {}, false), ["shop ❯ hi", "❯"], "a pipe or a file gets the text as it is");
+  assert.deepEqual(said("win32", { WT_SESSION: "x" }, true), ["shop ❯ hi", "❯"], "Windows Terminal can draw it");
+  assert.deepEqual(said("darwin", {}, true), ["shop ❯ hi", "❯"]);
+});
