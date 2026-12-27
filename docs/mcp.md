@@ -71,6 +71,19 @@ for every message, so a sign-in another command renews is picked up; the
 renewal itself is checked again twice a day. Typed into a terminal it prints
 how to connect and exits: it is for an app to start.
 
+### Projects in Claude Desktop
+
+A project in Claude Desktop is a folder on your computer.
+`foldrun projects folders` makes one for each project of your organization,
+in `~/foldrun-projects`. Open it once in the app: **Projects → New project → Use a
+folder**. Each folder holds one `CLAUDE.md`, which tells Claude which project it
+is and to work by that project's `AGENTS.md`, read through `foldrun mcp`. The
+files stay on the platform, so a change there reaches the next chat.
+
+While the folders are there, `foldrun mcp` adds one for each project made since,
+each time the app starts it. It never brings back a folder you removed and never
+deletes one.
+
 ### With a key
 
 Over HTTP, with a key from the API keys page:

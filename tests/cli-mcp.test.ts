@@ -17,10 +17,10 @@ import { serve, failing, raw, at } from "./fake-platform.ts";
 const CLI = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
 
 /** The binary as an AI app runs it: lines in on stdin, then stdin closed. */
-function mcp(url: string, lines: string[], extra: string[] = [], token: string | null = "k"): Promise<{ stdout: string; stderr: string; code: number }> {
+function mcp(url: string, lines: string[], extra: string[] = [], token: string | null = "k", env: Record<string, string> = {}): Promise<{ stdout: string; stderr: string; code: number }> {
   return new Promise((resolve) => {
     const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, "mcp", "--url", url, ...(token ? ["--token", token] : []), ...extra], {
-      env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1" },
+      env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", ...env },
     });
     let stdout = "";
     let stderr = "";
@@ -140,6 +140,13 @@ test("a platform with no MCP endpoint, or a proxy's page, is a JSON-RPC error â€
   } finally {
     proxy.close();
   }
+});
+
+test("what went wrong is said in the person's brand: Claude repeats it to them", async () => {
+  const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" });
+  const says = async (env: Record<string, string>) => out((await mcp("http://127.0.0.1:1", [line], [], "k", env)).stdout)[0].error.message;
+  assert.match(await says({ KODER_SITE: "cloudagent.ir" }), /^CloudAgent could not reach|^koder could not reach/);
+  assert.match(await says({}), /^foldrun could not reach/);
 });
 
 test("a stray argument is refused, and nothing reaches stdout", async () => {
