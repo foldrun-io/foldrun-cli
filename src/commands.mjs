@@ -21,6 +21,7 @@ import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosen
 import { patchSections, joinSections, allCrlf, crlfSection, asWritten, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
+import { defaultRoot, readState, syncFolders } from "./desktop-folders.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS, usd as inputUsd } from "./code-hints.mjs";
 import { asideOffer, asideQuestion, asideChoice, idleTokens, idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { trace, traceProcess, turnTrace, plainUrl, atEnd, otherListeners, endNow } from "./code-trace.mjs";
@@ -12278,6 +12279,51 @@ async function workspacesUseCmd(name, flags) {
   return 0;
 }
 
+/** Which platform project folders belong to: a brand by its name (its address may be any of its fronts), another by its whole address. @param {string} url */
+const folderPlatform = (url) => brandOfUrl(url) ?? normaliseUrl(url);
+
+/** The brand of this sign-in: its address says it, and a CloudAgent sign-in kept on foldrun's fallback
+ *  address says it itself. @param {string} url @param {any} flags */
+function signInBrand(url, flags) {
+  const own = brandOfUrl(url);
+  if (own && own !== "foldrun") return BRANDS[own] ?? BRANDS.foldrun;
+  let saved;
+  try { saved = typeof flags.token === "string" || env("FOLDRUN_TOKEN") ? undefined : chosenProfile(flags)?.brand; } catch {}
+  return own || saved ? shownBrand(url, saved) : BRANDS[wordsBrand().id] ?? BRANDS.foldrun;
+}
+
+/** The project folders in `root`, made or brought up to date from the platform's list.
+ *  @param {string} url @param {any} given @param {string} root @param {boolean} again */
+async function refreshFolders(url, given, root, again) {
+  // One sign-in for both questions: `foldrun use` in between must not mix two organizations.
+  const flags = given[PINNED] ? given : pinnedFlags(given, undefined, "stopped: the sign-in changed while the project folders were being made");
+  const me = await remoteCall(url, flags, "/v1/me");
+  const organization = organizationOf(me);
+  if (typeof organization !== "string" || !organization) throw new Error("the platform did not say which organization this sign-in is for");
+  const names = await remoteWorkspaceNames(url, flags);
+  const brand = signInBrand(url, flags);
+  return { organization, ...syncFolders({ root, brand: brand.name, platform: folderPlatform(url), organization, names, again }) };
+}
+
+/** `foldrun projects folders [<dir>]`: a folder on this computer for each project, to open in Claude Desktop
+ *  (Projects > New project > Use a folder). `foldrun mcp` keeps the default place up to date. */
+async function projectFoldersCmd(dir, flags) {
+  const url = platformFor(flags, "projects folders");
+  const root = dir ? path.resolve(dir) : defaultRoot(signInBrand(url, flags));
+  const r = await refreshFolders(url, flags, root, true);
+  if (flags.json === true) {
+    console.log(JSON.stringify({ folder: root, ...r }, null, 2));
+    return 0;
+  }
+  const n = r.made.length + r.updated.length + r.same.length;
+  console.log(`\n  ${c.green("✓")} ${n} project folder${n === 1 ? "" : "s"} in ${c.bold(keepLiteral(root, wordsBrand()))}${r.made.length ? c.dim(` — new: ${r.made.join(", ")}`) : ""}`);
+  if (r.left.length) console.log(`  ${c.amber("!")} ${c.dim(`left alone, not made by this command: ${r.left.join(", ")}`)}`);
+  if (r.gone.length) console.log(`  ${c.amber("!")} ${c.dim(`not among the projects this sign-in sees (deleted, or not open to it); the folder stays: ${r.gone.join(", ")}`)}`);
+  if (n) console.log(`  ${c.dim("In Claude Desktop, once for each: Projects, New project, Use a folder.")}`);
+  console.log("");
+  return 0;
+}
+
 async function workspacesCmd(positional, flags, layout) {
   const [verb, name] = positional;
   const url = flags.local === true ? undefined : remoteUrl(flags);
@@ -12299,6 +12345,7 @@ async function workspacesCmd(positional, flags, layout) {
   }
 
   if (verb === "use") return workspacesUseCmd(name, flags);
+  if (verb === "folders") return projectFoldersCmd(name, flags);
 
   if (verb === "rm" || verb === "remove" || verb === "delete") {
     if (!name) throw new Error("which project? `foldrun projects rm <name>`");
@@ -12327,7 +12374,7 @@ async function workspacesCmd(positional, flags, layout) {
     return 0;
   }
   if (verb && verb !== "ls" && verb !== "list") {
-    throw new Error(`projects: unknown verb "${verb}" — ls, show <name>, new <name>, rm <name>, demo`);
+    throw new Error(`projects: unknown verb "${verb}" — ls, show <name>, new <name>, rm <name>, folders, demo`);
   }
 
   const here = layout.workspaces;
@@ -16281,6 +16328,13 @@ async function mcpCmd(positional, flags) {
   const url = platformFor(flags, "mcp");
   // Signed out, the web tools on this computer still work; a call to the cloud says so.
   await renewedToken(url, flags).catch((err) => { if (!webTools || cloudOnly) throw err; });
+  // Project folders set up for Claude Desktop (`foldrun projects folders`) gain the projects made since. Only
+  // where they were set up, for this platform; never in the way of the app, and never on stdout.
+  if (!webTools) {
+    const root = defaultRoot(signInBrand(url, flags));
+    const ours = () => { try { return readState(root)?.platform === folderPlatform(url); } catch { return false; } };
+    if (ours()) refreshFolders(url, { ...flags, quiet: true }, root, false).catch(() => {});
+  }
   /** An app keeps this process for days, and another command may renew the
    *  sign-in meanwhile (the old key ends minutes later): the key is read
    *  again for every message, and the renewal checked again twice a day. */
@@ -16303,7 +16357,9 @@ async function mcpCmd(positional, flags) {
   const send = (msg) => {
     process.stdout.write(`${JSON.stringify(msg)}\n`);
   };
-  const fail = (id, code, message) => send({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+  // Claude repeats these to the person: a CloudAgent customer is told `koder login`, not `foldrun login`.
+  const failBrand = signInBrand(url, flags);
+  const fail = (id, code, message) => send({ jsonrpc: "2.0", id: id ?? null, error: { code, message: failBrand.id !== "foldrun" ? brandWords(message, { ...failBrand, keepHosts: true }) : message } });
 
   const web = webTools ? await import("./web-mcp.mjs") : null;
   const localWindow = web && !cloudOnly ? windowFor(flags, { credentialsDir, remoteUrl, remoteCall, galleryCacheDir, writeGalleryCache, explain }) : null;

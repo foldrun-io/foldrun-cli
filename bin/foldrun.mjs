@@ -541,6 +541,7 @@ const HELP = `foldrun — agents are just folders
   foldrun projects show <name>  what is deployed in one: its agents, flows and how each fires, its files by folder (--json)
   foldrun projects new <name> --platform  make it on the platform: blank (an AGENTS.md), or --starter for the example researcher, writer and flow
   foldrun projects demo   make the demo pipeline project on the platform — "Try the demo pipeline"
+  foldrun projects folders [<dir>]  a folder on this computer for each project, to open in Claude Desktop (Projects, New project, Use a folder): each holds a CLAUDE.md naming its project, the files stay on the platform. Run again after a change; nothing is deleted (--json)
   foldrun projects use <name>  the project your commands use when they name none (no --to, no project folder) — checked on the platform, kept on this sign-in; no name shows it, --clear forgets it
   foldrun library           the organization's shared library on the platform: ls [skills|tools|hooks|knowledge|memory], cat <kind>/<path>, put <kind>/<path> (--file, else stdin), rm <kind>/<path> (asks)
   foldrun library skills ls | put <folder> | info <id> [version] | versions <id> | publish <id> <folder> | rm <id> [version]  Skills API on the key's project (--to <project>) or --organization; ls/versions take --page and --limit, ls takes --source, put takes --title, uploads take --once <key>, rm asks (--yes); --json prints the API response
