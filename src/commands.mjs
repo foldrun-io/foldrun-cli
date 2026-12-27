@@ -43012,9 +43012,14 @@ async function billingPlansCmd(verb, arg, flags) {
     const from = oneWalletOf(sub.wallet)?.subscription ? "top-ups" : "balance";
     // The same plan again also takes a change down off: said in the question.
     const keepsDown = mine?.plan === want && mine.nextPlan && mine.nextPlan !== want ? `, and drop the move to ${name(mine.nextPlan)} at the renewal` : "";
+    // The exact $ a move up costs now (slice 10): a fresh period of the new
+    // plan less the credit owed for the unused old one. Shown when the server
+    // sends it; an older one does not, and the wording falls back.
+    const upDue = mine && rank(want) > rank(mine.plan) ? sub.upgradeDueUsd?.[want] : null;
     const ask = arg === "resume" ? `Keep ${name(want)} renewing${keepsDown}? [y/N] `
       : mine?.plan === want ? `Already on ${name(want)} — keep it renewing${keepsDown}? [y/N] `
       : mine && rank(want) < rank(mine.plan) ? `Move down to ${name(want)} at the renewal (${String(mine.periodEnd).slice(0, 10)})? [y/N] `
+      : mine && typeof upDue === "number" ? `Move up to ${name(want)} now for ${usd(upDue)} from your ${from} (${usd(sub.balanceUsd)}) — a fresh 30-day period, the full price less the unused days of ${name(mine.plan)}? [y/N] `
       : mine ? `Move up to ${name(want)} now? The difference for the rest of the period is taken from your ${from} (${usd(sub.balanceUsd)}). [y/N] `
       : `Start ${name(want)} for ${usd(price)} from your ${from} (${usd(sub.balanceUsd)}), renewed every 30 days? [y/N] `;
     if (!(await confirmed(flags, "billing plan", ask))) {
@@ -43034,10 +43039,14 @@ async function billingPlansCmd(verb, arg, flags) {
       const same = arg === "resume" || mine?.plan === want;
       // And to the tier shown (from), or to none shown: an operator's change
       // in between is refused (409), never made as a charge up (FOL-713).
-      const body = { plan: want, ...(same ? { resume: true } : { maxUsd: Number(price) }), ...(mine ? { period: mine.periodEnd, from: mine.plan } : { from: "none" }) };
+      // For a move up with a quote, bind the charge to the shown amount (the
+      // prorated due), so a charge grown past it is refused rather than made;
+      // otherwise the plan's full price.
+      const maxUsd = typeof upDue === "number" ? upDue : Number(price);
+      const body = { plan: want, ...(same ? { resume: true } : { maxUsd }), ...(mine ? { period: mine.periodEnd, from: mine.plan } : { from: "none" }) };
       r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/coding-plan", { method: "POST", body: JSON.stringify(body) }), "choosing a plan");
     } catch (err) {
-      if (err instanceof HttpError && err.status === 402 && /costs more than this purchase may charge/.test(err.message)) throw new Error("the price changed since it was shown — nothing was charged; `foldrun billing plans` shows it now");
+      if (err instanceof HttpError && err.status === 402 && /costs more than this purchase may charge|costs more than the amount shown/.test(err.message)) throw new Error("the price changed since it was shown — nothing was charged; `foldrun billing plans` shows it now");
       if (err instanceof HttpError && err.status === 402) throw new Error(`${err.message} — \`foldrun billing top-up <usd>\` adds credit`);
       // Refused by the platform: this team's brand sells no plan (owner, 15 Dec 2026).
       if (err instanceof HttpError && err.status === 409 && (/** @type {any} */ (err).body?.notSold === true || /not sold for this (team|organization)/.test(err.message))) throw new Error(NOT_SOLD);
