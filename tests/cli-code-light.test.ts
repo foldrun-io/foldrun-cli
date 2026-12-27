@@ -131,7 +131,9 @@ const CEILING = {
   // and grep-types (Grep's type: table). CI's turn count went to 97 (dev deploy 50832400269). Still nothing of NEVER.
   // 25 Dec 2026: 97 → 99. The same two (see idle).
   // 26 Dec 2026: 99 → 100 (see idle).
-  turn: { modules: 100, heapMb: 60, rssMb: 200 },
+  // 28 Dec 2026: 100 → 101. core #672: engine-tools starts and stops a command through host-env (Git's bash on
+  // Windows, the whole process tree ended); it imports only node: built-ins. Idle is unchanged.
+  turn: { modules: 101, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
 const NEVER = [/@foldrun\/core\/dist\/index\.js$|core[^/]*\/dist\/index\.js$/, /engine-mcp\.js$/, /step-exec\.js$/, /runner\.js$/];
