@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { cli } from "./fake-platform.ts";
 import { AGENT_RULES_START, AGENT_RULES_END, agentRulesBlock, hasCurrentAgentRules, rulesProgram, withAgentRules, writeAgentFiles } from "../src/guide.mjs";
 
@@ -314,4 +315,29 @@ test("guide --prompt prints the start prompt for the dashboard it will sign in t
   assert.notEqual((await run([], { KODER_SITE: "https://cloudagent.ir.example.com" })).code, 0, "not a site koder knows");
   assert.equal(fs.existsSync(path.join(dir, "AGENTS.md")), false);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the bundled docs are found where the package's path has a space, as a Windows path is no URL path either", async (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const at = path.join(root, "a folder with a space");
+  fs.mkdirSync(at, { recursive: true });
+  for (const part of ["src", "docs"]) fs.cpSync(path.join(import.meta.dirname, "..", part), path.join(at, part), { recursive: true });
+  fs.symlinkSync(path.join(import.meta.dirname, "..", "node_modules"), path.join(at, "node_modules"), "junction");
+  const guide = await import(pathToFileURL(path.join(at, "src", "guide.mjs")).href);
+  assert.ok(guide.docPages().length > 20, "every page is listed");
+  assert.match(guide.docPage("mcp"), /^# MCP/m);
+  // The same on Windows: URL.pathname there is "/C:/…", which is no folder.
+  assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, "../src/guide.mjs"), "utf8"), /import\.meta\.url\)\.pathname/);
+});
+
+test("koder's hint in an empty list names koder", async (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.equal((await cli(["init", path.join(dir, "acct")])).code, 0);
+  assert.equal((await cli(["new", "shop"], { cwd: path.join(dir, "acct") })).code, 0);
+  const r = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "bin/koder.mjs"), "hook", "ls"], {
+    cwd: path.join(dir, "acct", "projects", "shop"), encoding: "utf8", env: { ...process.env, KODER_SITE: "cloudagent.ir", NO_COLOR: "1" },
+  });
+  assert.match(r.stdout, /`koder hook add <name>/, r.stdout + r.stderr);
 });
