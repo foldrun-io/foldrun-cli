@@ -28,7 +28,7 @@ for (const cols of [80, 120, 200]) {
     assert.ok(fieldRows.length >= 1 && fieldRows.length <= 3);
     const asked = rows.filter((r) => r.kind === "asked");
     assert.equal(asked.length, 1);
-    assert.match(asked[0].body ?? "", /^❯ make the login page remember the email and show errors/);
+    assert.match(asked[0].body ?? "", /^[❯›] make the login page remember the email and show errors/);
     assert.equal(rows[0].kind, "top");
     assert.match(rows[0].text, /◆ koder from foldrun\.io 53\.1\.0/);
     assert.equal(rows.at(-1)?.kind, "bottom");

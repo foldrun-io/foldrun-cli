@@ -24858,6 +24858,11 @@ function runGoalCheck(/** @type {string} */ command, /** @type {string} */ dir) 
     let late = false;
     let stopped = false;
     const end = () => {
+      // Windows has no process groups: the shell's whole tree, not the shell alone (Codex).
+      if (process.platform === "win32" && child.pid) {
+        if (child.exitCode === null) spawn(path.win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => child.kill("SIGKILL"));
+        return;
+      }
       try {
         process.kill(-(/** @type {number} */ (child.pid)), "SIGKILL");
       } catch {
@@ -39319,7 +39324,10 @@ function runShellLive(dir, command) {
 /** The shell a command the person wrote runs in: `shell`, or on Windows the one they type in, PowerShell — a computer
  *  with no Git has no bash. @param {string} command @param {string} shell @returns {[string, string[]]} */
 export function personShell(command, shell, /** @type {string} */ platform = process.platform) {
-  return platform === "win32" ? ["powershell.exe", ["-NoProfile", "-Command", command]] : [shell, ["-c", command]];
+  if (platform !== "win32") return [shell, ["-c", command]];
+  // Windows' own by its full path: a powershell.exe in the project's folder is never the one run (Codex).
+  const own = path.win32.join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return [own, ["-NoProfile", "-Command", command]];
 }
 
 /** @param {string} dir @param {string} command @returns {Promise<{ output: string, code: number, error: string | null }>} */

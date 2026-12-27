@@ -141,6 +141,8 @@ test("the prompt's mark on the old Windows console is one its font has; the pers
   assert.equal(promptMark("darwin", {}), "❯");
   assert.equal(displayWidth("›"), displayWidth("❯"));
   const { personShell } = await import("../src/commands.mjs");
-  assert.deepEqual(personShell("npm test", "/bin/zsh", "win32"), ["powershell.exe", ["-NoProfile", "-Command", "npm test"]]);
+  const [ps, args] = personShell("npm test", "/bin/zsh", "win32");
+  assert.match(ps, /^[A-Z]:\\.*\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i, "never one in the project's folder");
+  assert.deepEqual(args, ["-NoProfile", "-Command", "npm test"]);
   assert.deepEqual(personShell("npm test", "/bin/zsh", "darwin"), ["/bin/zsh", ["-c", "npm test"]]);
 });
