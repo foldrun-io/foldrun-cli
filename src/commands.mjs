@@ -36,6 +36,7 @@ import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, 
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
 import { toolTitle, toolTag } from "./code-session.mjs";
+import { PROMPT_MARK } from "./cells.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, withoutPasteControls, isImagePasteKey, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
@@ -5206,7 +5207,7 @@ function paintBox(laid, /** @type {(t: string) => string} */ accent) {
     if (r.kind === "top") return `  ${c.grey("╭─")}${c.bold(accent(body))}${c.grey(r.text.slice(4 + body.length))}`;
     if (r.kind === "bottom") return c.grey(r.text);
     const pad = r.text.slice(4 + body.length, r.text.length - 2);
-    const painted = r.kind === "asked" ? `${c.grey("❯")} ${c.white(body.slice(2))}` : body.startsWith(BYPASS_FIELD) ? `${c.red(BYPASS_FIELD)}${c.grey(body.slice(BYPASS_FIELD.length))}` : c.grey(body);
+    const painted = r.kind === "asked" ? `${c.grey(PROMPT_MARK)} ${c.white(body.slice(2))}` : body.startsWith(BYPASS_FIELD) ? `${c.red(BYPASS_FIELD)}${c.grey(body.slice(BYPASS_FIELD.length))}` : c.grey(body);
     return `  ${c.grey("│")} ${painted}${pad} ${c.grey("│")}`;
   });
 }
@@ -24638,7 +24639,7 @@ export function wallsDownRefusal(s, name, input) {
 /** A sandbox that could not start, said once the same way everywhere. */
 function sayNoSandbox(/** @type {{ refused: string, hint?: string }} */ no, /** @type {{ turn?: boolean }} */ o = {}) {
   console.log(`  ${c.red("✗")} ${c.white("no sandbox on this computer:")} ${c.grey(plainText(no.refused))}`);
-  if (no.hint) console.log(`    ${c.grey(plainText(no.hint))}`);
+  if (no.hint) console.log(`    ${c.grey(sessionWords(plainText(no.hint)))}`);
   // A turn still answers (FOL-616): it reads, and refuses each command and change with this reason.
   console.log(`    ${c.grey(`${o.turn ? "this turn answers from what it can read: no command runs and no file is changed" : "nothing was run"}. /permissions sandbox off works without it — every command is then asked, and runs as you · /where cloud works in a sandbox on the platform`)}`);
 }
@@ -24848,7 +24849,8 @@ function runGoalCheck(/** @type {string} */ command, /** @type {string} */ dir) 
     };
     let child;
     try {
-      child = spawn("bash", ["-c", command], { cwd: dir, env: own, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      const [shell, args] = personShell(command, "bash");
+      child = spawn(shell, args, { cwd: dir, env: own, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true });
     } catch (err) {
       resolve({ kind: "error", tail: err instanceof Error ? err.message : String(err) });
       return;
@@ -24856,6 +24858,14 @@ function runGoalCheck(/** @type {string} */ command, /** @type {string} */ dir) 
     let late = false;
     let stopped = false;
     const end = () => {
+      // Windows has no process groups: the shell's whole tree, not the shell alone (Codex).
+      if (process.platform === "win32" && child.pid) {
+        if (child.exitCode === null) spawn(path.win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => child.kill("SIGKILL"));
+        // What the shell started may hold its output open after it ended: the check is over all the same.
+        child.stdout.destroy();
+        child.stderr.destroy();
+        return;
+      }
       try {
         process.kill(-(/** @type {number} */ (child.pid)), "SIGKILL");
       } catch {
@@ -26792,7 +26802,7 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       // so neither wraps (the clear below goes up exactly one).
       // The same lead as the prompt (account · project), so the line reads as
       // the prompt it is (owner, 26 Nov 2026); dropped when the row is too narrow.
-      const full = cols - displayWidth(`  ❯ ${waiting}`);
+      const full = cols - displayWidth(`  ${PROMPT_MARK} ${waiting}`);
       // A no-break space joins the lead to the chevron: it looks the same,
       // but it is not the idle prompt ("<project> ❯ ", which scripts and the
       // terminal tests wait for), so nothing takes a running turn for one.
@@ -26810,10 +26820,10 @@ export function startTicker(since, typed = () => "", hint = /** @type {string | 
       const last = lines ? lines.rows.length - 1 : 0;
       // The rows after the first start under the first's text, so the message reads as one block; "…" in the
       // cell before the text marks rows cut above or below (FOL-499).
-      const indent = displayWidth(`  ${lead ? `${lead}\u00a0` : ""}❯ `);
-      const second = reading ? `  ${lead ? `${lead}\u00a0` : ""}❯ ${t ? (lines ? /** @type {string} */ (lines.rows[0]) : view.shown) : clipCells(hintText, Math.max(1, room))}${last === 0 ? waiting : ""}` : waiting ? `  ${waiting}` : "";
+      const indent = displayWidth(`  ${lead ? `${lead}\u00a0` : ""}${PROMPT_MARK} `);
+      const second = reading ? `  ${lead ? `${lead}\u00a0` : ""}${PROMPT_MARK} ${t ? (lines ? /** @type {string} */ (lines.rows[0]) : view.shown) : clipCells(hintText, Math.max(1, room))}${last === 0 ? waiting : ""}` : waiting ? `  ${waiting}` : "";
       const firstMark = lines?.above || (lines?.below && last === 0) ? c.dim("…") : " ";
-      const inputRow = reading ? `  ${lead ? `${c.bold(lead)}\u00a0` : ""}${c.grey("❯")}${firstMark}${typedText}${waiting && last === 0 ? c.grey(waiting) : ""}` : waiting ? `  ${c.grey(waiting)}` : "";
+      const inputRow = reading ? `  ${lead ? `${c.bold(lead)}\u00a0` : ""}${c.grey(PROMPT_MARK)}${firstMark}${typedText}${waiting && last === 0 ? c.grey(waiting) : ""}` : waiting ? `  ${c.grey(waiting)}` : "";
       const moreRows = lines ? lines.rows.slice(1).map((r, k) => `${" ".repeat(indent - 1)}${lines.below && k === last - 1 ? c.dim("…") : " "}${r}${waiting && k === last - 1 ? c.grey(waiting) : ""}`) : [];
       const moreTexts = moreRows.map((r) => plainText(r));
       inputRowsNow = 1 + moreRows.length;
@@ -28124,7 +28134,7 @@ function pickOne({ title, subtitle = "", choices: all, tick = null, start = unde
         // The row starts with the name exactly, unless the screen cut into the name itself (then it is all name).
         const name = line.startsWith(namePart) ? namePart : line;
         const note = line.slice(name.length);
-        return i === at ? `  ${c.cyan("❯")} ${c.bold(c.cyan(name))}${c.cyan(note)}` : `    ${c.white(name)}${c.grey(note)}`;
+        return i === at ? `  ${c.cyan(PROMPT_MARK)} ${c.bold(c.cyan(name))}${c.cyan(note)}` : `    ${c.white(name)}${c.grey(note)}`;
       }),
       ...(to < choices.length ? [`    ${c.dim(`↓ ${choices.length - to} more`)}`] : []),
       // The row under the cursor's `more` (a model's price) on a line of its own, so no note can push it off (Codex).
@@ -28340,7 +28350,7 @@ async function localKeyFor(s, cancel) {
         : !signIn
           ? `this ${me?.actor?.kind === "key" ? "key" : "credential"} is not a \`foldrun login\` sign-in, so koder cannot call models with it — \`foldrun login\` signs this computer in${env("FOLDRUN_TOKEN") ? " (and unset FOLDRUN_TOKEN, which is used before it)" : ""}`
           : "this sign-in cannot call foldrun's models — `foldrun login` signs in again with your plan (only an admin of every project can let a sign-in spend the organization's balance)";
-      console.log(`  ${c.red("✗")} ${why}`);
+      console.log(`  ${c.red("✗")} ${sessionWords(why)}`);
       // Asked of the platform again next turn, not of the answer kept for this token: a `foldrun login`
       // in another terminal, or an admin widening this person's access, may have changed it.
       s.meRead = null;
@@ -34687,7 +34697,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     ["session", `${c.white(plainText(s.context))} ${c.grey(resumed ? "· continuing" : "· new")}`, `${plainText(s.context)} ${resumed ? "· continuing" : "· new"}`],
   ])}`);
   const cloudNote = /** @type {any} */ (s).localOnly === true ? (repo ? " · the agent sends nothing to the cloud (/where)" : " · the agent sends nothing to the cloud; this folder has no git, which the cloud needs (/where offers to set it up)") : ` · agents in the cloud may take heavy jobs, ${cloudAsks(s) ? "each asked first" : "started without a question"} (/where, /permissions cloud)`;
-  if (/** @type {any} */ (s).bypass !== true) console.log(`    ${c.grey(mode === "local" ? `${sessionWords(/** @type {any} */ (s).sandboxOff === true ? "the agent works in this folder on your foldrun plan, with no sandbox (--no-sandbox); it asks before every change and command" : "the agent works in this folder on your foldrun plan; its commands run in a sandbox (/permissions sandbox), and it asks before every change to a file")}${cloudNote}` : "each message takes your folder to the agent; you apply what comes back")}`);
+  if (/** @type {any} */ (s).bypass !== true) console.log(`    ${c.grey(mode === "local" ? `${sessionWords(/** @type {any} */ (s).sandboxOff === true ? "the agent works in this folder on your foldrun plan, with no sandbox (--no-sandbox); it asks before every change and command" : process.platform === "win32" ? "the agent works in this folder on your foldrun plan. Windows has no sandbox for its commands, so for now it only reads: /permissions sandbox off lets it change files and run commands, each asked first but for the ones that only look · /where cloud works in a sandbox on the platform" : "the agent works in this folder on your foldrun plan; its commands run in a sandbox (/permissions sandbox), and it asks before every change to a file")}${cloudNote}` : "each message takes your folder to the agent; you apply what comes back")}`);
   if (/** @type {any} */ (s).bypass === true) console.log(`    ${c.red("BYPASS")} ${c.grey("nothing is asked, outside the sandbox and for cloud jobs too — your last /permissions choice; /permissions relaxed turns it off")}`);
   console.log(`    ${[["/help", "commands"], ["!cmd", "shell"], ["@", "+ Tab a file"], ["Ctrl-C", "stops a turn"]].map(([k, v]) => `${c.bold(String(k))} ${c.grey(String(v))}`).join(c.grey("  ·  "))}\n`);
   // The sandbox comes up now, while the person types, not when the first message is sent: in a big folder its
@@ -35712,7 +35722,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         s.queueHeld = false;
         fromQueue = /** @type {string} */ (s.queue.shift());
         queuedNow = s.queue.length;
-        console.log(`${c.bold(promptLead(s))} ${c.grey("❯")} ${plainText(fromQueue)} ${c.dim(`· from the queue${s.queue.length ? ` (${s.queue.length} more)` : ""}`)}`);
+        console.log(`${c.bold(promptLead(s))} ${c.grey(PROMPT_MARK)} ${plainText(fromQueue)} ${c.dim(`· from the queue${s.queue.length ? ` (${s.queue.length} more)` : ""}`)}`);
       } else if (s.queueHeld !== true) {
         // A turn that was stopped or failed sends nothing after it by itself. Each waiting message stays its own, in
         // order (FOL-390): never joined into one line, and a /command among them is never joined into words (FOL-380).
@@ -38382,7 +38392,7 @@ function listRows(hits, at, top, cols, n = LIST_ROWS) {
     const label = `${cut}${" ".repeat(Math.max(0, w - displayWidth(cut)))}`;
     const desc = clipCells(x.desc, Math.max(0, cols - w - 6));
     // One accent, on the chosen row only (owner, 2 Dec 2026): the other commands plain, what they do in grey.
-    return `${on ? c.cyan("❯") : " "} ${on ? c.bold(c.cyan(label)) : c.white(label)}${desc ? `  ${on ? c.white(desc) : c.grey(desc)}` : ""}`;
+    return `${on ? c.cyan(PROMPT_MARK) : " "} ${on ? c.bold(c.cyan(label)) : c.white(label)}${desc ? `  ${on ? c.white(desc) : c.grey(desc)}` : ""}`;
   });
   if (hits.length > view.length) rows.push(c.grey(clipCells(`  ${top + n < hits.length ? "↓" : " "}${top > 0 ? "↑" : " "} ${hits.length} ${hits.some((x) => x.name.startsWith("@")) ? "files" : "commands"} — keep typing to narrow`, Math.max(1, cols))));
   return rows;
@@ -38652,7 +38662,7 @@ async function readCodeMessage(state, completer, s) {
   const { createInterface } = await import("node:readline");
   // The project's name, then a chevron (owner, 19 Nov 2026): where you are
   // talking, which tells two open sessions apart.
-  const ask = `${c.bold(promptLead(s))} ${c.grey("❯")} `;
+  const ask = `${c.bold(promptLead(s))} ${c.grey(PROMPT_MARK)} `;
   tickerLead = promptLead(s);
   return new Promise((resolve) => {
     // A copy: readline adds every line it reads, a paste's included; the
@@ -38725,7 +38735,7 @@ async function readCodeMessage(state, completer, s) {
       return lineNow && w >= 20 ? wrapFields(fields, w).map((r) => (r.startsWith(BYPASS_FIELD) ? `  ${c.red(BYPASS_FIELD)}${c.grey(r.slice(BYPASS_FIELD.length))}` : `  ${c.grey(r)}`)) : [];
     };
     tickerStatus = statusRows;
-    const menu = tty && process.stdout.isTTY && process.env.TERM !== "dumb" && Array.isArray(state.slash) ? slashMenu(rl, () => state.slash, () => displayWidth(`${promptLead(s)} ❯ `), statusRows, () => search?.searching === true, () => belowRows()) : null;
+    const menu = tty && process.stdout.isTTY && process.env.TERM !== "dumb" && Array.isArray(state.slash) ? slashMenu(rl, () => state.slash, () => displayWidth(`${promptLead(s)} ${PROMPT_MARK} `), statusRows, () => search?.searching === true, () => belowRows()) : null;
     // The cache's minutes stay true while the prompt waits (Codex): redrawn once a minute.
     const ticking = menu && lineOn
       ? setInterval(() => {
@@ -39314,6 +39324,16 @@ function runShellLive(dir, command) {
   return keyboard.lend(() => runShellLiveNow(dir, command));
 }
 
+/** The shell a command the person wrote runs in: `shell`, or on Windows the one they type in, PowerShell — a computer
+ *  with no Git has no bash. @param {string} command @param {string} shell @returns {[string, string[]]} */
+export function personShell(command, shell, /** @type {string} */ platform = process.platform) {
+  if (platform !== "win32") return [shell, ["-c", command]];
+  // Windows' own by its full path: a powershell.exe in the project's folder is never the one run (Codex).
+  const own = path.win32.join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  // Its output is read as UTF-8: without this a Persian file name comes out in the computer's old code page (Codex).
+  return [own, ["-NoProfile", "-Command", `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ${command}`]];
+}
+
 /** @param {string} dir @param {string} command @returns {Promise<{ output: string, code: number, error: string | null }>} */
 function runShellLiveNow(dir, command) {
   return new Promise((resolve) => {
@@ -39327,7 +39347,8 @@ function runShellLiveNow(dir, command) {
     const ignore = () => {};
     process.on("SIGINT", ignore);
     // Your own command, with your own environment: not the agent's, so not inside its sandbox.
-    const child = spawn(hostEnv().SHELL || "/bin/sh", ["-c", command], { cwd: dir, stdio: ["inherit", "pipe", "pipe"], env: hostEnv() });
+    const [shell, args] = personShell(command, hostEnv().SHELL || "/bin/sh");
+    const child = spawn(shell, args, { cwd: dir, stdio: ["inherit", "pipe", "pipe"], env: hostEnv() });
     if (child.pid) PERSON_PIDS.add(child.pid);
     // Kept a while after it ends: a command it left running in a group of its own may still be in a sample (Codex).
     child.on("close", () => setTimeout(() => PERSON_PIDS.delete(child.pid), 10_000).unref());

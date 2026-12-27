@@ -2116,7 +2116,7 @@ test("the transcript's three kinds have their own marks, with colour and without
     const answer = formatAnswer(reply, 80, c).split("\n").map(strip);
     const coding = gutterPatch(patch, 80, c).split("\n").map(strip);
     assert.ok(sent.length >= 2, "the message wraps at 80 columns");
-    assert.match(sent[0]!, /^ {2}❯ please look/, "the message starts with ❯");
+    assert.match(sent[0]!, /^ {2}[❯›] please look/, "the message starts with ❯");
     for (const l of sent.slice(1)) assert.match(l, /^ {2}┃ \S/, `a wrapped row of the message keeps its bar: ${l}`);
     assert.match(answer[0]!, /^◆ The test fails/, "the answer starts with ◆");
     for (const l of answer.slice(1).filter((x) => x.trim() && !x.includes(MARKS.gutter))) assert.match(l, /^ {2}\S/, `the answer's next rows sit in its margin: ${l}`);
@@ -2129,7 +2129,7 @@ test("the transcript's three kinds have their own marks, with colour and without
     assert.equal(new Set([sent[0]!.trim()[0], answer[0]![0], coding[0]!.trim()[0]]).size, 3);
   }
   // With colour, the marks are painted and a cut diff row keeps its line's colour.
-  assert.match(sentBlock("hi", 80, hued)[0]!, /^ {2}<v>❯<\/v> <b>hi<\/b>$/);
+  assert.match(sentBlock("hi", 80, hued)[0]!, /^ {2}<v>[❯›]<\/v> <b>hi<\/b>$/);
   assert.match(formatAnswer("Done.", 80, hued), /^<a>◆<\/a> Done\.$/);
   const added = gutterPatch(patch, 80, hued).split("\n").filter((l) => l.includes("<g>"));
   assert.ok(added.length >= 2 && added.every((l) => l.startsWith("  <d>│</d> <g>")), "the rows of a cut + line are all green, in the gutter");

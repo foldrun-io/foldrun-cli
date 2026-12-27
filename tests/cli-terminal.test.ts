@@ -133,3 +133,16 @@ test("console.log and console.error pass the guard too, on whatever runtime runs
   assert.equal(r.stdout, "ab { n: 1 }\n");
   assert.equal(r.stderr, "cd\nef\n");
 });
+
+test("the prompt's mark on the old Windows console is one its font has; the person's commands there run in PowerShell", async () => {
+  const { promptMark, displayWidth } = await import("../src/cells.mjs");
+  assert.equal(promptMark("win32", {}), "›");
+  assert.equal(promptMark("win32", { WT_SESSION: "x" }), "❯", "Windows Terminal can draw it");
+  assert.equal(promptMark("darwin", {}), "❯");
+  assert.equal(displayWidth("›"), displayWidth("❯"));
+  const { personShell } = await import("../src/commands.mjs");
+  const [ps, args] = personShell("npm test", "/bin/zsh", "win32");
+  assert.match(ps, /^[A-Z]:\\.*\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i, "never one in the project's folder");
+  assert.deepEqual(args, ["-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; npm test"]);
+  assert.deepEqual(personShell("npm test", "/bin/zsh", "darwin"), ["/bin/zsh", ["-c", "npm test"]]);
+});
