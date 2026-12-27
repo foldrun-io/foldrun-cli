@@ -8,6 +8,7 @@
 // three rows; what does not fit in three is left off from the end.
 
 import { displayWidth, clipCells } from "./code-session.mjs";
+import { PROMPT_MARK } from "./cells.mjs";
 import { walletField } from "./one-wallet.mjs";
 
 /** The status line's word while /permissions bypass is on. */
@@ -140,7 +141,7 @@ export function boxLayout(o) {
   for (const r of wrapFields(fields, inner, o.maxRows ?? 3)) rows.push({ kind: "fields", text: `  │ ${pad(r)} │`, body: r });
   const asked = typeof o.asked === "string" ? o.asked.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").replace(/\s+/g, " ").trim() : "";
   if (asked) {
-    const body = `❯ ${clipCells(asked, inner - 2)}`;
+    const body = `${PROMPT_MARK} ${clipCells(asked, inner - 2)}`;
     rows.push({ kind: "asked", text: `  │ ${pad(body)} │`, body });
   }
   rows.push({ kind: "bottom", text: `  ╰${"─".repeat(width - 2)}╯` });

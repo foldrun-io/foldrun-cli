@@ -11,7 +11,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { configDir } from "./credentials.mjs";
 import { usd as fmtUsd } from "./money.mjs";
-import { bandLead, clusters, graphemeCells, cellsOf, displayWidth, clipCells, clipCellsEnd } from "./cells.mjs";
+import { bandLead, clusters, graphemeCells, cellsOf, displayWidth, clipCells, clipCellsEnd, PROMPT_MARK } from "./cells.mjs";
 import { ACCENT_NAMES, accentColour } from "./terminal.mjs";
 export { bandLead, cellsOf, displayWidth, clipCells, clipCellsEnd };
 import { toolTitle, toolPlace as corePlace, toolTag } from "@foldrun/core/tool-titles";
@@ -787,7 +787,7 @@ function patchRows(patch, c) {
  * its first row, ┃ on the rest), koder's answer (◆), and the coding under
  * it — code, diffs, what a change touched — in a dim gutter (│).
  */
-export const MARKS = Object.freeze({ sent: "❯", sentBar: "┃", answer: "◆", gutter: "│" });
+export const MARKS = Object.freeze({ sent: PROMPT_MARK, sentBar: "┃", answer: "◆", gutter: "│" });
 
 /**
  * A line cut into rows of at most `room` cells, every character kept and

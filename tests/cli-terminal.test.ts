@@ -134,18 +134,13 @@ test("console.log and console.error pass the guard too, on whatever runtime runs
   assert.equal(r.stderr, "cd\nef\n");
 });
 
-test("the old Windows console gets › for the prompt's ❯, which it draws as an empty box; no other screen or file does", async () => {
-  const { plainMarks } = await import("../src/terminal.mjs");
-  const said = (platform: string, env: Record<string, string>, isTTY: boolean) => {
-    const out: any[] = [];
-    const stream = { isTTY, write: (x: any) => (out.push(x), true) };
-    plainMarks({ platform, env, streams: [stream] });
-    stream.write("shop ❯ hi");
-    stream.write(Buffer.from("❯"));
-    return [out[0], String(out[1])];
-  };
-  assert.deepEqual(said("win32", {}, true), ["shop › hi", "❯"]);
-  assert.deepEqual(said("win32", {}, false), ["shop ❯ hi", "❯"], "a pipe or a file gets the text as it is");
-  assert.deepEqual(said("win32", { WT_SESSION: "x" }, true), ["shop ❯ hi", "❯"], "Windows Terminal can draw it");
-  assert.deepEqual(said("darwin", {}, true), ["shop ❯ hi", "❯"]);
+test("the prompt's mark on the old Windows console is one its font has; the person's commands there run in PowerShell", async () => {
+  const { promptMark, displayWidth } = await import("../src/cells.mjs");
+  assert.equal(promptMark("win32", {}), "›");
+  assert.equal(promptMark("win32", { WT_SESSION: "x" }), "❯", "Windows Terminal can draw it");
+  assert.equal(promptMark("darwin", {}), "❯");
+  assert.equal(displayWidth("›"), displayWidth("❯"));
+  const { personShell } = await import("../src/commands.mjs");
+  assert.deepEqual(personShell("npm test", "/bin/zsh", "win32"), ["powershell.exe", ["-NoProfile", "-Command", "npm test"]]);
+  assert.deepEqual(personShell("npm test", "/bin/zsh", "darwin"), ["/bin/zsh", ["-c", "npm test"]]);
 });

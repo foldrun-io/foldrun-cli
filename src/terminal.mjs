@@ -549,18 +549,3 @@ export function writeTitle(text, o = {}, stream = process.stdout) {
 export function restoreTitle(stream = process.stdout) {
   return (stream.__foldrunRawWrite ?? stream.write.bind(stream))("\u001b[23;2t");
 }
-
-/**
- * The old Windows console (conhost, what "Windows PowerShell" opens in where Windows Terminal is not the default)
- * draws the prompt's ❯ as an empty box: its font has no such mark. There, and only on a screen, › is written instead;
- * both are one cell wide.
- * @param {{ platform?: string, env?: Record<string, string | undefined>, streams?: any[] }} [o]
- */
-export function plainMarks({ platform = process.platform, env = process.env, streams = [process.stdout, process.stderr] } = {}) {
-  if (platform !== "win32" || env.WT_SESSION || env.TERM_PROGRAM || env.ConEmuANSI) return;
-  for (const stream of streams) {
-    if (!stream.isTTY) continue;
-    const write = stream.write.bind(stream);
-    stream.write = (/** @type {any} */ chunk, /** @type {any[]} */ ...rest) => write(typeof chunk === "string" ? chunk.replaceAll("❯", "›") : chunk, ...rest);
-  }
-}

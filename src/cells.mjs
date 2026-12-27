@@ -88,3 +88,9 @@ export function clipCellsEnd(/** @type {string} */ t, /** @type {number} */ n) {
   }
   return `…${out}`;
 }
+
+/** The prompt's mark. The old Windows console (what "Windows PowerShell" opens in without Windows Terminal) has no ❯
+ *  in its font and draws an empty box: › there, one cell wide as well. koder's own mark only, never a file's text. */
+export const promptMark = (/** @type {string} */ platform = process.platform, /** @type {Record<string, string | undefined>} */ env = process.env) =>
+  platform === "win32" && !env.WT_SESSION && !env.TERM_PROGRAM && !env.ConEmuANSI ? "›" : "❯";
+export const PROMPT_MARK = promptMark();
