@@ -24861,6 +24861,9 @@ function runGoalCheck(/** @type {string} */ command, /** @type {string} */ dir) 
       // Windows has no process groups: the shell's whole tree, not the shell alone (Codex).
       if (process.platform === "win32" && child.pid) {
         if (child.exitCode === null) spawn(path.win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => child.kill("SIGKILL"));
+        // What the shell started may hold its output open after it ended: the check is over all the same.
+        child.stdout.destroy();
+        child.stderr.destroy();
         return;
       }
       try {
@@ -34694,7 +34697,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     ["session", `${c.white(plainText(s.context))} ${c.grey(resumed ? "· continuing" : "· new")}`, `${plainText(s.context)} ${resumed ? "· continuing" : "· new"}`],
   ])}`);
   const cloudNote = /** @type {any} */ (s).localOnly === true ? (repo ? " · the agent sends nothing to the cloud (/where)" : " · the agent sends nothing to the cloud; this folder has no git, which the cloud needs (/where offers to set it up)") : ` · agents in the cloud may take heavy jobs, ${cloudAsks(s) ? "each asked first" : "started without a question"} (/where, /permissions cloud)`;
-  if (/** @type {any} */ (s).bypass !== true) console.log(`    ${c.grey(mode === "local" ? `${sessionWords(/** @type {any} */ (s).sandboxOff === true ? "the agent works in this folder on your foldrun plan, with no sandbox (--no-sandbox); it asks before every change and command" : process.platform === "win32" ? "the agent works in this folder on your foldrun plan. Windows has no sandbox for its commands, so for now it only reads: /permissions sandbox off lets it change files and run commands, each asked first · /where cloud works in a sandbox on the platform" : "the agent works in this folder on your foldrun plan; its commands run in a sandbox (/permissions sandbox), and it asks before every change to a file")}${cloudNote}` : "each message takes your folder to the agent; you apply what comes back")}`);
+  if (/** @type {any} */ (s).bypass !== true) console.log(`    ${c.grey(mode === "local" ? `${sessionWords(/** @type {any} */ (s).sandboxOff === true ? "the agent works in this folder on your foldrun plan, with no sandbox (--no-sandbox); it asks before every change and command" : process.platform === "win32" ? "the agent works in this folder on your foldrun plan. Windows has no sandbox for its commands, so for now it only reads: /permissions sandbox off lets it change files and run commands, each asked first but for the ones that only look · /where cloud works in a sandbox on the platform" : "the agent works in this folder on your foldrun plan; its commands run in a sandbox (/permissions sandbox), and it asks before every change to a file")}${cloudNote}` : "each message takes your folder to the agent; you apply what comes back")}`);
   if (/** @type {any} */ (s).bypass === true) console.log(`    ${c.red("BYPASS")} ${c.grey("nothing is asked, outside the sandbox and for cloud jobs too — your last /permissions choice; /permissions relaxed turns it off")}`);
   console.log(`    ${[["/help", "commands"], ["!cmd", "shell"], ["@", "+ Tab a file"], ["Ctrl-C", "stops a turn"]].map(([k, v]) => `${c.bold(String(k))} ${c.grey(String(v))}`).join(c.grey("  ·  "))}\n`);
   // The sandbox comes up now, while the person types, not when the first message is sent: in a big folder its
@@ -39327,7 +39330,8 @@ export function personShell(command, shell, /** @type {string} */ platform = pro
   if (platform !== "win32") return [shell, ["-c", command]];
   // Windows' own by its full path: a powershell.exe in the project's folder is never the one run (Codex).
   const own = path.win32.join(process.env.SystemRoot || process.env.windir || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  return [own, ["-NoProfile", "-Command", command]];
+  // Its output is read as UTF-8: without this a Persian file name comes out in the computer's old code page (Codex).
+  return [own, ["-NoProfile", "-Command", `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ${command}`]];
 }
 
 /** @param {string} dir @param {string} command @returns {Promise<{ output: string, code: number, error: string | null }>} */
