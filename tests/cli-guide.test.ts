@@ -317,8 +317,10 @@ test("guide --prompt prints the start prompt for the dashboard it will sign in t
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("the bundled docs are found where the package's path has a space, as a Windows path is no URL path either", async () => {
-  const at = path.join(tmp(), "a folder with a space");
+test("the bundled docs are found where the package's path has a space, as a Windows path is no URL path either", async (t) => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const at = path.join(root, "a folder with a space");
   fs.mkdirSync(at, { recursive: true });
   for (const part of ["src", "docs"]) fs.cpSync(path.join(import.meta.dirname, "..", part), path.join(at, part), { recursive: true });
   fs.symlinkSync(path.join(import.meta.dirname, "..", "node_modules"), path.join(at, "node_modules"), "junction");
@@ -329,8 +331,9 @@ test("the bundled docs are found where the package's path has a space, as a Wind
   assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, "../src/guide.mjs"), "utf8"), /import\.meta\.url\)\.pathname/);
 });
 
-test("koder's hint in an empty list names koder", async () => {
+test("koder's hint in an empty list names koder", async (t) => {
   const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   assert.equal((await cli(["init", path.join(dir, "acct")])).code, 0);
   assert.equal((await cli(["new", "shop"], { cwd: path.join(dir, "acct") })).code, 0);
   const r = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "bin/koder.mjs"), "hook", "ls"], {
