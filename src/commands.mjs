@@ -21,7 +21,6 @@ import { watchDrops, goneIn, filesAndGone, withKeptCopies, fileTextBlock, chosen
 import { patchSections, joinSections, allCrlf, crlfSection, asWritten, partNote, patchText, patchBytes, splitPatchByRepo, SIDE_BY_SIDE_PATH } from "./code-patch.mjs";
 import { waitLeft, waitAnswer, waitUntil, RESUME_PROMPT } from "./code-wait.mjs";
 import { foldrunDirs, xdgDirs, kindOf } from "./dirs.mjs";
-import { defaultRoot, readState, syncFolders } from "./desktop-folders.mjs";
 import { giveHint, hintLine, CACHE_TTL_MS, usd as inputUsd } from "./code-hints.mjs";
 import { asideOffer, asideQuestion, asideChoice, idleTokens, idleTtlMs, idleEnabled, idleSkip, idleDelay, idleDoneLine, idleStatusText, summaryHistory, historyTokens, conversationHash, idleReady, idleDeadline, idleHushesBreak, idleSavedText, idleLate, toolsKeyOf, recordLocalMeasure, messagesStopCommit, withEngineLock, withEngineLockAsync, handedBackOrder, idleExpired, guardedFetch, SERVER_TOOLS_NONE } from "./code-idle-compact.mjs";
 import { trace, traceProcess, turnTrace, plainUrl, atEnd, otherListeners, endNow } from "./code-trace.mjs";
@@ -12302,6 +12301,7 @@ async function refreshFolders(url, given, root, again) {
   if (typeof organization !== "string" || !organization) throw new Error("the platform did not say which organization this sign-in is for");
   const names = await remoteWorkspaceNames(url, flags);
   const brand = signInBrand(url, flags);
+  const { syncFolders } = await import("./desktop-folders.mjs");
   return { organization, ...syncFolders({ root, brand: brand.name, platform: folderPlatform(url), organization, names, again }) };
 }
 
@@ -12309,6 +12309,8 @@ async function refreshFolders(url, given, root, again) {
  *  (Projects > New project > Use a folder). `foldrun mcp` keeps the default place up to date. */
 async function projectFoldersCmd(dir, flags) {
   const url = platformFor(flags, "projects folders");
+  // Loaded here, not at the top: every start of the CLI would carry it (the weight test counts modules).
+  const { defaultRoot } = await import("./desktop-folders.mjs");
   const root = dir ? path.resolve(dir) : defaultRoot(signInBrand(url, flags));
   const r = await refreshFolders(url, flags, root, true);
   if (flags.json === true) {
@@ -16331,6 +16333,7 @@ async function mcpCmd(positional, flags) {
   // Project folders set up for Claude Desktop (`foldrun projects folders`) gain the projects made since. Only
   // where they were set up, for this platform; never in the way of the app, and never on stdout.
   if (!webTools) {
+    const { defaultRoot, readState } = await import("./desktop-folders.mjs");
     const root = defaultRoot(signInBrand(url, flags));
     const ours = () => { try { return readState(root)?.platform === folderPlatform(url); } catch { return false; } };
     if (ours()) refreshFolders(url, { ...flags, quiet: true }, root, false).catch(() => {});
