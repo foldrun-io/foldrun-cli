@@ -100,7 +100,7 @@ test("brandWords: foldrun's text is returned as it is, CloudAgent's says CloudAg
     "run `koder login` — curl -fsSL https://cloudagent.ir/install.sh | sh installs it; CloudAgent's docs: https://docs.cloudagent.ir/cli; https://cloudagent.ir/contact; KODER_TOKEN, KODER_URL",
   );
   assert.equal(brandWords("foldrun code [dir] · foldrun deploy · foldrun 53.0.1 is the latest foldrun · koder (foldrun)", CA), "koder [dir] · koder deploy · koder 53.0.1 is the latest koder · koder (CloudAgent)");
-  assert.equal(brandWords("claude mcp add --scope user foldrun-browser -- foldrun browser mcp; claude mcp add foldrun -- foldrun mcp", CA), "claude mcp add --scope user koder-browser -- koder browser mcp; claude mcp add koder -- koder mcp");
+  assert.equal(brandWords("claude mcp add --scope user foldrun-browser -- foldrun browser mcp; claude mcp add foldrun -- foldrun mcp", CA), "claude mcp add --scope user koder-browser -- koder browser mcp; claude mcp add cloudagent -- koder mcp");
   assert.equal(brandWords("Co-Authored-By: koder <noreply@foldrun.io> · Generated with [koder](https://foldrun.io) from foldrun.io", CA), "Co-Authored-By: koder <noreply@cloudagent.ir> · Generated with [koder](https://cloudagent.ir) from cloudagent.ir");
 });
 

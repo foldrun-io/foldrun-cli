@@ -107,8 +107,8 @@ export function brandWords(text, brand) {
   t = t.replace(/(?<![\w./@-])foldrun(?= --?[a-z]| <[a-z])/g, "koder");
   // The program by its number or its updates: koder's.
   t = t.replace(/(?<![\w./@-])foldrun(?= \d+\.\d+\.\d+| updated\b)/g, "koder").replace(/\b(latest|this|the installed|installed) foldrun\b(?![\w./-])/g, "$1 koder");
-  // The MCP servers an app is told to add: koder's names, as cloudagent.ir's setup adds them.
-  t = t.replace(/(mcp add (?:--scope \S+ )?)foldrun(?= --)/g, "$1koder").replace(/(?<![\w./@-])foldrun-browser\b/g, "koder-browser");
+  // The MCP servers an app is told to add: the names cloudagent.ir's setup gives them (a second name would add the same server twice).
+  t = t.replace(/(mcp add (?:--scope \S+ )?)foldrun(?= --)/g, `$1${brand.id}`).replace(/(?<![\w./@-])foldrun-browser\b/g, "koder-browser");
   // The name, where it is a word of prose (not a path, a package, a hyphenated or underscored name).
   // A value in double quotes ("foldrun": the docs_read tool's library, a name in JSON) is a value, kept.
   const word = (/** @type {string} */ m, /** @type {number} */ at, /** @type {string} */ all) => (all[at - 1] === '"' && all[at + m.length] === '"' ? m : brand.name);
