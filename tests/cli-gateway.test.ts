@@ -722,9 +722,11 @@ test("batch results keeps the previous file on a refusal or interrupted download
     raw('{"error":"failed"}', "application/json"),
   ]) {
     response = invalid;
-    assert.equal((await call()).code, 1);
+    const r = await call();
+    assert.equal(r.code, 1);
     assert.equal(fs.readFileSync(out, "utf8"), "original");
-    assert.deepEqual(fs.readdirSync(dir), ["out.jsonl"]);
+    // Failed once under load with the temporary folder left (28 Dec 2026), not reproduced: what the CLI said is shown.
+    assert.deepEqual(fs.readdirSync(dir), ["out.jsonl"], `the temporary folder stayed; the CLI said: ${r.out}`);
   }
   const results = '{"custom_id":"a"}\r\n{"custom_id":"b"}';
   for (const type of ["application/jsonl", "application/octet-stream", "application/ndjson"]) {
