@@ -46,8 +46,9 @@ export function appleStub(env = process.env, platform = process.platform, /** @t
 const real = fs.realpathSync.native;
 function same(/** @type {string} */ a, /** @type {string} */ b) {
   if (a === b) return true;
-  const x = fs.statSync(a, { bigint: true, throwIfNoEntry: false });
-  const y = fs.statSync(b, { bigint: true, throwIfNoEntry: false });
+  // One we may not look at (another person's home) is not the folder we are in.
+  const at = (/** @type {string} */ p) => { try { return fs.statSync(p, { bigint: true, throwIfNoEntry: false }); } catch { return undefined; } };
+  const x = at(a), y = at(b);
   return !!x && !!y && x.dev === y.dev && x.ino === y.ino;
 }
 
