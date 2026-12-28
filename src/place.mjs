@@ -71,12 +71,22 @@ const PLACE_WAIT_MS = 2 * 60_000;
 const PLACE_STALE_MS = 10 * 60_000;
 const placeLock = (/** @type {string} */ modules) => path.join(modules, ".cloudagent-place");
 
+/** This process's claim on a dead lock it took over: of no use once the lock is given back, and not npm's folder's to keep. */
+function clearClaims(/** @type {string} */ modules) {
+  try {
+    for (const n of fs.readdirSync(modules)) {
+      const at = path.join(modules, n);
+      if (n.startsWith(".cloudagent-place.lock.claim-") && fs.readFileSync(at, "utf8").startsWith(`${process.pid}:`)) fs.rmSync(at, { force: true });
+    }
+  } catch {}
+}
+
 /** The prefix's lock; `waited`: another had it first. Null: still held after `waitMs`. */
 function lockPrefix(/** @type {string} */ modules, /** @type {number} */ waitMs) {
   const until = Date.now() + waitMs;
   for (let waited = false; ; waited = true) {
     const lock = tryFileLock(placeLock(modules), PLACE_STALE_MS);
-    if (lock) return { waited, release: lock.release };
+    if (lock) return { waited, release: () => (lock.release(), clearClaims(modules)) };
     if (Date.now() > until) return null;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   }

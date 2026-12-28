@@ -639,7 +639,7 @@ test("place: one at a time in a prefix; the second waits, keeps what the first p
       fs.utimesSync(lock, at, at);
       const r = place({ staged: stagedIn(prefix), prefix, version: pkg.version, waitMs: 2000 });
       assert.equal(r.ok, true, r.error);
-      assert.ok(!fs.existsSync(lock));
+      assert.deepEqual(fs.readdirSync(path.dirname(lock)).filter((n) => !n.startsWith(".cloudagent-new-")), ["cloudagent"], "no lock or claim left");
       works();
     }
   } finally {
