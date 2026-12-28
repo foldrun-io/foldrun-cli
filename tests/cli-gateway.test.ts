@@ -1241,14 +1241,20 @@ test("status line after an update: new commands and models come by themselves; /
   const was = fs.readFileSync(rec, "utf8");
   fs.rmSync(path.join(plugin, "foldrun-commands", "skills", "design-page"), { recursive: true });
   fs.rmSync(path.join(home, "claude-code-refresh.json"), { force: true });
-  const desktop = () => cli(["mcp", "--web", "--url", g.url], { env: { ...env, ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "" }, input: "" });
+  const desktop = (by = "claude-desktop") => cli(["mcp", "--web", "--url", g.url], { env: { ...env, ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "", CLAUDE_CODE_ENTRYPOINT: by }, input: "" });
   await desktop();
   assert.equal(fs.existsSync(path.join(home, "claude-code-refresh.json")), false, "nothing newer: nothing started");
-  fs.writeFileSync(rec, JSON.stringify({ ...JSON.parse(was), commands: "1.0.0" }));
+  fs.writeFileSync(rec, JSON.stringify({ ...JSON.parse(was), commands: "1.0.0", modelsAt: 0 }));
+  await desktop("cli");
+  assert.equal(fs.existsSync(path.join(home, "claude-code-refresh.json")), false, "another app's server starts nothing");
   await desktop();
   for (const end = Date.now() + 20_000; JSON.parse(fs.readFileSync(rec, "utf8")).commands === "1.0.0"; await new Promise((f) => setTimeout(f, 50))) assert.ok(Date.now() < end, "refreshed from Desktop");
   assert.ok(fs.existsSync(path.join(plugin, "foldrun-commands", "skills", "design-page", "SKILL.md")));
   assert.equal(asked(), n, "the model rows wait for the status line's key");
+  await draw();
+  for (const end = Date.now() + 20_000; !JSON.parse(fs.readFileSync(rec, "utf8")).modelsAt; await new Promise((f) => setTimeout(f, 50))) assert.ok(Date.now() < end, "not held back by Desktop's try");
+  const asks = asked();
+  assert.equal(asks, n + 1);
 
   // What a person takes out stays out, after an update and a day later; a name the older version did not have comes.
   const record = path.join(home, "claude-code.json");
