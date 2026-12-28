@@ -1091,6 +1091,9 @@ test("status text: the account, the key by its first letters only, and what is d
   const { statusText } = await import("../src/claude-commands.mjs");
   const o = { base: "https://api.cloudagent.ir", key: `fr_api_${"a1".repeat(24)}`, brand: "CloudAgent", version: "87.0.0", usage: ok(PRO), me: ok({ account: "acme", person: null, actor: { kind: "key", createdBy: "a@b.test" } }), service: ok({ description: "Degraded", components: [{ name: "Email", status: "degraded" }, { name: "Workers", status: "operational" }] }) };
   const said = statusText(o);
+  assert.match(statusText({ ...o, brand: "CloudAgent" }), /^ *Version +\S/m);
+  assert.doesNotMatch(statusText({ ...o, brand: "CloudAgent" }), /koder/);
+  assert.match(statusText({ ...o, brand: "foldrun" }), /^ *koder +\S/m);
   assert.match(said, /Account +a@b\.test\n +Organization +acme\n +Plan +Pro\n +Key +fr_api_a1a1a… · working/);
   assert.match(said, /Service +Degraded\n +Email: degraded\n/);
   assert.ok(!said.includes(o.key) && !said.includes("Workers"));
