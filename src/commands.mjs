@@ -9452,12 +9452,12 @@ function claudeRefresh(now = Date.now()) {
 }
 
 /** From the status line, or Desktop's MCP server: the refresh runs by itself, since Claude Code shows the line only once this program has ended. */
-function startClaudeRefresh(from = "") {
+function startClaudeRefresh(by = "") {
   try {
     const due = claudeRefresh();
-    // `from`: a try without the key holds back only its own kind, never the status line's, which has it (Codex).
-    if (!due || !refreshDue(due.dir, `${CLI_VERSION}${from}`)) return;
-    const child = spawn(process.execPath, [process.argv[1], "gateway", "status-line"], { detached: true, windowsHide: true, stdio: "ignore", env: { ...process.env, FOLDRUN_GATEWAY_JOB: "refresh" } });
+    // `by`: Desktop's server keeps its own clock and hands no key over, so the model rows stay the status line's (Codex).
+    if (!due || !refreshDue(due.dir, CLI_VERSION, Date.now(), by)) return;
+    const child = spawn(process.execPath, [process.argv[1], "gateway", "status-line"], { detached: true, windowsHide: true, stdio: "ignore", env: { ...process.env, ...(by ? { ANTHROPIC_AUTH_TOKEN: "" } : {}), FOLDRUN_GATEWAY_JOB: "refresh" } });
     child.on("error", () => {});
     child.unref();
   } catch { /* a later draw tries again */ }
@@ -9476,7 +9476,7 @@ function keepDesktopCurrent() {
     const file = claudeSettingsPath(process.env);
     const r = readOwnership(dir);
     if (!r || r.settings !== path.resolve(file) || !ownedBy(dir, file, JSON.parse(fs.readFileSync(file, "utf8")))) return;
-    if (r.commands !== CLI_VERSION) startClaudeRefresh(" desktop");
+    if (r.commands !== CLI_VERSION) startClaudeRefresh("desktop");
     sessionCheck(CLI_VERSION, { tty: true });
   } catch { /* the next session tries again */ }
 }

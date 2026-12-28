@@ -1236,17 +1236,18 @@ test("status line after an update: new commands and models come by themselves; /
   await refresh();
   assert.equal(asked(), n);
 
-  // Claude Desktop draws no status line: its MCP server brings a new version's commands, with no key in its environment.
+  // Claude Desktop draws no status line: its MCP server brings a new version's commands, and asks nothing with a key it was handed.
   const rec = path.join(home, "claude-code.json");
   const was = fs.readFileSync(rec, "utf8");
   fs.rmSync(path.join(plugin, "foldrun-commands", "skills", "design-page"), { recursive: true });
+  const tried = path.join(home, "claude-code-refresh-desktop.json");
   fs.rmSync(path.join(home, "claude-code-refresh.json"), { force: true });
-  const desktop = (by = "claude-desktop") => cli(["mcp", "--web", "--url", g.url], { env: { ...env, ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "", CLAUDE_CODE_ENTRYPOINT: by }, input: "" });
+  const desktop = (by = "claude-desktop") => cli(["mcp", "--web", "--url", g.url], { env: { ...env, CLAUDE_CODE_ENTRYPOINT: by }, input: "" });
   await desktop();
-  assert.equal(fs.existsSync(path.join(home, "claude-code-refresh.json")), false, "nothing newer: nothing started");
+  assert.equal(fs.existsSync(tried), false, "nothing newer: nothing started");
   fs.writeFileSync(rec, JSON.stringify({ ...JSON.parse(was), commands: "1.0.0", modelsAt: 0 }));
   await desktop("cli");
-  assert.equal(fs.existsSync(path.join(home, "claude-code-refresh.json")), false, "another app's server starts nothing");
+  assert.equal(fs.existsSync(tried), false, "another app's server starts nothing");
   await desktop();
   for (const end = Date.now() + 20_000; JSON.parse(fs.readFileSync(rec, "utf8")).commands === "1.0.0"; await new Promise((f) => setTimeout(f, 50))) assert.ok(Date.now() < end, "refreshed from Desktop");
   assert.ok(fs.existsSync(path.join(plugin, "foldrun-commands", "skills", "design-page", "SKILL.md")));
