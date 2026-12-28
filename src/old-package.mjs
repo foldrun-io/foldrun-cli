@@ -76,15 +76,16 @@ function holders(/** @type {NodeJS.ProcessEnv} */ env) {
 
 /** Whether a program runs from one of `places` (a folder with a separator at its end, or a command); null: not known. */
 function running(/** @type {string[]} */ places) {
-  const low = (/** @type {string} */ s) => (WIN ? s.toLowerCase() : s);
+  // Windows' own command lines mix both slashes and double them (npm's wrappers).
+  const plain = (/** @type {string} */ s) => (WIN ? s.toLowerCase().replace(/[\\/]+/g, "\\") : s);
   const r = WIN
     ? spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { [string]$_.ProcessId + ' ' + [string]$_.CommandLine }"], { encoding: "utf8", timeout: 60_000, windowsHide: true, maxBuffer: 1 << 26 })
     : spawnSync("ps", ["-A", "-ww", "-o", "pid=,args="], { encoding: "utf8", timeout: 20_000, maxBuffer: 1 << 26 });
   if (r.status !== 0 || !r.stdout) return null;
   return r.stdout.split("\n").some((l) => {
-    const t = low(l);
+    const t = plain(l);
     return places.some((p) => {
-      const at = t.indexOf(low(p));
+      const at = t.indexOf(plain(p));
       return at >= 0 && (/[\\/]$/.test(p) || /^(?:$|[\s"'])/.test(t.slice(at + p.length)));
     });
   });
@@ -101,7 +102,12 @@ export function removeOldPackage(/** @type {string} */ root, env = process.env) 
   if (!IS_CLOUDAGENT || !own) return said;
   sweepStaged(modulesOf(own));
   if (readSavedSite(env)?.brand !== "cloudagent") return said;
-  const npm = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ e) => spawnSync(WIN ? "npm.cmd" : "npm", args, { encoding: "utf8", env: e, shell: WIN, windowsHide: true, timeout: 180_000, cwd: os.homedir() });
+  const npm = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ e) => {
+    /** @type {import("node:child_process").SpawnSyncOptionsWithStringEncoding} */
+    const o = { encoding: "utf8", env: e, windowsHide: true, timeout: 180_000, cwd: os.homedir() };
+    // One line for Windows' shell: Node warns of a list of words with one.
+    return WIN ? spawnSync(`npm.cmd ${args.join(" ")}`, { ...o, shell: true }) : spawnSync("npm", args, o);
+  };
   const global = String(npm(["prefix", "-g"], env).stdout ?? "").trim();
   const home = os.homedir();
   const version = String(JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version);
