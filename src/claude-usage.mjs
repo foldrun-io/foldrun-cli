@@ -216,6 +216,10 @@ export async function readUsage(o) {
   return `${o.brand} did not give your usage (${res.status})${said ? `: ${said}` : ". Try again in a minute."}`;
 }
 
+/** Claude Code titles every such answer "A hook blocked your prompt" (Desktop) or "operation blocked by hook" (terminal),
+ *  and gives a hook no other way to answer without Claude (2.1.358): people took it for an error (28 Dec 2026). */
+export const HOOK_TITLE_NOTE = "(\"blocked\" is only Claude Code's title for an answer given without using Claude)";
+
 /** The hook's answer: the typed command is not sent to Claude, and this text is shown in its place. */
 export const usageHookAnswer = (/** @type {string} */ text) =>
-  JSON.stringify({ decision: "block", reason: text, hookSpecificOutput: { hookEventName: "UserPromptExpansion", suppressOriginalPrompt: true } });
+  JSON.stringify({ decision: "block", reason: `${HOOK_TITLE_NOTE}\n\n${text}`, hookSpecificOutput: { hookEventName: "UserPromptExpansion", suppressOriginalPrompt: true } });
