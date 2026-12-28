@@ -22,7 +22,7 @@ under its own name — `v2026.09.30.2` deployed again is still `v2026.09.30.2`.
 Behind each name are the commits of the parts that make up the platform —
 `core` (the runtime), `platform` (queue, worker, storage, billing), `web` (the
 dashboard and the API), `docs` and `infra` — recorded when it was deployed.
-The `foldrun` CLI and `@foldrun/core` on npm are packages, and follow
+The `foldrun` CLI and `@foldrun/core` are packages, and follow
 semantic versioning instead — see [the packages](#the-packages).
 
 ## The packages

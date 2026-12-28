@@ -550,12 +550,24 @@ sending, so it holds for every mail, from every part of the platform.
 |---|---|---|
 | `security` | password resets, email confirmations, a login moved, an organization made for you | no |
 | `invites` | an invitation to join an organization | no |
-| `billing` | a payment failed, and the grace before runs stop | no |
+| `billing` | payment receipts, renewal and expiry notices, and work stopped when credits run out | no |
 | `account` | a notification webhook switched off after days of failures; a close request; an API route the organization still calls that is being switched off | no |
 | `run-alerts` | a project's `notify:` email: failed, completed, blocked, quarantined, `sla`, `budget`; and the mail to a flow's owner when no `notify:` would tell anyone | yes — per project |
 | `approvals` | a run waiting for you, with approve and reject links | yes — per project |
 | `low-balance` | credits below the warning level | yes |
 | `product-updates` | what changed in foldrun | yes |
+| `texts` | Text messages, on CloudAgent | yes |
+
+Where available, text messages on CloudAgent can go to a verified Iranian mobile number.
+Use **Profile → Notifications → Text messages** or `foldrun notifications set texts off`
+to turn off texts about the first support answer after you write, a disabled webhook
+subscription, low credit or a flow that switches itself off. This leaves email unchanged.
+The email choices for low balance and run alerts also apply to their texts.
+
+The switch does not affect codes, sign-in changes, key expiry or billing texts.
+A change or removal of a mobile number can trigger a notice to the previous number.
+For organization notices addressed to a shared inbox, the owner's verified number
+can receive the text.
 
 The four that cannot be turned off are how you get back into the organization
 and how you hear that something you rely on has stopped; the page shows

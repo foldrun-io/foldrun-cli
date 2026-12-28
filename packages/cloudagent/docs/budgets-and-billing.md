@@ -887,6 +887,13 @@ routes are in [api.md](api#billing).
 The bookkeeping rules behind the numbers, for whoever has to answer "why is
 my balance this".
 
+A paid top-up generates an email receipt with the amount paid, credits added,
+reference and wallet link. When no subscription or top-up credits are available
+and new work is refused, the billing contact gets one email until credits return.
+That notice replaces the low-balance warning in the same check. Where available,
+text messages, on CloudAgent, can accompany receipts in Toman, low credit,
+expiry and renewal notices, and the notice that work has stopped.
+
 **The low-balance guard runs every hour**, and right after a run whose
 charge takes the balance across the warning line. Per crossing of the line
 it makes at most **one** auto top-up attempt and sends at most **one**
