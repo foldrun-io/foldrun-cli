@@ -30,6 +30,10 @@ the six-digit SMS code in the same browser within five minutes. To add a
 number, go to **Profile → Security → Mobile number** and verify it with the
 code you receive.
 
+If no text arrives, select **No text? Get the code by email** and enter your
+email instead. The same goes for signing up: the code from your email is
+enough, and you can add your number later in your profile.
+
 ## Signing in with GitHub or GitLab
 
 Choose **Continue with GitHub** or **Continue with GitLab** and approve
