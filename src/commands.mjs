@@ -43478,36 +43478,27 @@ async function customersTracked(url, rest, flags) {
   return 0;
 }
 
-/** `foldrun changelog [--limit n]` — What's new: the API's versions, what each
- *  broke and what is deprecated, then each release and what it changed. */
+/** `foldrun changelog [--limit n]` — What's new: the notes written for
+ *  customers, newest first, then the API's versions, what each broke and what
+ *  is deprecated. A platform that sends no notes (before 28 Dec 2026) has only
+ *  its commit subjects under `releases`: they are never printed. */
 async function changelogCmd(flags) {
   const url = platformFor(flags, "changelog");
-  const limit = Number(flags.limit) > 0 ? Math.min(50, Math.floor(Number(flags.limit))) : 5;
+  const limit = Number(flags.limit) > 0 ? Math.min(50, Math.floor(Number(flags.limit))) : 10;
   const r = await remoteCall(url, flags, `/v1/changelog?limit=${limit}`);
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
     return 0;
   }
+  const p = printable;
+  const notes = Array.isArray(r.notes) ? r.notes : [];
+  if (!notes.length) console.log(`\n  ${c.dim("nothing new to show yet")}`);
+  for (const n of notes) {
+    console.log(`\n  ${c.bold(p(n.title))}  ${c.dim(`${p(n.kind)} · ${p(n.date)}`)}`);
+    console.log(`    ${p(n.text)}`);
+  }
   if (r.api) apiChangelogLines(r.api);
-  const releases = r.releases ?? [];
-  if (!releases.length) {
-    console.log(`\n  ${c.dim(`no release notes on this install (it runs ${r.version ?? "an unreleased build"})`)}\n`);
-    return 0;
-  }
-  for (const rel of releases) {
-    console.log(`\n  ${c.bold(rel.version)}${rel.version === r.version ? c.green("  ← running") : ""}  ${c.dim(rel.released_at ? when(rel.released_at) : "")}`);
-    if (!rel.notes) {
-      console.log(`    ${c.dim("no notes for this one")}`);
-      continue;
-    }
-    for (const [title, key] of [["features", "features"], ["fixes", "fixes"], ["docs", "docs"], ["other", "other"]]) {
-      const lines = rel.notes[key] ?? [];
-      if (!lines.length) continue;
-      console.log(`    ${c.dim(title)}`);
-      for (const n of lines) console.log(`    · ${firstLine(typeof n === "string" ? n : n.subject ?? n.text ?? JSON.stringify(n), 110)}`);
-    }
-  }
-  console.log(`\n  ${c.dim("--limit <n> for more (up to 50) · --json for the document")}\n`);
+  console.log(`\n  ${c.dim(`the platform runs ${p(r.version ?? "an unreleased build")} · --limit <n> for more (up to 50) · --json for the document`)}\n`);
   return 0;
 }
 
