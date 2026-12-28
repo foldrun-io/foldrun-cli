@@ -1050,6 +1050,9 @@ test("usage text with one wallet: one unit, where the credits come from, the wee
   ].join("\n"));
   const w = ONE.wallet;
   const at = (more: object) => usageText({ ...ONE, wallet: { ...w, ...more } }, o);
+  // What the plan's credits pay for the rest is said, never "the normal price" when it is not (28 Dec 2026).
+  assert.match(at({ otherRate: 1.8 }), /Everything else is at 1\.8 times the normal price\./);
+  assert.match(at({ otherRate: 1 }), /Everything else is at the normal price\./);
   assert.match(at({ paidFrom: "top_up", limitReached: "week" }), /This week's limit is reached, so work goes on from your top-ups at the normal price until Thu 24 Dec, 03:30/);
   // Top-ups that are there and still cannot pay: another top-up is not the answer. A plan-only key never uses them.
   const held = at({ paidFrom: "none", limitReached: "week" });
