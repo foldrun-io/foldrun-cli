@@ -823,7 +823,7 @@ test("a plain folder goes twice at once, untouched, and its patch comes back onc
   fs.mkdirSync(file("node_modules"));
   fs.mkdirSync(file("sub"));
   git(dir, "init", "-q", "nested");
-  for (const [name, body] of Object.entries({ ".gitignore": "skip.txt\n!.env\n!node_modules/\n", ".env": "private", ".env.example": "sample", "server.key": "private", "node_modules/a": "dep", "skip.txt": "ignored", ".DS_Store": "junk", "a.txt": "one\r\ntwo\r\n", "gone": "old\n", "mixed": "1\r\n2\n", "me.gpg": "\0private", "client.P12": "\0private", "deploy.ppk": "private" })) fs.writeFileSync(file(name), body);
+  for (const [name, body] of Object.entries({ ".gitignore": "skip.txt\n!.env\n!node_modules/\n", ".env": "private", ".env.example": "sample", "server.key": "private", "node_modules/a": "dep", "skip.txt": "ignored", ".DS_Store": "junk", "a.txt": "one\r\ntwo\r\n", "gone": "old\n", "mixed": "1\r\n2\n", "me.gpg": "\0private", "client.P12": "\0private", "deploy.ppk": "private", "terraform.tfstate.backup": "private" })) fs.writeFileSync(file(name), body);
   const before = list();
   const archives: Buffer[] = [];
   let patch = Buffer.alloc(0);
@@ -853,7 +853,7 @@ test("a plain folder goes twice at once, untouched, and its patch comes back onc
   for (const r of await Promise.all([start(), start()])) {
     assert.equal(r.code, 0, r.out);
     assert.ok(r.out.includes(`Sent: 5 files of ${dir}.`), r.out);
-    assert.match(r.out, /left out: .*\.env.*client\.P12.*deploy\.ppk.*me\.gpg.*node_modules\/.*server\.key.*never sent from a folder without git/);
+    assert.match(r.out, /left out: .*\.env.*client\.P12.*deploy\.ppk.*me\.gpg.*node_modules\/.*server\.key.*terraform\.tfstate\.backup.*never sent from a folder without git/);
     assert.match(r.out, /nested\/ \(a git repository of its own/);
     assert.doesNotMatch(r.out, /\.DS_Store|as git would commit/);
   }
@@ -910,13 +910,16 @@ test("home, settings, foldrun's own folders, damaged repositories and secrets ne
   const dir = path.join(home, "project");
   const kube = path.join(dir, ".kube", "sub");
   for (const d of [own, dir, kube, path.join(parent, "other"), path.join(home, ".ssh", "sub"), path.join(home, "AppData", "Local", "Chrome"), path.join(home, "Library", "Keychains"), path.join(home, "Library", "Mobile Documents", "work")]) fs.mkdirSync(d, { recursive: true });
+  const keys = path.join(parent, "data", "keys");
+  fs.mkdirSync(keys, { recursive: true });
+  fs.symlinkSync(keys, path.join(home, ".aws"), "junction");
   const link = path.join(dir, "link");
   fs.symlinkSync(home, link, "junction");
   const s = await serve({});
   t.after(s.close);
   const env = { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: own, HOME: home, USERPROFILE: home };
   const start = (cwd: string) => cli(["gateway", "cloud", "start", "x"], { cwd, env });
-  for (const cwd of [home, parent, link, kube, path.parse(home).root, own, path.dirname(own), path.join(parent, "other"), path.join(home, ".ssh", "sub"), path.join(home, "AppData", "Local"), path.join(home, "AppData", "Local", "Chrome"), path.join(home, "Library", "Keychains"), path.join(home, "Library", "Mobile Documents")]) {
+  for (const cwd of [home, parent, link, kube, keys, path.parse(home).root, own, path.dirname(own), path.join(parent, "other"), path.join(home, ".ssh", "sub"), path.join(home, "AppData", "Local"), path.join(home, "AppData", "Local", "Chrome"), path.join(home, "Library", "Keychains"), path.join(home, "Library", "Mobile Documents")]) {
     const r = await start(cwd);
     assert.equal(r.code, 1, r.out);
     assert.match(r.out, /go into the folder of one project/, r.out);
@@ -940,6 +943,7 @@ test("a Windows home seen from WSL is refused, with its settings, and a project 
     import fs from "node:fs";
     fs.realpathSync = Object.assign((p) => p, { native: (p) => p });
     const { folderRefusal } = await import(${JSON.stringify(new URL("../src/folder-repo.mjs", import.meta.url).href)});
+    if (!["/home", "/home/b"].every((d) => folderRefusal(d, { home: "/root", own: [] }))) throw new Error("another person's home");
     console.log(["", "/AppData", "/AppData/Local/x", "/.config/y", "/work/site"].map((d) => Boolean(folderRefusal("/mnt/c/Users/a" + d, { home: "/home/a", own: [] }))).join());
   `], { encoding: "utf8" });
   assert.equal(said.trim(), "true,true,true,true,false");
