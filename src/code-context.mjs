@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { CLOUDAGENT_COMMAND } from "./package.mjs";
 import { insideFolder, KODER_LOGO } from "./code-session.mjs";
 import { DEPLOY_GUIDE, deployPointer } from "./code-deploy.mjs";
 import { createRequire } from "node:module";
@@ -599,8 +600,8 @@ export function carryNote(transcript, to, from = 0, maxChars = 8_000) {
 }
 
 /** The session as a markdown file a person can keep. */
-export function exportTranscript(/** @type {Exchange[]} */ transcript, /** @type {{ ws: string, context: string, dir: string, brand?: { id: string, site: string, home: string }, thinking?: boolean, attribution?: boolean }} */ s) {
-  const agentName = s.brand && s.brand.id !== "foldrun" ? "koder" : "foldrun code";
+export function exportTranscript(/** @type {Exchange[]} */ transcript, /** @type {{ ws: string, context: string, dir: string, brand?: { id: string, name: string, site: string, home: string }, thinking?: boolean, attribution?: boolean }} */ s) {
+  const agentName = s.brand && s.brand.id !== "foldrun" ? CLOUDAGENT_COMMAND : "foldrun code";
   return [
     `# ${agentName} — ${s.ws}`,
     "",
@@ -608,7 +609,7 @@ export function exportTranscript(/** @type {Exchange[]} */ transcript, /** @type
     "",
     ...transcript.flatMap((e, i) => [`## ${i + 1}. You (${e.where === "local" ? "on this computer" : "in the cloud"})`, "", e.you.trim(), "", ...(s.thinking === true && e.thinking ? ["### Thinking (the model's summary)", "", ...e.thinking.trim().split("\n").map((l) => `> ${l}`), ""] : []), `### ${agentName}`, "", e.agent.trim() || "(no reply)", ""]),
     // koder's mark (FOL-415), unless the person turned it off (/status attribution off).
-    ...(s.attribution === false ? [] : ["---", "", `Exported from ${s.brand && s.brand.id !== "foldrun" ? KODER_LOGO.replace("https://foldrun.io", s.brand.home) : KODER_LOGO} [koder](${s.brand?.home ?? "https://foldrun.io"}) from ${s.brand?.site ?? "foldrun.io"}`, ""]),
+    ...(s.attribution === false ? [] : ["---", "", `Exported from ${s.brand && s.brand.id !== "foldrun" ? KODER_LOGO.replace("https://foldrun.io", s.brand.home).replace('alt="foldrun"', `alt="${s.brand.name}"`) : KODER_LOGO} [${s.brand?.name ?? "foldrun"}](${s.brand?.home ?? "https://foldrun.io"}) from ${s.brand?.site ?? "foldrun.io"}`, ""]),
   ].join("\n");
 }
 

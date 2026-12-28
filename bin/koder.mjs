@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-// koder — CloudAgent's name for the program; foldrun's is `foldrun` (owner, 15 Dec 2026; foldrun-infra/docs/cloudagent-koder-plan.md §2).
+// CloudAgent's command: `cloudagent` and its alias `koder` in the cloudagent package (owner, 28 Dec 2026: a package
+// each; foldrun-infra/docs/cloudagent-koder-plan.md §2). The foldrun package has no such command any more, but
+// keeps this file: a CloudAgent install from before the split runs it (its koder command, Claude Desktop's
+// settings hold its path), and hands over to the cloudagent package once that is here (src/move.mjs).
 //
 // `koder` alone opens the coding agent (what `foldrun code` did); `koder <verb>` is every platform verb
 // `foldrun <verb>` had: deploy, check, run, eval, login, keys, team, secrets… Which words go where is
@@ -37,6 +40,11 @@ if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) {
     if (staged && startsHere(staged)) v = String(JSON.parse(fs.readFileSync(path.join(path.dirname(staged), "../package.json"), "utf8")).version);
   } catch {
     /* the installed number */
+  }
+  const { IS_CLOUDAGENT } = await import("../src/package.mjs");
+  if (IS_CLOUDAGENT) {
+    console.log(`cloudagent ${v}`.trim());
+    process.exit(0);
   }
   // The brand it belongs to (KODER_SITE, else the saved site; offline): a CloudAgent computer reads CloudAgent.
   let brand = "foldrun";

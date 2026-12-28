@@ -165,8 +165,8 @@ and that automatic disconnect are in the audit log (`mcp.connected`,
 | `question_answer` | answer an agent's question while it works | `POST …/runs/<id>/answer` |
 | `run_message` | say something to a running agent | `POST …/runs/<id>/message` |
 | `run_stop` | stop a run | `POST …/runs/<id>/stop` |
-| `session_list` | the project's conversations — koder sessions, local and cloud — newest first | `GET …/sessions` |
-| `session_send` | message a koder session (`to`, `text`, `from` your return address); it reads it at its next turn | `POST …/sessions/<id>/messages` |
+| `session_list` | the project's conversations — foldrun code sessions, local and cloud — newest first | `GET …/sessions` |
+| `session_send` | message a foldrun code session (`to`, `text`, `from` your return address); it reads it at its next turn | `POST …/sessions/<id>/messages` |
 | `session_message_list` | what a conversation was sent — your inbox with `waiting: true`, a thread with `with` | `GET …/sessions/<id>/messages` |
 | `session_mark_read` | mark the ids you read, so they stop showing as waiting | `POST …/sessions/<id>/messages/take` |
 | `project_create` | a new, blank project — an `AGENTS.md` and nothing else; refused when the name is taken | `POST /v1/projects` |

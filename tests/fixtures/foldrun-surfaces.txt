@@ -134,7 +134,7 @@ The platform — agents are just folders
   koder observe           where the organization fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <project> in full, --since <days>, --json)
   koder usage             what the organization consumed, and what it was charged week by week (--days <n>, --json)
   koder usage --session [id]  where one koder conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
-  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
+  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, what you pay (each reply's foldrun-call-id header; --json)
   koder usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   koder usage compute     cores, GiB and disk its running agents may hold — the organization, each project, each live run — what they hold now, and the agents waiting for room (--json)
   koder usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)
@@ -160,7 +160,7 @@ The platform — agents are just folders
   koder billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   koder billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   koder billing portal    a link to Stripe's billing portal (owner only)
-  koder billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  koder billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   koder billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   koder billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   koder billing card      Stripe's page for saving a card for auto top-up (owner only)
@@ -557,7 +557,6 @@ foldrun — agents are just folders
   foldrun agent run <name> --snapshot [dir|id]  …on a folder: sent first (what git would commit, checked for secrets), the agent works on it in snapshot/, and the patch of its changes is on the run (foldrun report <run-id> patch)
   foldrun code [dir] --local | --cloud  where the session works: on this computer, or in the cloud (asked at a terminal when neither is given). On this computer the agent may also start cloud jobs, each asked first (/cloud-jobs on|off, kept for the folder). --local-only is --local with cloud jobs off
   foldrun code [dir] --resources cpu=2,memory=4Gi | balanced | off  what this computer allows foldrun for this session, without the start question and not kept (--no-resources: no limit; FOLDRUN_CODE_RESOURCES is the same for a script)
-  koder [dir]               the short name for foldrun code: the same flags, the same session
   foldrun code [dir] -p "<task>"  a script's one turn (the short form of --task; flags may come between -p and the task, and a long or many-line task is never taken as the folder): --cloud sends a copy, --local runs here in the sandbox asking nothing (changes and commands only with --yes); --output-format text | json (one result object) | stream-json (one JSON event per line: system, message, tool_call, tool_result, error, result), --input-format stream-json (turns from stdin, one {"type":"user","text":"…"} per line); stdout holds only JSON, what a person reads goes to stderr; --yes applies the patch (cloud) or lets it change files (here)
   foldrun code [dir]        code with an agent on the platform: each message sends the folder (a snapshot), the agent works on it in its own sandbox, and you apply the patch it hands back after git apply --check (--to — made, with its coder agent, after a yes when it does not exist; --agent <name> (default coder, added on first use with a yes), --task "…" one turn and exit, --yes send the folder and apply without asking, --test, --context <id>, --continue the last conversation of this folder, --verbose the platform's notes as it works too, --no-beep no bell when a long turn ends, --include-messages with --task: include the session messages waiting for the conversation)
   foldrun agent run <name> --no-task  run it with no instruction, on its own prompt alone — the dashboard's Run (--to, --wait, --test)
@@ -662,7 +661,7 @@ foldrun — agents are just folders
   foldrun observe           where the organization fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <project> in full, --since <days>, --json)
   foldrun usage             what the organization consumed, and what it was charged week by week (--days <n>, --json)
   foldrun usage --session [id]  where one foldrun code conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
-  foldrun usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
+  foldrun usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, what you pay (each reply's foldrun-call-id header; --json)
   foldrun usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   foldrun usage compute     cores, GiB and disk its running agents may hold — the organization, each project, each live run — what they hold now, and the agents waiting for room (--json)
   foldrun usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)
@@ -670,7 +669,7 @@ foldrun — agents are just folders
   foldrun usage budget      spend against each cap — the organization's and each project's budget:, what is spent in its window (today, this week, this month) and how close it is (--to <project> for one, --json)
   foldrun schedule          every flow that fires on a clock, its cron line and the next times (--to <project>)
   foldrun schedule tick     fire whatever is due now — Settings' "Run scheduler now"
-  foldrun guide             write the coding-agent rules: a block in AGENTS.md and CLAUDE.md importing it (--check, --print; --prompt a prompt to paste into your own coding agent, from sign-in to a live flow; --home the skill that tells this computer's coding agents how to message koder sessions, --home --off takes it out)
+  foldrun guide             write the coding-agent rules: a block in AGENTS.md and CLAUDE.md importing it (--check, --print; --prompt a prompt to paste into your own coding agent, from sign-in to a live flow; --home the skill that tells this computer's coding agents how to message foldrun sessions, --home --off takes it out)
   foldrun docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   foldrun triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <project>, --json)
   foldrun storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
@@ -688,7 +687,7 @@ foldrun — agents are just folders
   foldrun billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   foldrun billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   foldrun billing portal    a link to Stripe's billing portal (owner only)
-  foldrun billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  foldrun billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   foldrun billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   foldrun billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   foldrun billing card      Stripe's page for saving a card for auto top-up (owner only)
@@ -1249,7 +1248,7 @@ foldrun — agents are just folders
   koder observe           where the organization fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <project> in full, --since <days>, --json)
   koder usage             what the organization consumed, and what it was charged week by week (--days <n>, --json)
   koder usage --session [id]  where one koder conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
-  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
+  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, what you pay (each reply's foldrun-call-id header; --json)
   koder usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   koder usage compute     cores, GiB and disk its running agents may hold — the organization, each project, each live run — what they hold now, and the agents waiting for room (--json)
   koder usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)
@@ -1275,7 +1274,7 @@ foldrun — agents are just folders
   koder billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   koder billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   koder billing portal    a link to Stripe's billing portal (owner only)
-  koder billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  koder billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   koder billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   koder billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   koder billing card      Stripe's page for saving a card for auto top-up (owner only)
@@ -1735,7 +1734,7 @@ Options:
   koder billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   koder billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   koder billing portal    a link to Stripe's billing portal (owner only)
-  koder billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  koder billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   koder billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   koder billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   koder billing card      Stripe's page for saving a card for auto top-up (owner only)
@@ -2147,7 +2146,7 @@ foldrun — agents are just folders
   koder observe           where the organization fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <project> in full, --since <days>, --json)
   koder usage             what the organization consumed, and what it was charged week by week (--days <n>, --json)
   koder usage --session [id]  where one koder conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
-  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
+  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, what you pay (each reply's foldrun-call-id header; --json)
   koder usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   koder usage compute     cores, GiB and disk its running agents may hold — the organization, each project, each live run — what they hold now, and the agents waiting for room (--json)
   koder usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)
@@ -2173,7 +2172,7 @@ foldrun — agents are just folders
   koder billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   koder billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   koder billing portal    a link to Stripe's billing portal (owner only)
-  koder billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  koder billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   koder billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   koder billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   koder billing card      Stripe's page for saving a card for auto top-up (owner only)
@@ -2711,7 +2710,7 @@ foldrun — agents are just folders
   koder observe           where the organization fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <project> in full, --since <days>, --json)
   koder usage             what the organization consumed, and what it was charged week by week (--days <n>, --json)
   koder usage --session [id]  where one koder conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
-  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
+  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, what you pay (each reply's foldrun-call-id header; --json)
   koder usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   koder usage compute     cores, GiB and disk its running agents may hold — the organization, each project, each live run — what they hold now, and the agents waiting for room (--json)
   koder usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)
@@ -2737,7 +2736,7 @@ foldrun — agents are just folders
   koder billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   koder billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   koder billing portal    a link to Stripe's billing portal (owner only)
-  koder billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  koder billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   koder billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   koder billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   koder billing card      Stripe's page for saving a card for auto top-up (owner only)
@@ -3589,7 +3588,7 @@ foldrun — agents are just folders
   koder observe           where the organization fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <project> in full, --since <days>, --json)
   koder usage             what the organization consumed, and what it was charged week by week (--days <n>, --json)
   koder usage --session [id]  where one koder conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
-  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
+  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, what you pay (each reply's foldrun-call-id header; --json)
   koder usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   koder usage compute     cores, GiB and disk its running agents may hold — the organization, each project, each live run — what they hold now, and the agents waiting for room (--json)
   koder usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)
@@ -3615,7 +3614,7 @@ foldrun — agents are just folders
   koder billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   koder billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   koder billing portal    a link to Stripe's billing portal (owner only)
-  koder billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  koder billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   koder billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   koder billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   koder billing card      Stripe's page for saving a card for auto top-up (owner only)
@@ -4142,7 +4141,7 @@ foldrun — agents are just folders
   koder observe           where the organization fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <project> in full, --since <days>, --json)
   koder usage             what the organization consumed, and what it was charged week by week (--days <n>, --json)
   koder usage --session [id]  where one koder conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
-  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
+  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, what you pay (each reply's foldrun-call-id header; --json)
   koder usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   koder usage compute     cores, GiB and disk its running agents may hold — the organization, each project, each live run — what they hold now, and the agents waiting for room (--json)
   koder usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)
@@ -4168,7 +4167,7 @@ foldrun — agents are just folders
   koder billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   koder billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   koder billing portal    a link to Stripe's billing portal (owner only)
-  koder billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  koder billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   koder billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   koder billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   koder billing card      Stripe's page for saving a card for auto top-up (owner only)
@@ -4930,7 +4929,7 @@ foldrun — agents are just folders
   koder observe           where the organization fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <project> in full, --since <days>, --json)
   koder usage             what the organization consumed, and what it was charged week by week (--days <n>, --json)
   koder usage --session [id]  where one koder conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
-  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
+  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, what you pay (each reply's foldrun-call-id header; --json)
   koder usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   koder usage compute     cores, GiB and disk its running agents may hold — the organization, each project, each live run — what they hold now, and the agents waiting for room (--json)
   koder usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)
@@ -4956,7 +4955,7 @@ foldrun — agents are just folders
   koder billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   koder billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   koder billing portal    a link to Stripe's billing portal (owner only)
-  koder billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  koder billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   koder billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   koder billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   koder billing card      Stripe's page for saving a card for auto top-up (owner only)
@@ -5390,7 +5389,7 @@ Options:
 
   koder usage             what the organization consumed, and what it was charged week by week (--days <n>, --json)
   koder usage --session [id]  where one koder conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
-  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
+  koder usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, what you pay (each reply's foldrun-call-id header; --json)
   koder usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   koder usage compute     cores, GiB and disk its running agents may hold — the organization, each project, each live run — what they hold now, and the agents waiting for room (--json)
   koder usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)

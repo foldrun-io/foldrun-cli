@@ -2,8 +2,9 @@
 // see foldrun … its the same platfrom but cloudagent serves iranians"; foldrun-infra/docs/cloudagent-koder-plan.md
 // §4, slice D).
 //
-// foldrun's people see exactly what they saw: for the foldrun brand every function here returns its input
-// untouched, so nothing about foldrun's output can change.
+// foldrun's people read foldrun: its text is written in foldrun's words already, and where a line that both
+// brands share names the coding agent `koder`, it is `foldrun code` for them (foldrunWords; owner, 28 Dec 2026:
+// two packages, no word of one brand in the other's). Typed as `koder` it stays as written.
 //
 // For CloudAgent, koder's own text is put into CloudAgent's words on its way out: help, errors, the
 // sign-in, doctor, update notices, the status line, and every platform verb's own lines. Never anything
@@ -28,8 +29,9 @@
 // other than the two above, the Foldrun-Version header.
 
 import { PLATFORM_VERBS } from "./koder-args.mjs";
+import { CLOUDAGENT_COMMAND, typedAsKoder } from "./package.mjs";
 
-/** @typedef {{ id: string, name: string, site: string, home: string, dashboard: string, docs: string, support: string, install: string, live?: boolean, keepHosts?: boolean }} Brand */
+/** @typedef {{ id: string, name: string, site: string, home: string, dashboard: string, docs: string, support: string, install: string, command?: string, live?: boolean, keepHosts?: boolean }} Brand */
 
 /** koder's names for the variables a person sets by hand, [koder's, foldrun's]: the plan's two (TOKEN, URL)
  *  and the ones koder's help tells a person to set. Variables only scripts inside the platform read keep
@@ -64,15 +66,36 @@ export function foldKoderEnv(env) {
   return given;
 }
 
+const MARKED = /\u0001([^\u0002]*)\u0002/g;
+/** koder as a word of prose or a command: not a path, a file, a variable, a hyphenated or underscored name. */
+const KODER_WORD = /(?<![\w./\\@~-])koder(?![\w/\\-]|\.(?:mjs|log|json|cmd|ir|io)\b)/g;
+
+/** The coding agent as foldrun's people know it: `koder <verb>` is `foldrun <verb>`, koder itself `foldrun code`. */
+function foldrunWords(/** @type {string} */ text) {
+  if (!text.includes("koder") || typedAsKoder()) return text.replace(MARKED, "$1");
+  /** @type {string[]} */
+  const kept = [];
+  return text
+    .replace(MARKED, (_, k) => `\u0001${kept.push(k) - 1}\u0002`)
+    .replace(/(?<![\w./\\@~-])koder ([a-z][a-z0-9-]*)/g, (m, word) => (PLATFORM_VERBS.has(word) ? `foldrun ${word}` : m))
+    .replace(/(?<![\w./\\@~-])koder(?= --version\b| <[a-z]| \d+\.\d+\.\d+)/g, "foldrun")
+    .replace(/(?<![\w./\\@~-])koder-browser\b/g, "foldrun-browser")
+    .replace(KODER_WORD, "foldrun code")
+    .replace(/\u0001(\d+)\u0002/g, (_, i) => kept[Number(i)]);
+}
+
 /**
- * `text` as `brand` says it. foldrun: unchanged.
+ * `text` as `brand` says it: foldrun's words, or CloudAgent's with the command its package installs
+ * (`brand.command`: cloudagent, or koder from a foldrun package of before the split).
  * @param {string} text @param {Brand} brand
  */
 export function brandWords(text, brand) {
   if (typeof text !== "string") return text;
-  if (!brand || brand.id === "foldrun") return text.includes("\u0001") ? text.replace(/\u0001([^\u0002]*)\u0002/g, "$1") : text;
+  if (!brand) return text.replace(MARKED, "$1");
+  if (brand.id === "foldrun") return foldrunWords(text);
+  const cmd = brand.command ?? CLOUDAGENT_COMMAND;
   // Marks (keepLiteral) come off even where nothing else changes (Codex).
-  if (!/foldrun/i.test(text)) return text.includes("\u0001") ? text.replace(/\u0001([^\u0002]*)\u0002/g, "$1") : text;
+  if (!/foldrun/i.test(text) && (cmd === "koder" || !text.includes("koder"))) return text.replace(MARKED, "$1");
   const docsHost = new URL(brand.docs).host;
   // Spans marked with keepLiteral (a command written on purpose, e.g. the status line's foldrun command when
   // another koder comes first on PATH, Codex): set aside and put back as written, without the marks.
@@ -99,16 +122,17 @@ export function brandWords(text, brand) {
   t = t.replace(KODER_NAMES, "KODER_$1");
   // Commands: `foldrun code` is koder alone; every platform verb is koder's; `foldrun` alone is koder.
   t = t.replace(/(?<![\w./@-])foldrun (code\b ?|[a-z][a-z0-9-]*)/g, (m, word) => {
-    if (word.startsWith("code")) return word === "code" ? "koder" : "koder ";
-    return PLATFORM_VERBS.has(word) ? `koder ${word}` : m;
+    if (word.startsWith("code")) return word === "code" ? cmd : `${cmd} `;
+    return PLATFORM_VERBS.has(word) ? `${cmd} ${word}` : m;
   });
-  t = t.replace(/`foldrun`/g, "`koder`");
+  t = t.replace(/`foldrun`/g, `\`${cmd}\``);
   // The program before a flag or a placeholder (`foldrun --version`, `foldrun <command> --help`): koder.
-  t = t.replace(/(?<![\w./@-])foldrun(?= --?[a-z]| <[a-z])/g, "koder");
+  t = t.replace(/(?<![\w./@-])foldrun(?= --?[a-z]| <[a-z])/g, cmd);
   // The program by its number or its updates: koder's.
-  t = t.replace(/(?<![\w./@-])foldrun(?= \d+\.\d+\.\d+| updated\b)/g, "koder").replace(/\b(latest|this|the installed|installed) foldrun\b(?![\w./-])/g, "$1 koder");
+  t = t.replace(/(?<![\w./@-])foldrun(?= \d+\.\d+\.\d+| updated\b)/g, cmd).replace(/\b(latest|this|the installed|installed) foldrun\b(?![\w./-])/g, `$1 ${cmd}`);
   // The MCP servers an app is told to add: the names cloudagent.ir's setup gives them (a second name would add the same server twice).
-  t = t.replace(/(mcp add (?:--scope \S+ )?)foldrun(?= --)/g, `$1${brand.id}`).replace(/(?<![\w./@-])foldrun-browser\b/g, "koder-browser");
+  t = t.replace(/(mcp add (?:--scope \S+ )?)foldrun(?= --)/g, `$1${brand.id}`).replace(/(?<![\w./@-])foldrun-browser\b/g, `${cmd}-browser`);
+  if (cmd !== "koder") t = t.replace(/(?<![\w./\\@~-])koder-browser\b/g, `${cmd}-browser`).replace(KODER_WORD, cmd);
   // The name, where it is a word of prose (not a path, a package, a hyphenated or underscored name).
   // A value in double quotes ("foldrun": the docs_read tool's library, a name in JSON) is a value, kept.
   const word = (/** @type {string} */ m, /** @type {number} */ at, /** @type {string} */ all) => (all[at - 1] === '"' && all[at + m.length] === '"' ? m : brand.name);
@@ -117,8 +141,8 @@ export function brandWords(text, brand) {
   return t.replace(/\u0001(\d+)\u0002/g, (_, i) => kept[Number(i)]);
 }
 
-/** `text` marked to pass brandWords as written: only where the brand is not foldrun (foldrun's output is
- *  never passed through brandWords, so a mark would show). @param {string} text @param {{ id: string } | null | undefined} brand */
+/** `text` marked to pass brandWords as written: only where the brand is not foldrun and the streams take the
+ *  marks off again (else a mark would show). @param {string} text @param {{ id: string } | null | undefined} brand */
 export const keepLiteral = (text, brand) => (!brand || brand.id === "foldrun" || !branded ? text : `\u0001${text}\u0002`);
 
 /** Data marked to pass brandWords as written, for text that always goes through brandWords (the coding
@@ -153,14 +177,14 @@ export function ownWordsCommand(command, args) {
 
 /**
  * Put every string written to stdout and stderr into `brand`'s words from now on (the streams' current
- * write, guarded or not, still does the writing). foldrun: nothing is touched. Buffers pass as they are:
+ * write, guarded or not, still does the writing). Buffers pass as they are:
  * koder's own words are strings.
  * @param {Brand} brand @param {NodeJS.WriteStream[]} [streams]
  */
 export function brandStreams(brand, streams = [process.stdout, process.stderr]) {
   streamsAsked = true;
   streamBrand = brand;
-  if (!brand || brand.id === "foldrun") return;
+  if (!brand) return;
   streamsWrapped = true;
   branded = true;
   for (const stream of streams) {

@@ -46,17 +46,20 @@ test("the rest of the home folder is the agent's, and a search over it runs insi
   assert.equal(ownFolderCall(walled, "Bash", { command: "ls" }), "", "commands are the sandbox's to wall off");
 });
 
-test("koder started in the home folder works in ~/koder at a terminal, and a script is refused", async () => {
+test("koder started in the home folder works in ~/foldrun at a terminal, in ~/koder where that is there already, and a script is refused", async () => {
   const { homeFolderChoice } = await import("../src/commands.mjs");
   const was = process.env.HOME;
   process.env.HOME = home;
   try {
-    assert.throws(() => homeFolderChoice(home, false), /home folder, which holds foldrun's sign-in .*mkdir -p ~\/koder/);
-    assert.equal(fs.existsSync(path.join(home, "koder")), false, "a refused script makes nothing");
+    assert.throws(() => homeFolderChoice(home, false), /home folder, which holds foldrun's sign-in .*mkdir -p ~\/foldrun/);
+    assert.equal(fs.existsSync(path.join(home, "foldrun")), false, "a refused script makes nothing");
     const to = homeFolderChoice(home, true);
-    assert.equal(to, path.join(home, "koder"));
-    assert.ok(fs.statSync(to).isDirectory(), "~/koder is made");
+    assert.equal(to, path.join(home, "foldrun"));
+    assert.ok(fs.statSync(to).isDirectory(), "~/foldrun is made");
     assert.equal(homeFolderChoice(home, true), to, "and used again when it is there");
+    fs.mkdirSync(path.join(home, "koder"));
+    assert.equal(homeFolderChoice(home, true), path.join(home, "koder"), "work from before the two packages is there");
+    fs.rmdirSync(path.join(home, "koder"));
     const project = path.join(home, "projects", "app");
     fs.mkdirSync(project, { recursive: true });
     assert.equal(homeFolderChoice(project, true), project, "any other folder is left as it is");

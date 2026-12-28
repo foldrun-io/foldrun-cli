@@ -24,9 +24,9 @@ const run = (bin: string, args: string[]) =>
     env: { ...process.env, FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "koder-home-")), KODER_SITE: "", FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1" },
   });
 
-test("package.json installs koder beside foldrun", () => {
-  assert.equal(pkg.bin.foldrun, "bin/foldrun.mjs");
-  assert.equal(pkg.bin.koder, "bin/koder.mjs");
+test("the foldrun package installs foldrun alone; bin/koder.mjs still ships, for a computer whose koder starts this package (28 Dec 2026)", () => {
+  assert.deepEqual(pkg.bin, { foldrun: "bin/foldrun.mjs" });
+  assert.ok(!pkg.files.includes("!bin/koder.mjs") && pkg.files.includes("!bin/cloudagent.mjs"));
   assert.ok(fs.statSync(path.join(ROOT, "bin/koder.mjs")).mode & 0o111, "koder.mjs is executable");
 });
 

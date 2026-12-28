@@ -20,6 +20,7 @@
 // to them in the window: browser_wait_for_person watches the page and returns
 // when it has moved on.
 
+import { agentName } from "./package.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -119,7 +120,7 @@ export function badgeLabel(/** @type {unknown} */ label) {
 
 /** koder's badge: the session's id when foldrun made it (`code-` and 16 hex), else just "koder" (FOL-451). */
 export function koderBadge(/** @type {unknown} */ context) {
-  return typeof context === "string" && /^code-[0-9a-f]{16}$/.test(context) ? `koder · ${context}` : "koder";
+  return typeof context === "string" && /^code-[0-9a-f]{16}$/.test(context) ? `${agentName()} · ${context}` : agentName();
 }
 
 /** Claude's own programs by the name a person knows: Claude Desktop calls itself claude-desktop-3p on a gateway. */

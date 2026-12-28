@@ -115,7 +115,7 @@ export function flagTable({ debug = false } = {}) {
       todo.push(...got.calls);
     }
     const said = new Set();
-    const line = new RegExp(`\\b(?:foldrun|koder) ${command}\\b`);
+    const line = new RegExp(`\\b(?:foldrun(?: code)?|koder) ${command}\\b`);
     for (const l of [...help.split("\n"), ...docs.split("\n")]) {
       if (line.test(l)) named(l).forEach((f) => said.add(f));
       // "  --flag <x>    command, other command verb: what it does there; …"

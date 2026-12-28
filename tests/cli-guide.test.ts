@@ -192,7 +192,8 @@ test("guide --home: a skill for Claude Code and the shared agents folder; a pers
   assert.ok(text.startsWith("---\nname: foldrun-sessions\n"));
   assert.ok(text.includes(SKILL_OWNED));
   assert.match(text, /Never type into another session's terminal/);
-  assert.match(text, /koder sessions messages <your-name> --take/);
+  assert.match(text, /foldrun sessions messages <your-name> --take/);
+  assert.doesNotMatch(text, /koder|cloudagent/i);
   assert.equal(fs.readFileSync(shared, "utf8"), "my own skill\n", "a person's skill of the same name is never overwritten");
   assert.match(r.out, /kept \(not foldrun's/);
   // No agent folder → nothing written there.

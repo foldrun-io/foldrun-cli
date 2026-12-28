@@ -16,12 +16,12 @@ export const FLAGS_BY_COMMAND = Object.freeze({
   "browser": "profile quiet scope step task timeout token url yes",
   "changelog": "json limit profile quiet step timeout token url",
   "check": "at base can-ask card changed check consult description dry-run fail-on format home isolated json language library local model no-baseline off on online out print profile project prompt quiet remote rule rules schema security step subagent timeout to token tool transport url write-baseline yes",
-  "code": "agent as ask auto base-url cap check cloud context continue daily dry-run engine format from help here home include-messages input-format json key limit local local-only model-access no-beep no-resources no-sandbox off output-format overwrite print profile prompt provider quiet resources role sandbox session step task test timeout to token url use verbose version wallet yes",
+  "code": "agent all as ask auto base-url before calls cap check cloud context continue daily dry-run engine events file flow force format from header here home ids include-messages input-format json key limit local local-only min-secs min-tokens model model-access no-beep no-resources no-sandbox off outcome output-format overwrite page print profile prompt provider q quiet reason request resources role sandbox scope sent session since status step stop take task test timeout to token tool tool-error url use verbose verdict view wait waiting wallet with yes",
   "connect": "authorize-param authorize-url cert-file client client-id client-secret device device-url dpop generate-key issuer key-file local mcp new-client no-browser no-pkce port profile project provider quiet revoke-url scopes step timeout to token token-auth token-url url",
   "customers": "all daily-model-usd days gateway-concurrency gateway-rpm json limit max-open-runs profile quiet reason starts-per-minute step task timeout token url yes",
   "deploy": "commit dry-run force local no-runtimes organization profile quiet step task timeout to token url wait yes",
   "docs": "can-ask card check consult conversation description dry-run home isolated json model off page path print profile project prompt remote step subagent to url yes",
-  "doctor": "profile step token url version",
+  "doctor": "profile step token url",
   "eval": "agent budget caps days effort eval json last limit list local max-usd models no-wait own-key profile quiet repeat run status step task timeout to token url wait yes",
   "export": "agent file flow force profile quiet step timeout to token url",
   "extract": "dry-run step to",
@@ -98,4 +98,4 @@ export const FLAGS_BY_COMMAND = Object.freeze({
 });
 
 /** Named in the help with no command that reads them found. */
-export const OTHER_FLAGS = "";
+export const OTHER_FLAGS = "help";

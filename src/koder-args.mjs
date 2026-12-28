@@ -1,5 +1,6 @@
-// `koder` is the one program (owner, 4 Dec 2026; foldrun-infra/docs/cloudagent-koder-plan.md §2): alone it
-// opens the coding agent, and every platform verb `foldrun <verb>` had is `koder <verb>`.
+// CloudAgent's command (`cloudagent`, alias `koder`; foldrun-infra/docs/cloudagent-koder-plan.md §2): alone it
+// opens the coding agent, and every platform verb `foldrun <verb>` has is `cloudagent <verb>`. Written `koder`
+// below, the name it had alone until 28 Dec 2026.
 //
 // The rule, one line: the first word is a platform verb → that verb; anything else (no words, a flag, a
 // folder, -p "…") → the coding agent, exactly as `foldrun code` took it.
@@ -12,6 +13,7 @@
 //   - `help`, `update`: koder's own (`koder help <verb>`, `koder update`), as they were foldrun's.
 //   - A prompt is never a first word: the agent takes one with -p (a bare word was always a folder).
 
+import { CLOUDAGENT_COMMAND as CMD } from "./package.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -54,15 +56,15 @@ export function koderArgs(args, folder = isFolder) {
   // `koder --help` is everything koder does (the agent first); `koder code --help` the agent's own lines.
   if (args.length === 1 && (first === "--help" || first === "-h")) return { argv: ["--help"], note: null };
   if (!PLATFORM_VERBS.has(first)) return { argv: ["code", ...args], note: null };
-  const note = first !== "help" && folder(first) ? `${first} is a koder command; to open the coding agent in the folder ${first}, type koder ./${first}` : null;
+  const note = first !== "help" && folder(first) ? `${first} is a ${CMD} command; to open the coding agent in the folder ${first}, type ${CMD} ./${first}` : null;
   return { argv: args, note };
 }
 
-/** `foldrun <verb>` → `koder <verb>`, and `foldrun code` → `koder`, in text a person reads (help). Only
+/** `foldrun <verb>` → `koder <verb>` (`cloudagent <verb>` in the cloudagent package), `foldrun code` → `koder`, in text a person reads (help). Only
  *  real verbs: "foldrun's models" and "foldrun.io" stay. */
 export function asKoder(/** @type {string} */ text) {
   return text.replace(/\bfoldrun (code\b ?|[a-z][a-z0-9-]*)/g, (m, word) => {
-    if (word.startsWith("code")) return word === "code" ? "koder" : "koder ";
-    return PLATFORM_VERBS.has(word) ? `koder ${word}` : m;
+    if (word.startsWith("code")) return word === "code" ? CMD : `${CMD} `;
+    return PLATFORM_VERBS.has(word) ? `${CMD} ${word}` : m;
   });
 }

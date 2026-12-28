@@ -42,11 +42,16 @@ import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, fo
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { BRAND_APIS, DASHBOARDS, FRONTS, apiOf, routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount, projectRequestFor } from "./api-shapes.mjs";
-import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS, gatewayExe, editOurSettings, readOwnership, dropOwnership, ownedBy, realFile, refreshDue, noteLogin, lastLogin } from "./claude-route.mjs";
+import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, CLOUDAGENT_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS, gatewayExe, editOurSettings, readOwnership, dropOwnership, ownedBy, realFile, refreshDue, noteLogin, lastLogin } from "./claude-route.mjs";
 
-/** The status line's command: koder's, unless another program called koder comes first on PATH — then
- *  foldrun's, which still works and is still ours (Codex). */
+/** foldrun typed as foldrun for foldrun: the other brand's command is no business of this person's (28 Dec 2026). */
+const plainFoldrun = () => !IS_CLOUDAGENT && !runsAsKoder() && wordsBrand().id === "foldrun";
+/** The status line's command: the cloudagent package's is always `cloudagent`, foldrun typed as foldrun writes
+ *  `foldrun` (28 Dec 2026); for CloudAgent on a foldrun package from before the split koder's, unless another
+ *  program called koder comes first on PATH — then foldrun's, which still works and is still ours (Codex). */
 function statusLineCommand() {
+  if (IS_CLOUDAGENT) return CLOUDAGENT_STATUS_LINE_COMMAND;
+  if (plainFoldrun() && foldrunRuns()) return OLD_STATUS_LINE_COMMAND;
   // As before FOL-777: koder's when ours and new enough; else foldrun's when a koder is there or any foldrun is on
   // PATH (a version manager's shim too, Codex); else koder's.
   if (koderUsable()) return STATUS_LINE_COMMAND;
@@ -58,6 +63,7 @@ function statusLineCommand() {
 /** The status line's command as printed: foldrun's, when chosen, passes CloudAgent's words as written (Codex). */
 const shownCommand = (/** @type {string} */ cmd) => (cmd.startsWith("foldrun ") ? keepLiteral(cmd, wordsBrand()) : cmd);
 const shownStatusLine = () => shownCommand(statusLineCommand());
+import { CLOUDAGENT_COMMAND, IS_CLOUDAGENT, PACKAGE, agentName, typedAsKoder } from "./package.mjs";
 import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -3226,9 +3232,9 @@ const CLI_VERSION = (() => {
   }
 })();
 // koder's name and home on every request it makes, after the CLI's own (FOL-415): what servers already match stays first.
-const USER_AGENT = `foldrun-cli/${CLI_VERSION} (koder from foldrun.io; +https://foldrun.io)`;
+const USER_AGENT = `foldrun-cli/${CLI_VERSION} (${IS_CLOUDAGENT ? "cloudagent from cloudagent.ir; +https://cloudagent.ir" : "foldrun from foldrun.io; +https://foldrun.io"})`;
 /** The name koder gives itself to MCP servers (clientInfo, FOL-415). */
-const KODER_MCP_CLIENT = { name: "koder", version: CLI_VERSION, title: "koder from foldrun.io" };
+const KODER_MCP_CLIENT = { name: PACKAGE, version: CLI_VERSION, title: IS_CLOUDAGENT ? "cloudagent from cloudagent.ir" : "foldrun from foldrun.io" };
 
 /**
  * The CLI's default HTTP API contract for `Foldrun-Version`.
@@ -5119,7 +5125,8 @@ const streamExe = () => (foldrunWords() ? "foldrun" : foldrunNeeded() ? keepStre
 /** In `brandId`'s words (the computer's, or a session's own, Codex). */
 const ownExe = (brandId = (streamWords() ?? wordsBrand()).id) => (brandId === "foldrun" ? "foldrun" : foldrunNeeded() ? keepData("foldrun") : thisCopy() ? keepData(thisCopy()) : "foldrun");
 function koderFrom(/** @type {any} */ flags = {}) {
-  return `koder from ${brandNow(flags).site}`;
+  const b = brandNow(flags);
+  return `${b.id === "foldrun" && !runsAsKoder() ? "foldrun" : CLOUDAGENT_COMMAND} from ${b.site}`;
 }
 
 /** foldrun code's header: a framed panel, its title in the brand sweep. */
@@ -8559,7 +8566,7 @@ async function doctor(flags) {
   line(true, "cli", `foldrun ${CLI_VERSION}  ${c.dim(fileURLToPath(new URL("..", import.meta.url)))}`);
   {
     const k = koderLine();
-    line(k.ok, "koder", k.text);
+    if (!plainFoldrun()) line(k.ok, CLOUDAGENT_COMMAND, k.text);
   }
   line(true, "files", homeLayoutLine());
   try {
@@ -8571,7 +8578,7 @@ async function doctor(flags) {
   }
   // Set or unset, never the value: two of these are a key and a proxy URL
   // that may carry one.
-  line(true, "env", ["FOLDRUN_URL", "KODER_SITE", "FOLDRUN_TOKEN", "FOLDRUN_TIMEOUT", "HTTPS_PROXY"].map((v) => (process.env[v] ? `${v} set` : c.dim(`${v} unset`))).join(" · "));
+  line(true, "env", ["FOLDRUN_URL", ...(plainFoldrun() ? [] : ["KODER_SITE"]), "FOLDRUN_TOKEN", "FOLDRUN_TIMEOUT", "HTTPS_PROXY"].map((v) => (process.env[v] ? `${v} set` : c.dim(`${v} unset`))).join(" · "));
   // What on this computer would get in the way, with the fix (FOL-481).
   const { localFaults, causeOf, causeOfStatus, clockSkewSeconds } = await import("./net-causes.mjs");
   const fixLine = (/** @type {{ fix: string }} */ f) => console.log(`  ${" ".repeat(12)}${c.dim("fix:")} ${f.fix}`);
@@ -14619,7 +14626,7 @@ async function sessionsCmd(positional, flags, layout) {
       // answers from the end of its transcript instead.
       if (flags.ask !== true) {
         if (peer.kind !== "claude") throw new Error("Codex has no hook to hand it a message: use --ask to ask about it from its transcript");
-        deliverToPeer("claude", found.id, text, from ?? "koder");
+        deliverToPeer("claude", found.id, text, from ?? agentName().replace(" ", "-"));
         console.log(`\n  ${c.green("✓")} ${c.white(`claude:${found.id.slice(0, 8)}`)} ${c.dim("— left for the session; it reads it with its next prompt (needs `foldrun sessions hook install` once). --ask answers from its transcript now")}\n`);
         return 0;
       }
@@ -14627,7 +14634,7 @@ async function sessionsCmd(positional, flags, layout) {
       const token = tokenFor(url, { ...flags, quiet: true });
       if (typeof me?.modelsUrl !== "string" || !me.modelsUrl || !me?.actor?.modelAccess) throw new Error("this sign-in has no model access — run `foldrun login` with model access ticked");
       const got = await askPeer({ kind: peer.kind, ...found }, text, {
-        from: from ?? "koder",
+        from: from ?? agentName().replace(" ", "-"),
         call: async (req) => {
           const res = await fetch(`${me.modelsUrl.replace(/\/+$/, "")}/v1/messages`, { method: "POST", headers: { "content-type": "application/json", "anthropic-version": "2023-06-01", authorization: `Bearer ${token}` }, body: JSON.stringify(req), signal: AbortSignal.timeout(120_000) });
           return res.json().catch(() => ({ error: { message: `the models answered ${res.status}` } }));
@@ -23203,7 +23210,13 @@ every path as snapshot/….
   ran to check it.
 `;
 
-export const CODER_AGENT = CODER_AGENT_BEFORE_ORGANIZATION.replace("this account's own instructions", "this organization's own instructions");
+/** As made until 28 Dec 2026: its marks named koder on both brands. */
+export const CODER_AGENT_BEFORE_PACKAGES = CODER_AGENT_BEFORE_ORGANIZATION.replace("this account's own instructions", "this organization's own instructions");
+export const CODER_AGENT = CODER_AGENT_BEFORE_PACKAGES.replace("Co-Authored-By: koder", "Co-Authored-By: foldrun")
+  .replace('alt="koder"> Generated with [koder]', 'alt="foldrun"> Generated with [foldrun]')
+  .replace("(koder's mark, FOL-415: take these lines out of this file to\n  leave it off.)", "(Take these lines out of this file to leave the mark off.)");
+/** The same agent in the words of the brand whose person makes it: the file is theirs to read. */
+const coderAgent = () => brandWords(CODER_AGENT, brandNow());
 
 /** Exact released coder prompts, used to upgrade files that the person never edited. */
 const CODER_AGENT_24NOV = `---
@@ -23264,7 +23277,7 @@ every path as snapshot/….
 `;
 /** The coder as foldrun code made it until 6 Dec 2026: `model: default`, a word core no longer reads (FOL-753). */
 const CODER_AGENT_6DEC = CODER_AGENT_BEFORE_ORGANIZATION.replace("\nmodel: sonnet\n", "\nmodel: default\n");
-export const CODER_AGENTS_BEFORE = [CODER_AGENT_24NOV, CODER_AGENT_27NOV, CODER_AGENT_6DEC, CODER_AGENT_BEFORE_ORGANIZATION];
+export const CODER_AGENTS_BEFORE = [CODER_AGENT_24NOV, CODER_AGENT_27NOV, CODER_AGENT_6DEC, CODER_AGENT_BEFORE_ORGANIZATION, CODER_AGENT_BEFORE_PACKAGES];
 
 /** `foldrun code` needs its agent in the project; offers to make `coder`. */
 /**
@@ -23312,7 +23325,7 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
       try {
         const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source?path=${encodeURIComponent("agents/coder/agent.md")}`);
         if (CODER_AGENTS_BEFORE.includes(got?.content) && typeof got.sha256 === "string") {
-          await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: CODER_AGENT, message: "foldrun code: the coder brought up to date (model by family; the person's language; koder's mark)", ifMatch: got.sha256 }) });
+          await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: coderAgent(), message: "foldrun code: the coder brought up to date (model by family; the person's language; koder's mark)", ifMatch: got.sha256 }) });
         } else if (typeof got?.content === "string" && typeof got.sha256 === "string") {
           // A coder a person edited keeps their edits; only a model: on a
           // retired tier word (fast, default, max) is moved to its family,
@@ -23368,7 +23381,7 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
   try {
     await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, {
       method: "PUT",
-      body: JSON.stringify({ path: "agents/coder/agent.md", content: CODER_AGENT, message: "foldrun code: the coder agent", ifMatch: null }),
+      body: JSON.stringify({ path: "agents/coder/agent.md", content: coderAgent(), message: "foldrun code: the coder agent", ifMatch: null }),
     });
   } catch (err) {
     if (err instanceof HttpError && err.status === 409) {
@@ -24970,7 +24983,7 @@ async function doctorBlock(/** @type {any} */ s, /** @type {string} */ url, /** 
   lines.push(ok("foldrun", `${CLI_VERSION}`));
   {
     const k = koderLine();
-    if (!k.ok) lines.push(bad("koder", plainText(k.text)));
+    if (!k.ok && !plainFoldrun()) lines.push(bad(CLOUDAGENT_COMMAND, plainText(k.text)));
   }
   const git = spawnSync("git", ["--version"], { encoding: "utf8" });
   lines.push(git.status === 0 ? ok("git", String(git.stdout).trim().replace(/^git version /, "")) : bad("git", "not found — the cloud, /diff, /review and /undo patch need it"));
@@ -28934,12 +28947,19 @@ function planLabelOf(/** @type {string} */ name) {
 /** The engine's tools that change files, by the path they name. */
 const FILE_CHANGES = new Set(["Write", "Edit", "MultiEdit"]);
 
-/** The folder koder works in when it is started in the home folder. */
-export const KODER_HOME_FOLDER = "koder";
+/** The folder in the home folder the coding agent works in when it is started there: named after the package;
+ *  ~/koder, its name before there were two packages, while it is there (the person's work is in it) or was typed. */
+export function homeWorkFolder(home = os.homedir()) {
+  let old = false;
+  try {
+    old = fs.statSync(path.join(home, "koder")).isDirectory();
+  } catch {}
+  return old || (typedAsKoder() && !IS_CLOUDAGENT) ? "koder" : PACKAGE;
+}
 
 /** Where a session started in `dir` works. The home folder holds foldrun's
  *  sign-in (~/.foldrun), which the agent must never read, and the sandbox will
- *  not take it as its folder: a person at a terminal is moved to ~/koder (made
+ *  not take it as its folder: a person at a terminal is moved to that folder (made
  *  if missing) and told so; a script is refused with the same way out. Any
  *  other folder that holds the sign-in (FOLDRUN_HOME inside a project) is
  *  refused at the first turn, as before. (28 Nov 2026: a tester ran `koder`
@@ -28950,14 +28970,15 @@ export function homeFolderChoice(/** @type {string} */ dir, /** @type {boolean} 
   if (real(dir) !== home) return dir;
   const creds = real(credentialsDir());
   if (!(creds === home || insideFolder(home, creds))) return dir;
-  const to = path.join(home, KODER_HOME_FOLDER);
-  if (!atTerminal) throw new Error(`this is your home folder, which holds foldrun's sign-in (${homeTilde(credentialsDir())}) — run from a project folder, e.g. mkdir -p ~/${KODER_HOME_FOLDER} && cd ~/${KODER_HOME_FOLDER}`);
-  if (fs.existsSync(to) && !fs.statSync(to).isDirectory()) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${KODER_HOME_FOLDER} is a file — cd into a project folder and run koder there`);
+  const own = homeWorkFolder(home);
+  const to = path.join(home, own);
+  if (!atTerminal) throw new Error(`this is your home folder, which holds foldrun's sign-in (${homeTilde(credentialsDir())}) — run from a project folder, e.g. mkdir -p ~/${own} && cd ~/${own}`);
+  if (fs.existsSync(to) && !fs.statSync(to).isDirectory()) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${own} is a file — cd into a project folder and run koder there`);
   fs.mkdirSync(to, { recursive: true });
-  // ~/koder must be a folder of its own: not a link back to the home folder, nor one holding the sign-in (Codex).
+  // It must be a folder of its own: not a link back to the home folder, nor one holding the sign-in (Codex).
   const lands = real(to);
-  if (lands === home || lands === creds || insideFolder(lands, creds)) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${KODER_HOME_FOLDER} leads back to it — cd into a project folder and run koder there`);
-  console.log(`  ${c.grey("◆")} ${c.dim(sessionWords(`your home folder holds foldrun's sign-in, so koder works in ~/${sayData(KODER_HOME_FOLDER)} — cd into a project to work on it`))}`);
+  if (lands === home || lands === creds || insideFolder(lands, creds)) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${own} leads back to it — cd into a project folder and run koder there`);
+  console.log(`  ${c.grey("◆")} ${c.dim(sessionWords(`your home folder holds foldrun's sign-in, so koder works in ~/${sayData(own)} — cd into a project to work on it`))}`);
   return to;
 }
 
@@ -32312,7 +32333,7 @@ async function codeLocalTurn(s, text) {
     // passed on, so the rewritten call still meets the question and the walls below as if the agent had sent it.
     // Not in a /plan turn: it promises nothing is changed or run, and a hook is a program (Codex).
     const ownHooks = !idle && !s.planOnly && mayHaveHooks(s.dir) ? await hooksModule() : null;
-    if (ownHooks) await hooksWaitingNote(s, (line) => (s.headless ? process.stderr.write(`koder: ${line}\n`) : said(() => console.log(`  ${c.grey(line)}`))));
+    if (ownHooks) await hooksWaitingNote(s, (line) => (s.headless ? process.stderr.write(`${agentName()}: ${line}\n`) : said(() => console.log(`  ${c.grey(line)}`))));
     const hookLines = (/** @type {string[]} */ lines) => {
       for (const l of lines) said(() => console.log(`  ${c.grey("hook")} ${c.white(plainText(l))}`));
     };
@@ -34605,7 +34626,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           // `/<skill> …` as the task: the skill's text, filled, and its tool limits for this turn (FOL-799).
           const slashTurn = await scriptSlashTurn(dir, asTyped(task), "local", s.context, Array.isArray(s.extraDirs) ? s.extraDirs : [], s);
           if (slashTurn && "message" in slashTurn) {
-            process.stderr.write(`koder: ${plainText(slashTurn.file)}\n`);
+            process.stderr.write(`${agentName()}: ${plainText(slashTurn.file)}\n`);
             if (slashTurn.limit) /** @type {any} */ (s).skillLimit = slashTurn.limit;
           }
           // `\/name` sends a line that starts with /, as at the prompt (Codex).
@@ -34614,7 +34635,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             if (slashTurn && "refuse" in slashTurn) {
               s.lastTurnWhy = slashTurn.refuse;
               delete s.turnOk;
-              process.stderr.write(`koder: ${slashTurn.refuse}\n`);
+              process.stderr.write(`${agentName()}: ${slashTurn.refuse}\n`);
             } else {
             // What other sessions sent, as a cloud --task turn does: shown, and in the turn only with
             // --include-messages — --yes is never consent to read them, nor to answer them (FOL-495; the round
@@ -34622,7 +34643,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             await localMessagesBlock(s);
             if (await resourceGate()) {
               // Your hooks (code-hooks.mjs) run in a script's turn too: the ones you said yes to; what they say goes to stderr.
-              const toStderr = (/** @type {string} */ line) => void process.stderr.write(`koder: ${line}\n`);
+              const toStderr = (/** @type {string} */ line) => void process.stderr.write(`${agentName()}: ${line}\n`);
               // Ctrl-C ends a hook that is running, and no turn starts after it (Codex).
               const hookStop = new AbortController();
               const endHooks = () => hookStop.abort();
@@ -34668,7 +34689,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         } else {
           const slashTurn = await scriptSlashTurn(dir, asTyped(task), "cloud", s.context, [], s);
           if (slashTurn && "refuse" in slashTurn) {
-            process.stderr.write(`koder: ${slashTurn.refuse}\n`);
+            process.stderr.write(`${agentName()}: ${slashTurn.refuse}\n`);
             if (machine) emit({ type: "result", schema: 1, status: "failed", is_error: true, error: slashTurn.refuse, session_id: s.context, where: "cloud" });
             code = 1;
             break;
@@ -34753,7 +34774,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // (which sets its own): one push, one pop, however often /theme box is toggled (Codex).
   let tabTitled = false;
   const titleable = process.stdout.isTTY && process.env.TERM !== "dumb";
-  const tabTitle = () => `koder · ${plainText(s.shared ? `${s.shared.account}/${s.shared.project}` : String(ws))}`;
+  const tabTitle = () => `${agentName()} · ${plainText(s.shared ? `${s.shared.account}/${s.shared.project}` : String(ws))}`;
   const retitle = () => {
     if (tabTitled) writeTitle(tabTitle(), { push: false });
   };
@@ -36394,7 +36415,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const prefs = readCodePrefs();
       if (!want) say(`koder's mark is ${prefs.attribution === false ? "off" : "on"} · /status attribution ${prefs.attribution === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, attribution: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
-      else say(want === "on" ? `koder's mark on — commits end with ${KODER_TRAILER}, pull requests and issues with a "Generated with koder from ${brandNow().site}" line, from the next turn` : "koder's mark off — for you, in every folder, from the next turn");
+      else say(want === "on" ? `${agentName()}'s mark on — commits end with ${KODER_TRAILER}, pull requests and issues with a "Generated with foldrun from ${brandNow().site}" line, from the next turn` : "koder's mark off — for you, in every folder, from the next turn");
       continue;
     }
     if (name === "#theme" && /^jobs(\s|$)/i.test(rest)) {
@@ -45705,7 +45726,7 @@ export async function run(command, positional, flags, workspace, layout) {
     case "open":
       return openCmd(positional, flags);
     default:
-      throw new Error(`unknown command "${command}" — try \`${keepData(runsAsKoder() ? "koder --help" : "foldrun --help")}\``);
+      throw new Error(`unknown command "${command}" — try \`${keepData(runsAsKoder() ? `${CLOUDAGENT_COMMAND} --help` : "foldrun --help")}\``);
   }
 }
 

@@ -25,6 +25,8 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { foldrunDirs } from "./dirs.mjs";
+import { IS_CLOUDAGENT, ownFile } from "./package.mjs";
+import { brandOfSite, brandOfUrl, cloudagentApart } from "./site.mjs";
 
 /**
  * Where the sign-in, the keys and everything foldrun keeps for itself live:
@@ -74,7 +76,45 @@ export function readCredentials(env = process.env) {
   if (!current && raw.default) {
     current = names.find((n) => normaliseUrl(profiles[n].url) === normaliseUrl(raw.default)) ?? null;
   }
-  return { current: current ?? names[0] ?? null, profiles };
+  return { current: ownCurrent(current ?? names[0] ?? null, profiles, env), profiles };
+}
+
+/** The brand a profile belongs to: the one the server named at its sign-in, else its address's; null: neither
+ *  (a platform of the person's own). */
+const brandOfProfile = (/** @type {any} */ p) => (p?.brand === "foldrun" || p?.brand === "cloudagent" ? p.brand : brandOfUrl(p?.url));
+
+/** profile.cloudagent.json: the account the cloudagent package acts as. The accounts themselves are one file for
+ *  both packages (a sign-in moves over by itself); which one a bare command uses is each package's own, or
+ *  `cloudagent use x` would change what `foldrun deploy` deploys to. */
+const ownCurrentFile = (env = process.env) => path.join(foldrunDirs(env).state, ownFile("profile.json", "cloudagent"));
+
+/**
+ * The account a bare command of THIS package uses, given the one the shared file names. cloudagent: the one it
+ * recorded; else the shared one unless it is foldrun's; else its newest CloudAgent account; else none (sign in).
+ * foldrun: the shared one, but no CloudAgent account once the cloudagent package looks after those.
+ */
+function ownCurrent(/** @type {string | null} */ shared, /** @type {Record<string, any>} */ profiles, env = process.env) {
+  const newest = (/** @type {(p: any) => boolean} */ fits) =>
+    Object.keys(profiles).filter((n) => fits(profiles[n])).sort((a, b) => String(profiles[a].loggedInAt ?? "").localeCompare(String(profiles[b].loggedInAt ?? ""))).at(-1) ?? null;
+  if (IS_CLOUDAGENT) {
+    try {
+      const own = JSON.parse(fs.readFileSync(ownCurrentFile(env), "utf8")).current;
+      if (typeof own === "string" && profiles[own]) return own;
+    } catch {}
+    if (shared && (brandOfProfile(profiles[shared]) !== "foldrun" || (!profiles[shared].brand && legacySite(env) === "cloudagent"))) return shared;
+    return newest((p) => brandOfProfile(p) === "cloudagent");
+  }
+  if (!shared || brandOfProfile(profiles[shared]) !== "cloudagent" || !cloudagentApart(env)) return shared;
+  return newest((p) => brandOfProfile(p) !== "cloudagent");
+}
+
+/** The site a foldrun package of before the split saved: whose computer this was. */
+function legacySite(env = process.env) {
+  try {
+    return brandOfSite(JSON.parse(fs.readFileSync(path.join(foldrunDirs(env).config, "site.json"), "utf8")).site);
+  } catch {
+    return null;
+  }
 }
 
 /** A name nobody is using: the account, else the account and the host —
@@ -260,6 +300,16 @@ function sweepClaims(lock) {
 }
 
 function write(current, profiles) {
+  if (IS_CLOUDAGENT) {
+    const own = ownCurrentFile();
+    fs.mkdirSync(path.dirname(own), { recursive: true, mode: 0o700 });
+    const beside = `${own}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(beside, JSON.stringify({ current }) + "\n", { mode: 0o600 });
+    fs.renameSync(beside, own);
+    // The shared choice is foldrun's: kept, unless there is none.
+    const shared = readRaw().current;
+    current = shared && profiles[shared] ? shared : current;
+  }
   // The old shape goes on being written for the newest profile on each URL,
   // so a machine that moves between CLI versions is not signed out by the
   // move. It is a mirror, never the source.

@@ -1,0 +1,49 @@
+// Which of the two npm packages this copy is (owner, 28 Dec 2026: "two CLIs"; foldrun-infra
+// docs/cloudagent-koder-plan.md §2). One source, two packages at one version:
+//
+//   foldrun     package.json as committed: the `foldrun` command, foldrun.io.
+//   cloudagent  the same files under another package.json (scripts/brand-package.mjs): the `cloudagent`
+//               command and its alias `koder`, cloudagent.ir.
+//
+// The package's own name is the only thing that tells them apart at run time. This file imports nothing of
+// ours: everything else may import it.
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** The two package names, which are also their folders under node_modules. */
+export const PACKAGES = Object.freeze(/** @type {const} */ (["foldrun", "cloudagent"]));
+/** @typedef {typeof PACKAGES[number]} PackageName */
+
+const manifest = (/** @type {string} */ root) => {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+    return j && typeof j === "object" ? j : {};
+  } catch {
+    return {};
+  }
+};
+
+/** The package installed at `root`; anything that is not cloudagent's reads as foldrun's (as before there were two). @returns {PackageName} */
+export const packageAt = (/** @type {string} */ root) => (manifest(root).name === "cloudagent" ? "cloudagent" : "foldrun");
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+/** This copy's package. */
+export const PACKAGE = packageAt(ROOT);
+export const IS_CLOUDAGENT = PACKAGE === "cloudagent";
+
+/** The command CloudAgent's people type here: `cloudagent` from its own package; `koder` from a foldrun package
+ *  that installed that command (every install before the split), where `cloudagent` does not exist. */
+export const CLOUDAGENT_COMMAND = IS_CLOUDAGENT ? "cloudagent" : "koder";
+
+/** Whether this process was typed as CloudAgent's command (bin/koder.mjs says so on globalThis). */
+export const typedAsKoder = () => /** @type {any} */ (globalThis)[Symbol.for("foldrun.entry")] === "koder";
+
+/** The coding agent's name where text is not passed through brandWords (a script's stderr, a window's badge):
+ *  this package's word for it. */
+export const agentName = () => (IS_CLOUDAGENT ? "cloudagent" : typedAsKoder() ? "koder" : "foldrun code");
+
+/** A file of this package's own in a folder both packages use (~/.foldrun): foldrun's keeps the name it always
+ *  had, cloudagent's says whose it is ("site.json" → "site.cloudagent.json"). */
+export const ownFile = (/** @type {string} */ name, /** @type {PackageName} */ pkg = PACKAGE) => (pkg === "cloudagent" ? name.replace(/\.json$/, ".cloudagent.json") : name);

@@ -1,12 +1,14 @@
-// Which site this computer belongs to — foldrun (foldrun.io) or CloudAgent (cloudagent.ir) — without
-// asking the person (owner, 4 Dec 2026; foldrun-infra/docs/cloudagent-koder-plan.md §3). One `koder` serves
-// both; only the platform it signs in to and the name it shows differ. First answer wins:
+// Which site this program belongs to — foldrun (foldrun.io) or CloudAgent (cloudagent.ir) — without asking
+// the person (foldrun-infra/docs/cloudagent-koder-plan.md §3). Since 28 Dec 2026 each brand has a package of
+// its own (src/package.mjs), so the package answers where a guess used to. First answer wins:
 //
 //   1. KODER_SITE (foldrun.io | cloudagent.ir), for scripts and CI. FOLDRUN_URL, when set, still names a
 //      platform outright and wins over all of this (the callers read it first).
-//   2. The saved site: site.json in foldrun's config folder (src/dirs.mjs), written by the installer
-//      (scripts/install.sh) or by the last sign-in.
-//   3. A silent guess when nothing is set: foldrun.io unreachable and CloudAgent's API reachable →
+//   2. The saved site, in the config folder (src/dirs.mjs), written by the installer or by the last sign-in:
+//      site.json for the foldrun package, site.cloudagent.json for the cloudagent one, so both on one
+//      computer keep their own answer (savedElsewhere below).
+//   3. The package: cloudagent → cloudagent.ir, foldrun → foldrun.io. Its words are the package's too.
+//      Only `koder` from a foldrun package (every CloudAgent install before the split) still guesses: foldrun.io unreachable and CloudAgent's API reachable →
 //      cloudagent.ir; else the time zone Asia/Tehran or a Persian system language → cloudagent.ir; else
 //      foldrun.io.
 //   4. After a sign-in, the server's word about the team's home brand corrects it (saved for next time).
@@ -23,14 +25,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { foldrunDirs } from "./dirs.mjs";
 import { BRAND_APIS, DASHBOARDS, FRONTS, askVersion, originOf } from "./routes.mjs";
+import { CLOUDAGENT_COMMAND, IS_CLOUDAGENT, ownFile, typedAsKoder } from "./package.mjs";
 
 /** What a person reads for each brand (plan §4's table). Protocol names a CloudAgent person never types
  *  (the Foldrun-Version header, rule ids, files under the config folder) stay as they are; the ones they do
  *  type have koder's names (KODER_TOKEN, KODER_URL: src/brand-words.mjs). `install` is how the brand
- *  installs koder; `support` where its people ask (CloudAgent's contact page until it has a mailbox). */
+ *  installs its CLI and `command` what its people type here; `support` where its people ask (CloudAgent's contact page until it has a mailbox). */
 export const BRANDS = Object.freeze({
-  foldrun: Object.freeze({ id: "foldrun", name: "foldrun", site: "foldrun.io", home: "https://foldrun.io", dashboard: "https://dash.foldrun.io", docs: "https://docs.foldrun.io", support: "hello@foldrun.io", install: "npm i -g foldrun@latest" }),
-  cloudagent: Object.freeze({ id: "cloudagent", name: "CloudAgent", site: "cloudagent.ir", home: "https://cloudagent.ir", dashboard: "https://dash.cloudagent.ir", docs: "https://docs.cloudagent.ir", support: "https://cloudagent.ir/contact", install: "curl -fsSL https://cloudagent.ir/install.sh | sh" }),
+  foldrun: Object.freeze({ id: "foldrun", name: "foldrun", command: "foldrun", site: "foldrun.io", home: "https://foldrun.io", dashboard: "https://dash.foldrun.io", docs: "https://docs.foldrun.io", support: "hello@foldrun.io", install: "npm i -g foldrun@latest" }),
+  cloudagent: Object.freeze({ id: "cloudagent", name: "CloudAgent", command: CLOUDAGENT_COMMAND, site: "cloudagent.ir", home: "https://cloudagent.ir", dashboard: "https://dash.cloudagent.ir", docs: "https://docs.cloudagent.ir", support: "https://cloudagent.ir/contact", install: "curl -fsSL https://cloudagent.ir/install.sh | sh" }),
 });
 
 /** @typedef {keyof typeof BRANDS} BrandId */
@@ -88,14 +91,30 @@ export function keyMayMove(/** @type {unknown} */ from, /** @type {unknown} */ t
 
 // ------------------------------------------------------------- the saved site
 
-/** site.json in the config folder: what the installer or the last sign-in said. */
-export const siteFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).config), "site.json");
+/** This package's saved site in the config folder: what the installer or the last sign-in said. */
+export const siteFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).config), ownFile("site.json"));
+
+/** The brand of this package: where it signs in, and whose words it prints, when nothing else says. @returns {BrandId} */
+export const homeSite = () => (IS_CLOUDAGENT ? "cloudagent" : "foldrun");
+
+/**
+ * Whether the cloudagent package looks after CloudAgent on this computer (it saved a site or an account of its
+ * own): then what a foldrun install from before the split saved about CloudAgent is that package's business,
+ * and `foldrun` is foldrun's again. Never for `koder` typed or started by its path (Claude Desktop's settings
+ * hold such paths): that is still CloudAgent's.
+ */
+export function cloudagentApart(env = process.env) {
+  if (IS_CLOUDAGENT || typedAsKoder()) return false;
+  const d = foldrunDirs(env);
+  return fs.existsSync(path.join(path.resolve(d.config), ownFile("site.json", "cloudagent"))) || fs.existsSync(path.join(path.resolve(d.state), ownFile("profile.json", "cloudagent")));
+}
 
 /** The saved site, or null when there is none or it cannot be read. @returns {{ brand: BrandId, by: string, at?: string } | null} */
 export function readSavedSite(env = process.env) {
   try {
     const j = JSON.parse(fs.readFileSync(siteFile(env), "utf8"));
     const brand = brandOfSite(j?.site);
+    if (brand === "cloudagent" && cloudagentApart(env)) return null;
     return brand ? { brand, by: typeof j.by === "string" ? j.by : "?", ...(typeof j.at === "string" ? { at: j.at } : {}) } : null;
   } catch {
     return null;
@@ -132,7 +151,7 @@ export function recordInstall(o, env = process.env) {
   const brand = brandOfSite(o.site);
   if (!brand) throw new Error(`not a site koder knows: ${o.site}`);
   if (!saveSite(brand, "installer", env)) throw new Error(`could not write ${siteFile(env)}`);
-  const file = path.join(path.dirname(siteFile(env)), "install.json");
+  const file = path.join(path.dirname(siteFile(env)), ownFile("install.json"));
   const tmp = path.join(path.dirname(file), `.install.${process.pid}.${crypto.randomBytes(4).toString("hex")}`);
   fs.writeFileSync(tmp, JSON.stringify({ source: o.source, prefix: path.resolve(o.prefix), version: o.version, at: new Date().toISOString() }) + "\n", { mode: 0o600, flag: "wx" });
   fs.renameSync(tmp, file);
@@ -307,13 +326,13 @@ export function envSite(env = process.env) {
  * The site, in the order above (FOLDRUN_URL aside: the callers read it first). `brand` is what is used —
  * always an open one; `wanted` is what was asked for when that was a brand not open yet.
  * @param {{ env?: NodeJS.ProcessEnv, guess?: boolean, apis?: Record<string, readonly string[]>, guesser?: typeof guessSite }} [o]
- * @returns {Promise<{ brand: BrandId, by: "KODER_SITE" | "saved" | "guess" | "default", why?: string, wanted?: BrandId }>}
+ * @returns {Promise<{ brand: BrandId, by: "KODER_SITE" | "saved" | "package" | "guess" | "default", why?: string, wanted?: BrandId }>}
  */
 export async function resolveSite(o = {}) {
   const env = o.env ?? process.env;
   /** @type {Apis} */
   const apis = o.apis ?? OWN_APIS;
-  const pick = (/** @type {BrandId} */ b, /** @type {"KODER_SITE" | "saved" | "guess" | "default"} */ by, /** @type {string} */ why = "") => {
+  const pick = (/** @type {BrandId} */ b, /** @type {"KODER_SITE" | "saved" | "package" | "guess" | "default"} */ by, /** @type {string} */ why = "") => {
     const u = usable(b, apis);
     return { brand: u, by, ...(why ? { why } : {}), ...(u !== b ? { wanted: b } : {}) };
   };
@@ -321,7 +340,9 @@ export async function resolveSite(o = {}) {
   if (fromEnv) return pick(fromEnv, "KODER_SITE");
   const saved = readSavedSite(env);
   if (saved) return pick(saved.brand, "saved", `saved by the ${saved.by}`);
+  if (IS_CLOUDAGENT) return pick("cloudagent", "package");
   if (o.guess === false) return pick("foldrun", "default");
+  if (!typedAsKoder()) return pick("foldrun", "package");
   const g = await (o.guesser ?? guessSite)({ apis });
   return pick(g.brand, "guess", g.why);
 }
@@ -334,16 +355,17 @@ export function envSiteUrl(env = process.env) {
   return b ? platformOf(knownLive(usable(b), env) ? b : "foldrun") : undefined;
 }
 
-/** The brand whose words koder prints, offline: KODER_SITE, else the saved site (the installer's, or the
+/** The brand whose words this program prints, offline: CloudAgent's package always CloudAgent's; foldrun's, KODER_SITE, else the saved site (the installer's, or the
  *  last sign-in's home brand), else the platform Claude Code runs this on, else foldrun. A brand not open in this
  *  release reads as foldrun. */
 export function wordsBrand(env = process.env) {
+  if (IS_CLOUDAGENT) return { ...BRANDS.cloudagent, live: knownLive("cloudagent", env) };
   /** @type {BrandId | null} */
   let b = null;
   try {
     b = envSite(env);
   } catch {}
-  b ??= readSavedSite(env)?.brand ?? brandOfUrl(env.ANTHROPIC_BASE_URL);
+  b ??= readSavedSite(env)?.brand ?? (cloudagentApart(env) ? null : brandOfUrl(env.ANTHROPIC_BASE_URL));
   const u = usable(b);
   return u === "foldrun" ? BRANDS.foldrun : { ...BRANDS[u], live: knownLive(u, env) };
 }
@@ -354,6 +376,7 @@ export function wordsBrand(env = process.env) {
  * @param {unknown} url @param {unknown} [profileBrand]
  */
 export function shownBrand(url, profileBrand, env = process.env) {
+  if (IS_CLOUDAGENT) return BRANDS.cloudagent;
   if (typeof profileBrand === "string" && profileBrand in BRANDS) return BRANDS[/** @type {BrandId} */ (profileBrand)];
   const byUrl = brandOfUrl(url);
   if (byUrl) return BRANDS[byUrl];

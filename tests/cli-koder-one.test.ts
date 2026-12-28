@@ -284,12 +284,19 @@ test("the guess: foldrun.io down and CloudAgent up, a Tehran clock or a Persian 
   assert.equal((await guessSite({ apis: open, probe: up(["https://api.foldrun.io"]), hints: { tz: "UTC", langs: ["fr_FR", "en"] } })).brand, "foldrun");
 });
 
-test("the order: KODER_SITE, then the saved site, then the guess; a closed brand lands on foldrun", async () => {
+test("the order: KODER_SITE, then the saved site, then the package; koder from before the split still guesses; a closed brand lands on foldrun", async () => {
   const home = tmp("koder-site-");
   try {
     const env = { FOLDRUN_HOME: home } as NodeJS.ProcessEnv;
     const guesser = async () => ({ brand: "cloudagent" as const, why: "test" });
-    assert.deepEqual(await resolveSite({ env, apis: open, guesser }), { brand: "cloudagent", by: "guess", why: "test" });
+    assert.deepEqual(await resolveSite({ env, apis: open, guesser }), { brand: "foldrun", by: "package" });
+    const entry = Symbol.for("foldrun.entry"), g = globalThis as any, was = g[entry];
+    g[entry] = "koder";
+    try {
+      assert.deepEqual(await resolveSite({ env, apis: open, guesser }), { brand: "cloudagent", by: "guess", why: "test" });
+    } finally {
+      g[entry] = was;
+    }
     assert.equal(readSavedSite(env), null);
     assert.ok(saveSite("foldrun", "installer", env));
     assert.equal(fs.statSync(path.join(home, "site.json")).mode & 0o777, 0o600);

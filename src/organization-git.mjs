@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { listProfiles } from "./credentials.mjs";
+import { IS_CLOUDAGENT } from "./package.mjs";
 
 export function repositoryUrl(profile) {
   if (!profile?.url || typeof profile.account !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(profile.account)) return null;
@@ -29,7 +30,7 @@ export function credential(operation, input) {
   return "username=git\npassword=" + profile.token + "\n\n";
 }
 
-const helper = (brand) => "!" + (brand === "cloudagent" ? "koder" : "foldrun") + " project repo credential";
+const helper = (brand) => "!" + (IS_CLOUDAGENT ? "cloudagent" : brand === "cloudagent" ? "koder" : "foldrun") + " project repo credential";
 // For this repository's address only: an empty helper first, or the computer's own (the macOS Keychain, Git Credential
 // Manager) is asked before ours and is handed the key to keep. Another remote in the folder keeps the computer's.
 /** @returns {[string, string][]} */

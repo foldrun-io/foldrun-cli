@@ -59,7 +59,7 @@ export const CLAUDE_COMMANDS = Object.freeze([
 
 /** In every skill koder writes, so a person's own is never taken for it. */
 export const SKILL_MARK = "<!-- written by koder: its setup may replace this file -->";
-const OURS = /^(?:koder|foldrun) gateway [a-z-]+ --hook$/;
+const OURS = /^(?:cloudagent|koder|foldrun) gateway [a-z-]+ --hook$/;
 const ourHook = (/** @type {any} */ h) => typeof h?.command === "string" && OURS.test(h.command);
 const plainObject = (/** @type {any} */ v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const there = (/** @type {string} */ f) => { try { fs.lstatSync(f); return true; } catch { return false; } };

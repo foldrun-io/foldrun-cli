@@ -1325,14 +1325,14 @@ stops and a worker finishing an agent's work never need a permit.
 - The whole install is at its cap: `503` with `code: "busy_install"`.
 - Both carry `Retry-After` (and `retry_after` in the body, seconds), and **nothing
   was started**, so the same request can be sent again as it was. The
-  [CLI](cli), koder and the dashboard do this by themselves: the CLI waits up to
+  [CLI](cli), foldrun code and the dashboard do this by themselves: the CLI waits up to
   `FOLDRUN_BUSY_WAIT` seconds (90; `0` asks once), says so, and reuses the same
   Idempotency-Key; the dashboard shows "busy, trying again".
 - The limits are the `admission.*` [settings](environment): two deploys and two
   run starts at once and four uploads per organization by default.
 ## Diagnostics: how your model calls went
 
-Every model call that goes through foldrun (koder, Claude Code, Claude
+Every model call that goes through foldrun (foldrun code, Claude Code, Claude
 Desktop, the Anthropic SDKs) is recorded for your organization as **counts and
 words only**: when, client and version, model, status, how long, tokens in and
 out, how many tools the request offered, how many tool calls the reply made,

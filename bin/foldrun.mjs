@@ -47,7 +47,6 @@
 //   foldrun eval trends    evals by change: each eval against its last run on a different commit
 //   foldrun agent run <name>  run one agent once on a platform, no flow
 //   foldrun code  [dir]     code with an agent in a sandbox on the platform: it gets the folder, you apply its patch
-//                           (koder is the short name: `koder [dir]` is `foldrun code [dir]`)
 //   foldrun tool test <name>  exercise one tool alone — no model, no run
 //   foldrun hook <verb>     ls / add / test / rm — your own code before and after every tool call and agent, and at a webhook's door
 //   foldrun deploy [dir]    push this account — or one workspace — into an installation
@@ -80,6 +79,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { privateGit } from "../src/folder-repo.mjs";
+import { CLOUDAGENT_COMMAND, IS_CLOUDAGENT, PACKAGE } from "../src/package.mjs";
 import { guardTerminal, exitDrained } from "../src/terminal.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -92,8 +92,8 @@ const ownVersion = () => {
   }
 };
 
-// Which program the person typed (owner, 15 Dec 2026: `foldrun` for foldrun, `koder` for CloudAgent, one
-// package; foldrun-infra/docs/cloudagent-koder-plan.md §2). bin/koder.mjs says so on globalThis —
+// Which program the person typed: `foldrun`, or CloudAgent's `cloudagent`/`koder` (a package each since 28 Dec
+// 2026, src/package.mjs; foldrun-infra/docs/cloudagent-koder-plan.md §2). bin/koder.mjs says so on globalThis —
 // in-process, so a newer staged copy this one hands over to below reads it too, and a command an agent
 // runs never inherits it. FOLDRUN_ENTRY=koder is the same word from a process koder starts again
 // (/update restart); taken out of the environment at once.
@@ -103,7 +103,7 @@ const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
 {
   const said = process.env.FOLDRUN_ENTRY;
   delete process.env.FOLDRUN_ENTRY;
-  if (said === "koder") /** @type {any} */ (globalThis)[ENTRY] = "koder";
+  if (said === "koder" || IS_CLOUDAGENT) /** @type {any} */ (globalThis)[ENTRY] = "koder";
   // Typed as foldrun. Said before the hand-over below, so a newer staged copy knows this
   // launcher is of this release or later — only a launcher from before says nothing at all (Codex).
   // Only the launcher says it: a staged copy handed over to keeps what its launcher said, or nothing.
@@ -138,6 +138,19 @@ const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
 // Everything below is in the `else` of the hand-over, not behind a top-level await that never settles: Node ends
 // such a process when nothing else is left (beforeExit, then this copy's exit), but Bun keeps it alive for ever
 // and never says beforeExit — a staged command that ended without process.exit() hung there.
+// `koder` of a foldrun package from before the split hands over to the cloudagent package once that is beside it
+// (src/move.mjs): as itself, not as a staged copy of the old one. Its folder is the launcher's, or this copy's.
+const beside = IS_CLOUDAGENT ? null : await import("../src/move.mjs").then((m) => {
+  const root = handedOverFrom && path.isAbsolute(handedOverFrom) ? handedOverFrom : path.resolve(HERE, "..");
+  const to = m.forwardTo(root);
+  const note = to && process.stderr.isTTY && process.argv.length < 4 ? m.movedNote(root) : null;
+  if (note) process.stderr.write(`  ${note}\n`);
+  return to;
+});
+if (beside) {
+  delete process.env.FOLDRUN_HANDED_OVER_FROM;
+  await import(pathToFileURL(beside).href);
+} else {
 const { selectStaged, HANDED_OVER, holdOwnVersion, pruneAtStart } = await import("../src/self-update.mjs");
 // On Bun a copy that was handed over to never hands over again (Codex): an active record that moved on meanwhile is
 // for the next start, and an old launcher on Bun would wait for ever behind a third copy that returned. Node goes on
@@ -197,9 +210,7 @@ if (legacyCode && process.argv[3] !== undefined) {
     await exitDrained(2);
   } else if (w === "code" && !folder) process.argv.splice(2, 1);
 }
-// The brand whose words this prints (src/site.mjs wordsBrand: KODER_SITE, else the saved site; offline).
-// One package, two names (owner, 15 Dec 2026: "we want foldrun users to keep using foldrun"): `foldrun`
-// stays foldrun's program and `koder` is CloudAgent's; nothing tells a foldrun person to change.
+// The brand whose words this prints (src/site.mjs wordsBrand: the package's, KODER_SITE, the saved site; offline).
 const { wordsBrand } = await import("../src/site.mjs");
 const { brandWords, brandStreams, ownWordsCommand, streamWords, keepData } = await import("../src/brand-words.mjs");
 let WORDS = wordsBrand();
@@ -297,6 +308,13 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
   }[r.did];
   const auto = autoUpdateSetting();
   console.log(`\n  ${String(say).replace(/[\u0000-\u001f\u007f-\u009f]/g, "")}${check ? `\n  auto-update is ${auto.on ? "on" : "off"} (foldrun update --auto on|off)` : ""}\n`);
+  // A CloudAgent install from before the split: the cloudagent package too, now (src/move.mjs).
+  if (!check && !IS_CLOUDAGENT) {
+    const { ownerRoot } = await import("../src/self-update.mjs");
+    const m = await (await import("../src/move.mjs")).moveToCloudagent({ root: ownerRoot(), current });
+    if (m.did === "moved") console.log(`  ${keepData("cloudagent")} ${m.version} is installed — ${keepData("koder")} goes on working as a second name for it\n`);
+    else if (m.did === "failed") console.log(`  the ${keepData("cloudagent")} command could not be installed yet (${keepData(m.error)}) — nothing changed; it is tried again tomorrow\n`);
+  }
   // updated: said now, not again at the next start.
   if (r.did === "updated") announcement(String(r.latest));
   await exitDrained(r.did === "failed" || r.did === "unreachable" || r.did === "busy" ? 1 : 0);
@@ -329,7 +347,7 @@ if (command && command !== "login" && !askedHelp && !["--help", "-h", "help", "-
 // no network, no account. Before every import below, so it stays instant.
 // `foldrun version` is the long form that also asks the platform.
 if (command === "--version" || command === "-v") {
-  console.log(ownVersion() ? `foldrun ${ownVersion()}` : "foldrun (unknown version)");
+  console.log(ownVersion() ? `${PACKAGE} ${ownVersion()}` : `${PACKAGE} (unknown version)`);
   await exitDrained(0);
 }
 
@@ -353,7 +371,6 @@ const HELP = `foldrun — agents are just folders
   foldrun agent run <name> --snapshot [dir|id]  …on a folder: sent first (what git would commit, checked for secrets), the agent works on it in snapshot/, and the patch of its changes is on the run (foldrun report <run-id> patch)
   foldrun code [dir] --local | --cloud  where the session works: on this computer, or in the cloud (asked at a terminal when neither is given). On this computer the agent may also start cloud jobs, each asked first (/cloud-jobs on|off, kept for the folder). --local-only is --local with cloud jobs off
   foldrun code [dir] --resources cpu=2,memory=4Gi | balanced | off  what this computer allows foldrun for this session, without the start question and not kept (--no-resources: no limit; FOLDRUN_CODE_RESOURCES is the same for a script)
-  koder [dir]               the short name for foldrun code: the same flags, the same session
   foldrun code [dir] -p "<task>"  a script's one turn (the short form of --task; flags may come between -p and the task, and a long or many-line task is never taken as the folder): --cloud sends a copy, --local runs here in the sandbox asking nothing (changes and commands only with --yes); --output-format text | json (one result object) | stream-json (one JSON event per line: system, message, tool_call, tool_result, error, result), --input-format stream-json (turns from stdin, one {"type":"user","text":"…"} per line); stdout holds only JSON, what a person reads goes to stderr; --yes applies the patch (cloud) or lets it change files (here)
   foldrun code [dir]        code with an agent on the platform: each message sends the folder (a snapshot), the agent works on it in its own sandbox, and you apply the patch it hands back after git apply --check (--to — made, with its coder agent, after a yes when it does not exist; --agent <name> (default coder, added on first use with a yes), --task "…" one turn and exit, --yes send the folder and apply without asking, --test, --context <id>, --continue the last conversation of this folder, --verbose the platform's notes as it works too, --no-beep no bell when a long turn ends, --include-messages with --task: include the session messages waiting for the conversation)
   foldrun agent run <name> --no-task  run it with no instruction, on its own prompt alone — the dashboard's Run (--to, --wait, --test)
@@ -458,7 +475,7 @@ const HELP = `foldrun — agents are just folders
   foldrun observe           where the organization fails, retries and spends, per project, then the window against the one before, why runs went wrong, the agents and tools to watch (--to <project> in full, --since <days>, --json)
   foldrun usage             what the organization consumed, and what it was charged week by week (--days <n>, --json)
   foldrun usage --session [id]  where one foldrun code conversation's spend went, row by row (/cost explain, outside the session; no id lists them; --json)
-  foldrun usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, koder's price (each reply's foldrun-call-id header; --json)
+  foldrun usage --calls --ids <id>,…  what single model calls cost, as the platform metered them: tokens, list price, what you pay (each reply's foldrun-call-id header; --json)
   foldrun usage --limit <n>  how many rows of by flow and by agent (the most charged; default 10, 0 hides them)
   foldrun usage compute     cores, GiB and disk its running agents may hold — the organization, each project, each live run — what they hold now, and the agents waiting for room (--json)
   foldrun usage meters      credits, the plan fee, sandbox sizes, and metered compute, storage, network and tokens — your own key at 0 credits (--since <day>, --until <day>, --json)
@@ -484,7 +501,7 @@ const HELP = `foldrun — agents are just folders
   foldrun billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   foldrun billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
   foldrun billing portal    a link to Stripe's billing portal (owner only)
-  foldrun billing plans     your spending and monthly limit; where plans are sold (CloudAgent), each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
+  foldrun billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   foldrun billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
   foldrun billing top-up <usd>  Stripe's checkout page for adding credit (owner only; --no-browser prints it)
   foldrun billing card      Stripe's page for saving a card for auto top-up (owner only)
@@ -866,7 +883,14 @@ work without one. \`foldrun login\` is for the hosted platform, or your own.`;
 const printAndExit = (/** @type {string} */ text) => new Promise(() => process.stdout.write(text + "\n", () => process.exit(0)));
 
 /** What `koder --help` adds on top: the program first, then every verb as `koder <verb>`. */
-const KODER_HEAD = `koder — the coding agent, and the platform behind it (foldrun, CloudAgent)
+const KODER_HEAD = IS_CLOUDAGENT ? `cloudagent — the coding agent, and the CloudAgent platform behind it
+
+  cloudagent [dir]          open the coding agent in this folder (or dir) — the flags under cloudagent [dir] below
+  cloudagent -p "<task>"    one turn, for a script
+  cloudagent <verb>         the platform: login, deploy, check, run, eval, keys, organization, secrets… — all below
+  cloudagent ./<folder>     the agent in a folder that has a verb's name (cloudagent ./docs)
+  cloudagent --version      this version
+` : `koder — the coding agent, and the platform behind it (foldrun, CloudAgent)
 
   koder [dir]               open the coding agent in this folder (or dir) — the flags under koder [dir] below
   koder -p "<task>"         one turn, for a script
@@ -878,7 +902,7 @@ const KODER_HEAD = `koder — the coding agent, and the platform behind it (fold
 /** The help as the person's program spells it. */
 const helpText = (/** @type {string} */ text, whole = false) => {
   if (!asKoder) return text;
-  return (whole ? `${KODER_HEAD}\n` : "") + asKoderText((whole ? text.replace(/^foldrun — agents are just folders\n/, "The platform — agents are just folders\n") : text).replaceAll("`foldrun --help`", "`koder --help`").replace(/^\s*koder \[dir\]\s+the short name for foldrun code[^\n]*\n/m, ""));
+  return (whole ? `${KODER_HEAD}\n` : "") + asKoderText((whole ? text.replace(/^foldrun — agents are just folders\n/, "The platform — agents are just folders\n") : text).replaceAll("`foldrun --help`", `\`${CLOUDAGENT_COMMAND} --help\``));
 };
 const { asKoder: asKoderText } = asKoder ? await import("../src/koder-args.mjs") : { asKoder: (/** @type {string} */ t) => t };
 
@@ -999,7 +1023,7 @@ if (flags.help === true || rest.includes("-h") || command === "help") {
 // A flag nothing reads stops here, before a file or the platform is touched (src/known-flags.mjs). It used to be
 // ignored: `deploy desk --yes --dryrun` deployed for real.
 {
-  const wrong = flagProblem(command, positional, flags, bare, asKoder ? "koder" : "foldrun");
+  const wrong = flagProblem(command, positional, flags, bare, asKoder ? CLOUDAGENT_COMMAND : "foldrun");
   if (wrong) {
     const said = "problem" in wrong ? `\n  ✗ ${wrong.problem}\n\n` : `  ${wrong.note}\n`;
     process.stderr.write(streamWords() ? said : brandWords(said, WORDS));
@@ -1182,3 +1206,4 @@ try {
   await exitDrained(1);
 }
 } // else: no staged copy runs the command (the hand-over above)
+} // else: no cloudagent package beside a koder of the foldrun one

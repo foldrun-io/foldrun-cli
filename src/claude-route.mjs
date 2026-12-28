@@ -54,7 +54,9 @@ export const STATUS_LINE_COMMAND = "koder gateway status-line";
  *  STATUS_LINE_COMMAND the next time koder writes Claude Code's settings. */
 export const OLD_STATUS_LINE_COMMAND = "foldrun gateway status-line";
 /** Whether a status line command is the one koder writes, now or before. */
-export const ourStatusLine = (/** @type {unknown} */ command) => command === STATUS_LINE_COMMAND || command === OLD_STATUS_LINE_COMMAND;
+/** The cloudagent package's (28 Dec 2026). */
+export const CLOUDAGENT_STATUS_LINE_COMMAND = "cloudagent gateway status-line";
+export const ourStatusLine = (/** @type {unknown} */ command) => command === STATUS_LINE_COMMAND || command === OLD_STATUS_LINE_COMMAND || command === CLOUDAGENT_STATUS_LINE_COMMAND;
 /** What our commands in Claude Code run (claude-commands.mjs): `koder gateway`, under the status line's own name. */
 export const gatewayExe = (/** @type {string} */ statusLine) => statusLine.replace(/ status-line$/, "");
 /** Seconds between Claude Code's runs of the status line. */
