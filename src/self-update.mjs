@@ -1260,6 +1260,8 @@ function startCheck(/** @type {string} */ current, /** @type {NodeJS.ProcessEnv}
     const childEnv = { ...env, ...homeEnv(env) };
     if (PKG_ROOT !== OWN_ROOT) childEnv[HANDED_OVER] = PKG_ROOT;
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--background-check", current], { detached: true, stdio: "ignore", env: childEnv, cwd: os.homedir(), windowsHide: true });
+    // As in startSweep: heard here, so it never ends an app's MCP server or a session (Codex).
+    child.on("error", () => {});
     child.unref();
   } catch {}
 }
