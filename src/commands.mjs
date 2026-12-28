@@ -9451,15 +9451,36 @@ function claudeRefresh(now = Date.now()) {
   return { dir, file, r, newer, stale, runs };
 }
 
-/** From the status line: the refresh runs by itself, since Claude Code shows the line only once this program has ended. */
-function startClaudeRefresh() {
+/** From the status line, or Desktop's MCP server: the refresh runs by itself, since Claude Code shows the line only once this program has ended. */
+function startClaudeRefresh(by = "") {
   try {
     const due = claudeRefresh();
-    if (!due || !refreshDue(due.dir, CLI_VERSION)) return;
-    const child = spawn(process.execPath, [process.argv[1], "gateway", "status-line"], { detached: true, windowsHide: true, stdio: "ignore", env: { ...process.env, FOLDRUN_GATEWAY_JOB: "refresh" } });
+    // `by`: Desktop's server keeps its own clock and hands no key over, so the model rows stay the status line's (Codex).
+    if (!due || !refreshDue(due.dir, CLI_VERSION, Date.now(), by)) return;
+    const child = spawn(process.execPath, [process.argv[1], "gateway", "status-line"], { detached: true, windowsHide: true, stdio: "ignore", env: { ...process.env, ...(by ? { ANTHROPIC_AUTH_TOKEN: "" } : {}), FOLDRUN_GATEWAY_JOB: "refresh" } });
     child.on("error", () => {});
     child.unref();
   } catch { /* a later draw tries again */ }
+}
+
+/**
+ * From the MCP server Claude Desktop starts as it opens: Desktop draws no status line and has no terminal, so a
+ * person who uses only Desktop got neither a new version nor its commands (28 Dec 2026, FOL-824). Known by the name
+ * it gives itself ("claude-desktop-3p" with our setup; it hands over no variable of its own): another app's or a
+ * script's server updates nothing (Codex). Only where our setup wrote Claude Code's settings and they are still
+ * ours. The model rows need the key Claude Code hands the status line, so a day's age alone starts nothing here.
+ * Never in the way of the app.
+ */
+function keepDesktopCurrent(/** @type {unknown} */ app) {
+  if (app !== "claude-desktop-3p" && app !== "claude-desktop") return;
+  try {
+    const dir = credentialsDir();
+    const file = claudeSettingsPath(process.env);
+    const r = readOwnership(dir);
+    if (!r || r.settings !== path.resolve(file) || !ownedBy(dir, file, JSON.parse(fs.readFileSync(file, "utf8")))) return;
+    if (r.commands !== CLI_VERSION) startClaudeRefresh("desktop");
+    sessionCheck(CLI_VERSION, { tty: true });
+  } catch { /* the next start tries again */ }
 }
 
 /** In the record of what koder put in Claude Code, beside the commands' names. */
@@ -16568,6 +16589,7 @@ async function mcpCmd(positional, flags) {
     }
     const id = msg && typeof msg === "object" && !Array.isArray(msg) ? msg.id : undefined;
     const isRequest = id !== undefined && typeof msg?.method === "string";
+    if (isRequest && msg.method === "initialize") keepDesktopCurrent(msg.params?.clientInfo?.name);
     if (webTools) {
       if (Array.isArray(msg)) return fail(null, -32600, "one JSON-RPC message per line, not a batch");
       if (msg?.method === "notifications/cancelled") return browsing.get(msg.params?.requestId)?.abort();
