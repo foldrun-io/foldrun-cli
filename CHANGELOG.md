@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [88.1.1] — 2026-12-28
+
+### fix
+
+- our commands in Claude Code answer without its "operation blocked by hook" title (#1036) ([4acc1b1](https://github.com/foldrun-io/foldrun-cli/commit/4acc1b1))
+
 ## [88.1.0] — 2026-12-28
 
 - The wallet's words for the new plans (#1034) ([3239a79](https://github.com/foldrun-io/foldrun-cli/commit/3239a79))
