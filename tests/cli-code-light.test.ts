@@ -115,7 +115,10 @@ const CEILING = {
   // reads, src/flag-table.mjs), so every start loads both (dev deploy 51785039720).
   // 26 Dec 2026: 72 → 73, and the turn 99 → 100. one-wallet.mjs (170 lines, imports only node:fs and node:path): the
   // status line says the wallet's credits from the first screen, and the relay reads its notice.
-  idle: { modules: 73, heapMb: 40, rssMb: 160 },
+  // 28 Dec 2026: 73 → 77, and the turn 101 → 105. The two CLIs: src/package.mjs (which package this is), src/move.mjs
+  // and the src/place.mjs it reads (an old koder is moved at a start), and src/folder-repo.mjs (/cloud without git).
+  // Our own small files, 740 lines together. CI counted 76 idle, macOS 77. Still nothing of NEVER.
+  idle: { modules: 77, heapMb: 40, rssMb: 160 },
   // 4 Dec 2026: 80 → 82. koder's site (src/site.mjs, 253 lines, nothing new under it) is read by
   // commands.mjs; CI's turn count went to 81. Still nothing of NEVER below.
   // 5 Dec 2026: 82 → 83. The same crash-report writer (#590, src/code-feedback.mjs), loaded at the session's start
@@ -133,7 +136,8 @@ const CEILING = {
   // 26 Dec 2026: 99 → 100 (see idle).
   // 28 Dec 2026: 100 → 101. core #672: engine-tools starts and stops a command through host-env (Git's bash on
   // Windows, the whole process tree ended); it imports only node: built-ins. Idle is unchanged.
-  turn: { modules: 101, heapMb: 60, rssMb: 200 },
+  // 28 Dec 2026: 101 → 105 (see idle).
+  turn: { modules: 105, heapMb: 60, rssMb: 200 },
 };
 /** What FOL-265 took off the start and the turn: never loaded by either. */
 const NEVER = [/@foldrun\/core\/dist\/index\.js$|core[^/]*\/dist\/index\.js$/, /engine-mcp\.js$/, /step-exec\.js$/, /runner\.js$/];

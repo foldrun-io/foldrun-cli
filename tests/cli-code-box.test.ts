@@ -147,7 +147,7 @@ function boxOn(text: string): string[] {
   // Under the last prompt: the start's header above it is a box too.
   const all = text.split("\n");
   const lines = all.slice(Math.max(0, all.findLastIndex((l) => /desk ❯/.test(l))));
-  const at = lines.findLastIndex((l) => /^\s*╭─ ◆ koder/.test(l));
+  const at = lines.findLastIndex((l) => /^\s*╭─ ◆ foldrun/.test(l));
   if (at < 0) return [];
   const end = lines.findIndex((l, i) => i > at && /^\s*╰─+╯/.test(l));
   return end < 0 ? [] : lines.slice(at, end + 1);
@@ -181,11 +181,11 @@ for (const cols of [80, 120, 200]) {
       // Under the prompt, never above it: the prompt's row comes first.
       const lines = screen.text().split("\n");
       const promptRow = lines.findLastIndex((l) => /desk ❯/.test(l));
-      const boxTop = lines.findLastIndex((l) => /^\s*╭─ ◆ koder/.test(l));
+      const boxTop = lines.findLastIndex((l) => /^\s*╭─ ◆ foldrun/.test(l));
       assert.ok(promptRow >= 0 && boxTop > promptRow, `prompt at ${promptRow}, box at ${boxTop}`);
       if (SNAPSHOTS) fs.writeFileSync(path.join(SNAPSHOTS, `box-${cols}.txt`), `${screen.text()}\n`);
       // The tab says which project; the terminal's own title is given back once at the exit (Codex).
-      assert.ok(t.out().includes("\x1b[22;2t\x1b]2;koder · desk\x07"), "the tab's title");
+      assert.ok(t.out().includes("\x1b[22;2t\x1b]2;foldrun code · desk\x07"), "the tab's title");
       t.send("/quit\r");
       assert.equal(await t.done, 0);
       assert.equal(t.out().split("\x1b[23;2t").length - 1, 1, "the old title back, once");
@@ -279,13 +279,13 @@ test("while a turn runs the box stays under the working line, and a long reply s
     t.send("tell me eighty lines\r");
     // The working frame with the box under it, seen, not guessed from a sleep.
     const sent = await t.until(/tell me eighty lines/, at);
-    await t.until(/╭─ ◆ koder/, sent, 30_000);
+    await t.until(/╭─ ◆ foldrun/, sent, 30_000);
     await t.settle(500);
     const mid = new Screen(100, 30);
     mid.write(t.out());
     const midText = mid.text().split("\n");
     const working = midText.findLastIndex((l) => /working|thinking|⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏/.test(l));
-    const top = midText.findLastIndex((l) => /^\s*╭─ ◆ koder/.test(l));
+    const top = midText.findLastIndex((l) => /^\s*╭─ ◆ foldrun/.test(l));
     assert.ok(working >= 0 && top > working, `the box is not under the working line:\n${mid.text()}`);
     assert.ok(midText.slice(top).some((l) => /❯ tell me eighty lines/.test(l)), mid.text());
     // Typed while it works: the input line above the box, the cursor back on it after the typed text.
@@ -298,7 +298,7 @@ test("while a turn runs the box stays under the working line, and a long reply s
     const rowsNow = typing.text().split("\n");
     assert.match(rowsNow[typing.y] ?? "", /❯ abc$/, typing.text());
     assert.equal(typing.x, (rowsNow[typing.y] ?? "").length, "the cursor after what was typed");
-    assert.match(rowsNow[typing.y + 1] ?? "", /^\s*╭─ ◆ koder/, typing.text());
+    assert.match(rowsNow[typing.y + 1] ?? "", /^\s*╭─ ◆ foldrun/, typing.text());
     t.send("\x7f\x7f\x7f");
     await t.settle(300);
     // A draft longer than its row: the box steps aside while the turn works too (Codex).
@@ -307,7 +307,7 @@ test("while a turn runs the box stays under the working line, and a long reply s
     await t.settle(800);
     const wrapped = new Screen(100, 30);
     wrapped.write(t.out());
-    assert.ok(!/╭─ ◆ koder/.test(wrapped.text().split("\n").slice(wrapped.y - 3).join("\n")), wrapped.text());
+    assert.ok(!/╭─ ◆ foldrun/.test(wrapped.text().split("\n").slice(wrapped.y - 3).join("\n")), wrapped.text());
     t.send("\x7f".repeat(draft.length));
     await t.settle(500);
     release();
@@ -378,7 +378,7 @@ test("a screen too short for the box while a turn runs: the plain status rows, n
     await t.settle(500);
     const screen = new Screen(100, 9);
     screen.write(t.out().slice(at));
-    assert.ok(!/╭─ ◆ koder/.test(screen.text()), screen.text());
+    assert.ok(!/╭─ ◆ foldrun/.test(screen.text()), screen.text());
     assert.match(screen.text(), /code-box/, screen.text());
     t.send("\x7f");
     await t.until(/desk ❯ /, at + 10, 30_000);

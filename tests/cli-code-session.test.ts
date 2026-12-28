@@ -19,8 +19,8 @@ import { typer } from "./pty-type.ts";
 // The cloud brief's notes before what was typed: where the folder is, and who this session is (FOL-521).
 // A cloud job's task without the line naming the session that started it (FOL-521), which every job carries.
 const jobTask = (task: string) => {
-  assert.match(task, /^\[You were started by the koder session code-[0-9a-f]{16} in project "desk"\./, "the job is told which session started it");
-  return task.replace(/^\[You were started by the koder session [^\]]*\]\n\n/, "");
+  assert.match(task, /^\[You were started by the foldrun code session code-[0-9a-f]{16} in project "desk"\./, "the job is told which session started it");
+  return task.replace(/^\[You were started by the foldrun code session [^\]]*\]\n\n/, "");
 };
 const typed = (task: string) => task.replace(/^You are working in the cloud[\s\S]*?reaches it\.\n\n/, "").replace(/^This session's own id is [\s\S]*?shows the same id\.\n\n/, "");
 

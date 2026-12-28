@@ -411,7 +411,7 @@ test("--local with no foldrun subscription (23 Nov 2026): said before the turn, 
     try {
       let at = await t.until(/\w ❯ /);
       t.send("hi\r");
-      at = await t.until(/no active foldrun subscription — start one with koder billing plan pro \(or Billing → Plans\), then try again\r?\n/, at);
+      at = await t.until(/no active foldrun subscription — start one with foldrun billing plan pro \(or Billing → Plans\), then try again\r?\n/, at);
       at = await t.until(/\w ❯ /, at);
       t.send("/quit\r");
       await t.done;
@@ -1501,7 +1501,7 @@ test("MCP, sub-agents, todos and an added folder in one session: a server starts
   // The prompt, the start's request id (FOL-482) and the job's session context (FOL-461), nothing else.
   const { request: startId, context: jobContext, ...rest } = JSON.parse(run!.body);
   // The task: the prompt, after the one line naming the session that started it (FOL-521) — no folder, nothing more.
-  assert.deepEqual(rest, { task: `[You were started by the koder session ${String(jobContext).split(".job")[0]} in project "desk". Your final answer goes back to it by itself; to tell it something before then, message that session id.]\n\nWhat is six times seven?` });
+  assert.deepEqual(rest, { task: `[You were started by the foldrun code session ${String(jobContext).split(".job")[0]} in project "desk". Your final answer goes back to it by itself; to tell it something before then, message that session id.]\n\nWhat is six times seven?` });
   assert.match(String(jobContext), /^code-[0-9a-z]+\.job1-[0-9a-f]+$/);
   assert.match(String(startId), /^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/);
   assert.equal(s.seen.some((x) => /snapshots/.test(x.url)), false);

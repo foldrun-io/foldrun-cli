@@ -447,7 +447,7 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       let at = await t.until(PROMPT);
       const opened = t.out().length;
       t.send("/theme\r");
-      at = await t.until(/How koder looks and sounds[\s\S]*how it would look \(nothing is kept until Enter\)[\s\S]*add a dark mode switch/, at);
+      at = await t.until(/How foldrun code looks and sounds[\s\S]*how it would look \(nothing is kept until Enter\)[\s\S]*add a dark mode switch/, at);
       assert.match(t.out().slice(opened), new RegExp(`${ESC}\\[48;5;236;38;5;255m  [^\n]*❯[^\n]* add a dark mode switch`), "Auto on a dark terminal: the dark band");
       await pause();
       t.send(DOWN); // Dark
@@ -462,7 +462,7 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       // own rows were drawn as they would be (Codex): the box off shows the status line, job rows off only the agent's.
       // Waited for the bell's row first, so every frame before it has been drawn (Codex).
       const browsed = at;
-      at = await t.until(/Sound off[\s\S]*how it would look[\s\S]*no bell when koder needs you/, at);
+      at = await t.until(/Sound off[\s\S]*how it would look[\s\S]*no bell when foldrun code needs you/, at);
       assert.match(t.out().slice(browsed), /Session box off[\s\S]*how it would look[\s\S]*new conversation · code-1a2b · sonnet/);
       assert.match(t.out().slice(browsed), /Job rows off[\s\S]*how it would look[\s\S]*working 0:12[^⠋]*⠋ Agent · explore/);
       await pause();
@@ -472,7 +472,7 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       assert.equal(file(), kept, "browsing kept nothing");
       // The accent's list: moving onto Violet draws the mark in violet; Esc, and the accent in use is still mono.
       t.send("/theme accent\r");
-      at = await t.until(/koder's accent[\s\S]*how it would look/, at);
+      at = await t.until(/foldrun code's accent[\s\S]*how it would look/, at);
       // An unnumbered list (more than nine colours): a digit picks nothing (Codex). /theme's own list neither.
       await pause();
       t.send("1");
@@ -488,18 +488,18 @@ test("/theme's list shows each row on a sample as the cursor moves — the real 
       assert.equal(file(), kept, "browsing the accents kept nothing");
       // Enter on the accent in use (Mono, ticked) says how it stands and ends there: /theme's list does not open (Codex).
       t.send("/theme accent\r");
-      at = await t.until(/koder's accent/, at);
+      at = await t.until(/foldrun code's accent/, at);
       const before = t.out().length;
       await pause();
       t.send("\r");
       at = await t.until(/accent now: mono/, at);
       at = await t.until(PROMPT, at);
-      assert.doesNotMatch(t.out().slice(before), /How koder looks and sounds/);
+      assert.doesNotMatch(t.out().slice(before), /How foldrun code looks and sounds/);
       assert.equal(file(), kept);
       assert.ok(!t.out().slice(opened).includes("\u0007"), "no bell while choosing");
       // Enter keeps the row under the cursor: Light.
       t.send("/theme\r");
-      at = await t.until(/How koder looks and sounds/, at);
+      at = await t.until(/How foldrun code looks and sounds/, at);
       await pause();
       t.send(DOWN);
       await pause();
@@ -783,7 +783,7 @@ test("koder knows its commands and changes its own colours when asked (display_s
     at = await t.until(/Your messages are grey now\./, at, 30_000);
     at = await t.until(PROMPT, at);
     const system = JSON.stringify(asked[0].system ?? "");
-    assert.match(system, /\/theme \(how koder looks and sounds: auto\|dark\|light/, "the turn's prompt names koder's own colour command");
+    assert.match(system, /\/theme \(how foldrun code looks and sounds: auto\|dark\|light/, "the turn's prompt names koder's own colour command");
     assert.match(system, /display_settings/);
     assert.ok((asked[0].tools ?? []).some((x: any) => x.name === "display_settings"), "offered to the model");
     const result = (n: number) => JSON.stringify((asked[n]?.messages ?? []).at(-1));
