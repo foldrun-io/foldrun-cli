@@ -10,7 +10,8 @@
 #   CLOUDAGENT_INSTALL_FROM=…  fetch the package from another address (a mirror; updates still follow
 #                              __SITE_HOST__)
 #   CLOUDAGENT_PREFIX=…        install into this folder (its bin/ goes on PATH)
-# (Until 28 Dec 2026 they began with KODER_: a script that sets those still works.)
+# (Until 28 Dec 2026 the folder was KODER_PREFIX: a script that sets that still works. A mirror named by its old
+# setting holds the old package, so that one is not read.)
 #
 # (This file is a template: the site that serves it fills __SITE_URL__ and __SITE_HOST__, and __SITE__,
 # the site cloudagent belongs to.)
@@ -31,7 +32,7 @@ fi
 major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
 [ "$major" -ge 22 ] 2>/dev/null || die "cloudagent needs Node.js 22 or newer; this is $(node --version) — update it, then run this again"
 
-from=${CLOUDAGENT_INSTALL_FROM:-${KODER_INSTALL_FROM:-$SITE_URL/cli}}
+from=${CLOUDAGENT_INSTALL_FROM:-$SITE_URL/cli}
 from=${from%/}
 work=$(mktemp -d "${TMPDIR:-/tmp}/cloudagent-install.XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM

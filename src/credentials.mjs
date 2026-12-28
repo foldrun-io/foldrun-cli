@@ -99,6 +99,11 @@ const ownCurrentFile = (env = process.env) => path.join(foldrunDirs(env).state, 
 const newestOf = (/** @type {Record<string, any>} */ profiles, /** @type {string | null} */ brand) =>
   Object.keys(profiles).filter((n) => (brandOfProfile(profiles[n]) ?? null) === brand).sort((a, b) => String(profiles[a].loggedInAt ?? "").localeCompare(String(profiles[b].loggedInAt ?? ""))).at(-1) ?? null;
 
+/** Whether `p` is still the account that was recorded (its organization, on its site), not another under a name used
+ *  again: a sign-out by the other package and a new sign-in may give the name to anybody's (Codex). */
+const sameAccount = (/** @type {any} */ was, /** @type {any} */ p) =>
+  Boolean(was && p) && (was.account ?? null) === (p.account ?? null) && (was.url === p.url || (brandOfProfile(was) !== null && brandOfProfile(was) === brandOfProfile(p)));
+
 /** What profile.cloudagent.json says: undefined when there is none yet, null when CloudAgent has no account in use. */
 function cloudagentRecorded(env = process.env) {
   let text;
@@ -108,8 +113,8 @@ function cloudagentRecorded(env = process.env) {
     return undefined;
   }
   try {
-    const name = JSON.parse(text).current;
-    return typeof name === "string" ? name : null;
+    const own = JSON.parse(text);
+    return typeof own?.current === "string" ? own : null;
   } catch {
     return null;
   }
@@ -144,17 +149,18 @@ function ownCurrent(/** @type {string | null} */ shared, /** @type {Record<strin
   if (cloudagentSide(env)) {
     const own = cloudagentRecorded(env);
     if (own === undefined) return cloudagentBefore(shared, profiles, raw.cloudagent, env);
-    return own && profiles[own] ? own : null;
+    return own && sameAccount(own, profiles[own.current]) ? own.current : null;
   }
   if (!shared || raw.chosen || brandOfProfile(profiles[shared]) !== "cloudagent" || !cloudagentApart(env)) return shared;
   return null;
 }
 
-function recordCloudagents(/** @type {string | null} */ current) {
+function recordCloudagents(/** @type {string | null} */ current, /** @type {Record<string, any>} */ profiles) {
+  const { account, url, brand } = (current && profiles[current]) || {};
   const own = ownCurrentFile();
   fs.mkdirSync(path.dirname(own), { recursive: true, mode: 0o700 });
   const beside = `${own}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(beside, JSON.stringify({ current }) + "\n", { mode: 0o600 });
+  fs.writeFileSync(beside, JSON.stringify({ current, account, url, brand }) + "\n", { mode: 0o600 });
   fs.renameSync(beside, own);
 }
 
@@ -163,7 +169,7 @@ function settleCloudagent() {
   if (cloudagentRecorded() !== undefined) return;
   const { shared, profiles, cloudagent } = readCredentials();
   const now = cloudagentBefore(shared, profiles, cloudagent);
-  if (now) recordCloudagents(now);
+  if (now) recordCloudagents(now, profiles);
 }
 
 /**
@@ -387,17 +393,20 @@ function write(current, profiles, chosen = false) {
   if (!typedAsKoder() && cloudagentApart()) settleCloudagent();
   const was = readRaw();
   const before = readCredentials();
+  // …and forgotten when the change takes that account away, or gives its name to another.
+  const own = cloudagentRecorded();
+  if (own && !cloudagentSide() && !sameAccount(own, profiles[own.current])) recordCloudagents(null, profiles);
   // While only the one package is here, both commands share one account. CloudAgent's, when foldrun's takes its
   // place there, is kept by name for the day the cloudagent package comes; so is one named with `koder use`.
   let named = false;
   let cloudagent = cloudagentRecorded() !== undefined ? null : cloudagentsShared(before.shared, before.profiles) ? before.shared : was.cloudagent;
   if (cloudagentSide()) {
     // None is recorded only by signing out: a CloudAgent that never had one takes its first sign-in, whoever makes it.
-    if (current || before.current || cloudagentRecorded() !== undefined) recordCloudagents(current);
+    if (current || before.current || cloudagentRecorded() !== undefined) recordCloudagents(current, profiles);
     cloudagent = null;
     // The shared choice is foldrun's: kept; gone, foldrun has none (never this package's instead). A computer with
     // no account yet gets this one, for a koder from before the split that still runs there.
-    if (was.current && profiles[was.current]) current = was.current;
+    if (was.current && sameAccount(before.profiles[was.current], profiles[was.current])) current = was.current;
     else if (was.current || was.none) current = null;
     chosen = was.chosen;
   } else if (typedAsKoder()) {
@@ -405,7 +414,7 @@ function write(current, profiles, chosen = false) {
     named = chosen;
     chosen = false;
   }
-  if (!cloudagent || !profiles[cloudagent] || (cloudagent === current && !(named || was.cloudagent === current))) cloudagent = null;
+  if (!cloudagent || !profiles[cloudagent] || (cloudagent === current && !(named || was.cloudagent === current)) || (cloudagent !== current && !sameAccount(before.profiles[cloudagent], profiles[cloudagent]))) cloudagent = null;
   chosen = Boolean(current) && (chosen || (was.chosen && was.current === current));
   // The old shape goes on being written for the newest profile on each URL,
   // so a machine that moves between CLI versions is not signed out by the

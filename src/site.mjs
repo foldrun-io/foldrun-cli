@@ -19,7 +19,7 @@
 // and links, while its sign-in goes to foldrun's address, the same platform (`brandLive`); nobody is
 // sent to a name that does not answer.
 
-import { foldKoderEnv, shownSetting } from "./brand-words.mjs";
+import { brandWords, foldKoderEnv, keepData, shownSetting, streamWords } from "./brand-words.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -402,6 +402,23 @@ export function wordsBrand(env = process.env) {
   b ??= readSavedSite(env)?.brand ?? (cloudagentApart(env) ? null : brandOfUrl(env.ANTHROPIC_BASE_URL));
   const u = usable(b);
   return u === "foldrun" ? BRANDS.foldrun : { ...BRANDS[u], live: knownLive(u, env) };
+}
+
+/**
+ * A line of our own with data in it, printed by a command whose output is not all ours (OWN_WORDS, src/brand-words.mjs):
+ * the words are this computer's brand's, what is put in (a name, an answer, a path) stays as it is. A tag: ownText`…`.
+ * Where the streams are in a brand already, they do it.
+ * @param {TemplateStringsArray} words @param {...unknown} data
+ */
+export function ownText(words, ...data) {
+  const wrapped = streamWords() !== null;
+  const text = words.reduce((all, w, i) => {
+    const d = String(data[i - 1]);
+    // The verb, the version or the package's version after our name belongs to our words: `foldrun ${verb}`, foldrun@${v}.
+    const ours = wrapped || d.includes("\u0001") || (/(?<![\w./-])foldrun[ @]$/.test(words[i - 1]) && /^[\w.-]+$/.test(d));
+    return all + (ours ? d : keepData(d)) + w;
+  });
+  return wrapped ? text : brandWords(text, wordsBrand());
 }
 
 /**

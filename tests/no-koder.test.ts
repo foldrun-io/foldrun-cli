@@ -41,7 +41,7 @@ const ALLOW: [RegExp, RegExp, string][] = [
 
 /** Every string of a source file, its template pieces apart; comments and patterns are not strings. */
 function strings(src: string) {
-  const out: { line: number; text: string }[] = [];
+  const out: { line: number; text: string }[] = []; // `line`: where it starts, until the end
   let i = 0;
   const lineAt = (at: number) => src.slice(0, at).split("\n").length;
   const template = () => {
@@ -93,7 +93,7 @@ function strings(src: string) {
     }
   };
   code();
-  return out.map((s) => ({ line: lineAt(s.line), text: s.text }));
+  return out.map((s) => ({ line: lineAt(s.line), text: s.text, before: src.slice(src.lastIndexOf("\n", s.line - 1) + 1, s.line), after: src.slice(s.line, src.indexOf("\n", s.line)) }));
 }
 
 test("the reader of strings: comments, patterns and nested templates are told apart", () => {
@@ -121,13 +121,37 @@ test("no string of the source says koder, except the ones listed with their reas
   assert.deepEqual(ALLOW.filter((_, i) => !used.has(i)).map(([w, t]) => `${w} ${t}`), [], "listed and no longer there");
 });
 
+test("a line a command prints says our name through the brand's words: `cloudagent projects` never tells of `foldrun pull`", async () => {
+  const found = ["src/commands.mjs", "src/shared-session.mjs"].flatMap((f) => strings(fs.readFileSync(path.join(ROOT, f), "utf8"))
+    .filter((s) => /(?<![\w./@\\-])foldrun(?![\w/\\-]|\.(?:io|dev|ir|json|mjs|ts)\b)/.test(s.text))
+    .filter((s) => /console\.(?:log|error)\(|process\.std(?:out|err)\.write\(/.test(s.before) && !/ownText`?$|(?:ownSays|own|brandWords|keepData|keepStreamLiteral|keepLiteral)\(/.test(s.before) && !/[!=]==? ?["']$|[[?]["']$/.test(s.before))
+    .map((s) => `${f}:${s.line}: ${s.text.slice(0, 140)}`));
+  assert.deepEqual(found, [], "ownText`…` (src/site.mjs): the words are the brand's, what is put in stays");
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "own-text-")));
+  try {
+    const say = (site: string) => {
+      fs.writeFileSync(path.join(home, "site.json"), JSON.stringify({ site }));
+      const r = spawnSync(process.execPath, ["--input-type=module", "-e", `
+        globalThis[Symbol.for("foldrun.entry")] = ${JSON.stringify(site === "foldrun.io" ? "foldrun" : "koder")};
+        const { ownText } = await import(${JSON.stringify(path.join(ROOT, "src/site.mjs"))});
+        console.log(ownText\`run \\\`foldrun \${"agent"} new\\\` in \${"foldrun runs koder"} — set FOLDRUN_URL, foldrun has \${2}\`);`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, FOLDRUN_HOME: home } });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    };
+    assert.equal(say("foldrun.io"), "run `foldrun agent new` in foldrun runs koder — set FOLDRUN_URL, foldrun has 2");
+    assert.equal(say("cloudagent.ir"), "run `koder agent new` in foldrun runs koder — set CLOUDAGENT_URL, CloudAgent has 2");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 /** What a person reads that is not code: the packages' own pages, the installers' output, the docs that ship. */
 test("the READMEs, installers, skills and packaged docs", () => {
   const text = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
   for (const f of ["README.md", "packages/cloudagent/README.md"]) assert.doesNotMatch(text(f), /koder/i, f);
   // Installers: what is not a comment, less the old settings' names and the folder an old install made.
   for (const f of ["scripts/install-site.sh", "scripts/install-site.ps1", "scripts/install.sh"]) {
-    const code = text(f).split("\n").filter((l) => !/^\s*#/.test(l)).join("\n").replace(/KODER_(?:INSTALL_FROM|PREFIX|SITE|HOME)\b|\/\.koder\b/g, "");
+    const code = text(f).split("\n").filter((l) => !/^\s*#/.test(l)).join("\n").replace(/KODER_(?:PREFIX|SITE|HOME)\b|\/\.koder\b/g, "");
     assert.deepEqual(code.split("\n").filter((l) => /koder/i.test(l)), [], f);
   }
   const docs = (dir: string): string[] => (fs.existsSync(path.join(ROOT, dir)) ? fs.readdirSync(path.join(ROOT, dir), { recursive: true }).map(String).filter((f) => f.endsWith(".md")).map((f) => path.posix.join(dir, f.replaceAll("\\", "/"))) : []);
@@ -135,7 +159,7 @@ test("the READMEs, installers, skills and packaged docs", () => {
   assert.ok(pages.length > 20, `${pages.length} pages`);
   for (const f of pages) {
     assert.doesNotMatch(f, /koder/);
-    const t = text(f).replace(/`koder_sessions_at_once`|koder\.log(?:\.1)?/g, "").replace(f.startsWith("packages/") ? /\*\*If you know the command as `koder`:\*\*[\s\S]*?not set\./ : /$^/, "");
+    const t = text(f).replace(/`koder_sessions_at_once`|koder\.log(?:\.1)?/g, "").replace(f.startsWith("packages/") ? /\*\*If you know the command as `koder`:\*\*[\s\S]*?starts it too\./ : /$^/, "");
     assert.deepEqual(t.split("\n").filter((l) => /koder/i.test(l)).map((l) => l.slice(0, 200)), [], f);
   }
 });
@@ -178,6 +202,9 @@ test("what both packages print: help for every verb, the version, doctor, guide,
       const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : [path.join(d, e.name)]));
       for (const f of [...files(path.join(work, "desk")), ...files(path.join(mine, ".claude"))]) said.push([f.slice(home.length), fs.readFileSync(f, "utf8")]);
       assert.ok(said.some(([f]) => f.endsWith("SKILL.md")), "guide --home wrote its skill");
+      const servers = said.filter(([w]) => w === `${name} mcp` || w === `${name} browser mcp`).map(([, text]) => text).join("\n");
+      assert.ok(servers.includes(`"serverInfo":{"name":"${name}-browser","title":"${name} browser"`), servers.slice(0, 400));
+      if (name === "cloudagent") assert.doesNotMatch(servers.replace(/<home>\S*/g, ""), /foldrun/i, "what its MCP servers tell an app");
       const bad = said.flatMap(([what, text]) => text.split("\n").filter((l) => /koder/i.test(l.replace(/koder\.log/g, "")) || other.test(l)).map((l) => `${what}: ${l.slice(0, 200)}`));
       assert.deepEqual(bad, [], name);
     }

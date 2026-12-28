@@ -6,7 +6,7 @@
 # Needs Node.js 22 or newer (with npm).
 #
 # Settings, all optional: $env:CLOUDAGENT_INSTALL_FROM (a mirror; updates still follow __SITE_HOST__),
-# $env:CLOUDAGENT_PREFIX (install into this folder). Until 28 Dec 2026 they began with KODER_: those still work.
+# $env:CLOUDAGENT_PREFIX (install into this folder). Until 28 Dec 2026 the folder was KODER_PREFIX: that still works.
 #
 # (This file is a template: the site that serves it fills __SITE_URL__ and __SITE_HOST__, and __SITE__,
 # the site cloudagent belongs to.)
@@ -35,7 +35,7 @@ if (-not $npm) { Fail "cloudagent needs Node.js 22 or newer, with npm (https://n
 $major = [int](((node --version) -replace '^v', '').Split('.')[0])
 if ($major -lt 22) { Fail "cloudagent needs Node.js 22 or newer; this is $(node --version) - update it, then run this again" }
 
-$from = if ($env:CLOUDAGENT_INSTALL_FROM) { $env:CLOUDAGENT_INSTALL_FROM.TrimEnd("/") } elseif ($env:KODER_INSTALL_FROM) { $env:KODER_INSTALL_FROM.TrimEnd("/") } else { "$SiteUrl/cli" }
+$from = if ($env:CLOUDAGENT_INSTALL_FROM) { $env:CLOUDAGENT_INSTALL_FROM.TrimEnd("/") } else { "$SiteUrl/cli" }
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("cloudagent-install-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $work | Out-Null
 $staged = $null

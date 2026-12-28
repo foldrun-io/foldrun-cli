@@ -370,6 +370,11 @@ test("koder, taken away by npm, is back at the next start of either package, wit
       assert.match(fs.readlinkSync(koder), /cloudagent\/bin\/koder\.mjs$/, cmd);
       assert.equal(start("koder"), `cloudagent ${pkg.version}`);
     }
+    // `npm i -g cloudagent` beside a package from before the split leaves that one's koder: the next start points it here.
+    fs.rmSync(koder);
+    fs.symlinkSync("../lib/node_modules/foldrun/bin/koder.mjs", koder);
+    run(path.join(prefix, "bin", "cloudagent"), ["whoami"], home);
+    assert.match(fs.readlinkSync(koder), /cloudagent\/bin\/koder\.mjs$/);
     fs.rmSync(koder);
     fs.writeFileSync(koder, "someone else's\n");
     start("foldrun");
@@ -484,7 +489,7 @@ test("who acts as which account: every pair of login, use, logout and renewal, b
     // Before the split: ca-1 in use (or foldrun's io-1), a newer account of each brand beside it.
     const SEED = ["ca-1", "io-1", "io-2", "ca-2"];
     const OPS = [
-      ["login", "io-3"], ["login", "ca-3"], ["use", "io-2"], ["use", "ca-2"], ["use", "ca-1"], ["logout", "io-1"], ["logout", "ca-1"], ["logout", "ca-2"], ["renew", "ca-1"], ["renew", "ca-2"], ["renew", "io-2"],
+      ["login", "io-3"], ["login", "ca-3"], ["login", "ca-1"], ["login", "io-1"], ["reuse", "ca-1"], ["reuse", "io-1"], ["use", "io-2"], ["use", "ca-2"], ["use", "ca-1"], ["logout", "io-1"], ["logout", "ca-1"], ["logout", "ca-2"], ["renew", "ca-1"], ["renew", "ca-2"], ["renew", "io-2"],
     ].flatMap(([op, name]) => [["f", op, name], ["c", op, name]]) as ["f" | "c", string, string][];
     const tick = () => { for (const t = Date.now(); Date.now() === t; ); };
     const act = (moved: boolean, [who, op, name]: (typeof OPS)[number]) => {
@@ -494,7 +499,10 @@ test("who acts as which account: every pair of login, use, logout and renewal, b
       (globalThis as any)[ENTRY] = who === "c" ? "koder" : "foldrun";
       const entry = { token: "fr_x", account: name, role: "admin", brand: brandOf(name) === "c" ? "cloudagent" : "foldrun" };
       if (op === "login") m.saveCredential(URLS[brandOf(name)], entry);
-      if (op === "renew" && m.profileByName(name)) m.saveCredential(URLS[brandOf(name)], entry, { name, makeDefault: false });
+      // Another organization's sign-in under the same name.
+      if (op === "reuse") m.saveCredential(URLS[brandOf(name)], { ...entry, account: `not-${name}` }, { name });
+      const there = m.profileByName(name);
+      if (op === "renew" && there) m.saveCredential(URLS[brandOf(name)], { ...entry, account: there.account }, { name, makeDefault: false });
       if (op === "use") m.useProfile(name);
       if (op === "logout") m.removeCredential(name);
     };
@@ -502,6 +510,7 @@ test("who acts as which account: every pair of login, use, logout and renewal, b
     class Want {
       moved = false;
       all = [...SEED]; // oldest sign-in first
+      account = new Map(SEED.map((n) => [n, n])); // whose sign-in each name holds
       one: string | null;
       byFoldrun = false; // the shared one was named by a foldrun command
       last: string | null; // CloudAgent's, while foldrun's is the shared one
@@ -515,11 +524,17 @@ test("who acts as which account: every pair of login, use, logout and renewal, b
         this.f = this.one && (brandOf(this.one) === "f" || this.byFoldrun) ? this.one : null;
       }
       act([who, op, name]: (typeof OPS)[number]) {
+        // A name another organization took meanwhile: this account signs in under the next free one.
+        if (op === "login" && this.account.has(name) && this.account.get(name) !== name) name = `${name}@${new URL(URLS[brandOf(name) as "f" | "c"]).host}`;
         const there = this.all.includes(name);
-        if (op !== "login" && !there) return;
+        const another = op === "reuse" && this.account.get(name) !== `not-${name}`;
+        if (op === "login") this.account.set(name, name);
+        if (op === "reuse") this.account.set(name, `not-${name}`);
+        if (op === "logout") this.account.delete(name);
+        if (op !== "login" && op !== "reuse" && !there) return;
         this.all = this.all.filter((n) => n !== name);
         if (op !== "logout") this.all = op === "use" ? this.seen(name) : [...this.all, name];
-        const names = op === "login" || op === "use";
+        const names = op === "login" || op === "use" || op === "reuse";
         if (!this.moved) {
           if (names) {
             this.byFoldrun = who === "f" || (this.byFoldrun && this.one === name);
@@ -535,7 +550,8 @@ test("who acts as which account: every pair of login, use, logout and renewal, b
         // After the move a command changes its own side alone; an account signed out of is nobody's any more.
         const other = who === "f" ? "c" : "f";
         if (names) this[who] = name;
-        else if (op === "logout") {
+        if (another && this[other] === name) this[other] = null;
+        if (op === "logout") {
           if (this[who] === name) this[who] = this.newest(who);
           if (this[other] === name) this[other] = null;
         }
@@ -584,7 +600,7 @@ test("who acts as which account: every pair of login, use, logout and renewal, b
       }
       fs.rmSync(dir, { recursive: true, force: true });
     }
-    assert.equal(cases, 2 * 22 * 22 * 3);
+    assert.equal(cases, 2 * 30 * 30 * 3);
     assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} of ${cases}`);
   } finally {
     if (was === undefined) delete process.env.FOLDRUN_HOME;
@@ -646,8 +662,10 @@ test("place: one at a time in a prefix; the second waits, keeps what the first p
     fs.writeFileSync(path.join(inPrefix(prefix, "cloudagent"), "the-first-one"), "");
     const holder = spawn(process.execPath, ["-e", `const fs = require("fs"); fs.writeFileSync(${JSON.stringify(lock)}, process.pid + ":x"); console.log("held"); setTimeout(() => fs.rmSync(${JSON.stringify(lock)}), 1500)`], { stdio: ["ignore", "pipe", "inherit"] });
     await once(holder.stdout!, "data");
-    const r3 = place({ staged: second, prefix, version: pkg.version });
+    let recorded = "";
+    const r3 = place({ staged: second, prefix, version: pkg.version, record: (at: string) => { recorded = at; } });
     assert.deepEqual([r3.ok, r3.koder], [true, false]);
+    assert.equal(recorded, inPrefix(prefix, "cloudagent"), "the one that waited has its own home folder to record it in");
     assert.ok(fs.existsSync(path.join(inPrefix(prefix, "cloudagent"), "the-first-one")));
     // Left by a process that is gone; and by one whose number something else has now.
     const gone = spawnSync(process.execPath, ["-e", ""]).pid;
@@ -659,6 +677,61 @@ test("place: one at a time in a prefix; the second waits, keeps what the first p
       assert.equal(r.ok, true, r.error);
       assert.deepEqual(fs.readdirSync(path.dirname(lock)).filter((n) => !n.startsWith(".cloudagent-new-")), ["cloudagent"], "no lock or claim left");
       works();
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("place: a command is ours only when it starts our package's own program; any other is left as it is", unix, async () => {
+  const home = tmp();
+  try {
+    const { place } = await import(packageAt(path.join(home, "from"), "cloudagent") + "/src/place.mjs");
+    const { commandPackage } = await import(path.join(ROOT, "src/package.mjs"));
+    const other = path.join(home, "opt", "other");
+    fs.mkdirSync(path.join(other, "bin"), { recursive: true });
+    fs.writeFileSync(path.join(other, "bin", "koder.mjs"), "");
+    fs.writeFileSync(path.join(other, "bin", "koder"), "");
+    for (const [i, target] of [path.join(other, "bin", "koder"), path.join(other, "bin", "koder.mjs"), path.join(home, "gone", "foldrun", "bin", "koder.mjs")].entries()) {
+      if (i === 1) fs.writeFileSync(path.join(other, "package.json"), JSON.stringify({ name: "other" }));
+      const prefix = path.join(home, `p${i}`), koder = path.join(prefix, "bin", "koder");
+      fs.mkdirSync(path.dirname(koder), { recursive: true });
+      fs.symlinkSync(target, koder);
+      assert.equal(commandPackage(koder), "", target);
+      const r = place({ staged: stagedIn(prefix), prefix, version: pkg.version });
+      assert.deepEqual([r.ok, r.koder, fs.readlinkSync(koder)], [true, false, target]);
+      run(path.join(prefix, "bin", "cloudagent"), ["whoami"], home);
+      assert.equal(fs.readlinkSync(koder), target, "nor at a start");
+    }
+    // Windows' wrappers, as npm writes them (cmd, PowerShell, sh), and ones that only name our file.
+    const bin = path.join(home, "win");
+    packageAt(path.join(bin, "node_modules", "foldrun"), "foldrun");
+    const wrapper = (text: string) => (fs.writeFileSync(path.join(bin, "koder.cmd"), text), commandPackage(path.join(bin, "koder.cmd")));
+    assert.equal(wrapper('@ECHO off\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\foldrun\\bin\\koder.mjs" %*\r\n'), "foldrun");
+    assert.equal(wrapper('#!/bin/sh\nexec node  "$basedir/node_modules/foldrun/bin/koder.mjs" "$@"\n'), "foldrun");
+    assert.equal(wrapper('& "node$exe"  "$basedir/node_modules/foldrun/bin/koder.mjs" $args\r\n'), "foldrun");
+    assert.equal(wrapper('"%dp0%\\node_modules\\cloudagent\\bin\\koder.mjs" %*'), "", "that package is not there");
+    assert.equal(wrapper('node C:\\other\\node_modules\\foldrun\\bin\\koder.mjs %*'), "", "another installation's");
+    fs.writeFileSync(path.join(bin, "node_modules", "foldrun", "package.json"), JSON.stringify({ name: "someone-elses" }));
+    assert.equal(wrapper('"%dp0%\\node_modules\\foldrun\\bin\\koder.mjs" %*'), "");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("place: the folder a person named in CLOUDAGENT_HOME (or KODER_HOME) is where the site, the install and the account are recorded", unix, () => {
+  const home = tmp();
+  try {
+    fs.mkdirSync(path.join(home, "h"));
+    for (const name of ["CLOUDAGENT_HOME", "KODER_HOME"]) {
+      const prefix = path.join(home, name), theirs = path.join(home, `${name}-files`);
+      fs.mkdirSync(theirs);
+      fs.writeFileSync(path.join(theirs, "credentials.json"), JSON.stringify({ current: "a", default: null, platforms: {}, profiles: { a: { token: "fr_x", account: "a", role: "admin", url: "https://api.cloudagent.ir", loggedInAt: "2026-12-01T00:00:00.000Z" } } }));
+      const staged = stagedIn(prefix);
+      const r = spawnSync(process.execPath, [path.join(inPrefix(staged, "cloudagent"), "src/place.mjs"), prefix, "cloudagent.ir", "https://cloudagent.ir/cli", pkg.version], { encoding: "utf8", cwd: home, env: { PATH: process.env.PATH, HOME: path.join(home, "h"), TMPDIR: os.tmpdir(), [name]: theirs } });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      const made = fs.readdirSync(theirs);
+      for (const f of ["site.cloudagent.json", "install.cloudagent.json", "profile.cloudagent.json"]) assert.ok(made.includes(f), `${name}: ${f} in ${made}`);
     }
   } finally {
     fs.rmSync(home, { recursive: true, force: true });

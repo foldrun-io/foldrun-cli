@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { foldKoderEnv } from "./brand-words.mjs";
 import { tryFileLock } from "./credentials.mjs";
 import { PACKAGE, commandPackage, packageAt } from "./package.mjs";
 import { nodeTooOld, runsAs, semverNewer } from "./self-update.mjs";
@@ -183,7 +184,14 @@ function placeLocked(/** @type {{ staged: string, prefix: string, version: strin
   // The one waited for put this version in, or a newer one: that is the install, never replaced by an older one.
   if (waited && commandFiles(PACKAGE).every((f) => commandPackage(path.join(bin, f)) === PACKAGE)) {
     const there = versionAt(to);
-    if (there && !semverNewer(version, there) && answers(to, there)) return { ok: true, pkg: to, bin, koder: commandFiles("koder").every((f) => commandPackage(path.join(bin, f)) === PACKAGE) };
+    if (there && !semverNewer(version, there) && answers(to, there)) {
+      try {
+        record(to);
+      } catch (e) {
+        return { ok: false, error: String(/** @type {Error} */ (e).message ?? e).slice(0, 300) };
+      }
+      return { ok: true, pkg: to, bin, koder: commandFiles("koder").every((f) => commandPackage(path.join(bin, f)) === PACKAGE) };
+    }
   }
   const node = nodeTooOld(path.join(from, "bin", `${PACKAGE}.mjs`));
   if (node) return { ok: false, error: `${PACKAGE} ${version} needs Node ${node}; this computer runs ${process.version}` };
@@ -273,7 +281,7 @@ export function healAlias(/** @type {string} */ pkgRoot) {
 
 /**
  * At every start of either package (`root`: the installed copy), updates on or off: an old koder command starts the
- * cloudagent package when that is here; until it is, the foldrun package it came with. `had` is asked only when the
+ * cloudagent package when that is here (npm may have put it there beside an old one); until it is, the foldrun package it came with. `had` is asked only when the
  * command is gone.
  */
 export function aliasAtStart(/** @type {string} */ root, /** @type {() => boolean} */ had) {
@@ -282,7 +290,13 @@ export function aliasAtStart(/** @type {string} */ root, /** @type {() => boolea
     if (path.basename(path.dirname(real)) !== "node_modules") return false;
     const beside = path.join(path.dirname(real), "cloudagent");
     const to = fs.existsSync(path.join(beside, "package.json")) ? beside : real;
-    return koderGone(to) && had() ? healAlias(to) : false;
+    if (koderGone(to)) return had() ? healAlias(to) : false;
+    // npm put the cloudagent package beside one from before the split: that one's koder starts this one, as after place().
+    const bin = binOf(WIN ? path.dirname(path.dirname(to)) : path.dirname(path.dirname(path.dirname(to))));
+    const ours = commandFiles("koder").map((f) => path.join(bin, f)).filter(lexists).map((f) => commandPackage(f));
+    if (to !== beside || !ours.includes("foldrun") || ours.includes("") || packageAt(beside) !== "cloudagent") return false;
+    if (WIN || path.basename(path.dirname(path.dirname(to))) === "lib") return putForwarder(bin, "cloudagent");
+    return false;
   } catch {
     return false;
   }
@@ -293,6 +307,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   const own = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   // <staged>[/lib]/node_modules/cloudagent
   const staged = path.resolve(own, "..", "..", ...(WIN ? [] : [".."]));
+  // The installers start this file, not bin/: CLOUDAGENT_HOME … have to mean here what the command will read (Codex).
+  foldKoderEnv(process.env);
   const { recordInstall } = await import("./site.mjs");
   const { keepCloudagentsAccount } = await import("./credentials.mjs");
   const { renameOldEntries } = await import("./old-name.mjs");

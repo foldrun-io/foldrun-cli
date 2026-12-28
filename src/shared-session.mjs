@@ -17,6 +17,7 @@
 // Everything goes through the platform (GET/POST /v1/projects/<p>/shared-agent…); nothing here is billed but the
 // turns themselves, which the project's account pays, as any cloud turn.
 
+import { ownText } from "./site.mjs";
 import { agentName } from "./package.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -527,7 +528,7 @@ export async function sharedCmd(args, flags, d) {
     const joined = Array.isArray(state.members) ? state.members : [];
     if (joined.length) console.log(`  ${c.dim(`joined: ${joined.map((m) => plainText(m.mine ? "you" : m.by)).join(", ")}`)}`);
     const turns = (state.turns ?? []).slice(-limit);
-    if (!turns.length) console.log(`\n  ${c.dim("no turns yet — foldrun sessions shared send \"…\" takes the first")}`);
+    if (!turns.length) console.log(`\n  ${c.dim(ownText`no turns yet — foldrun sessions shared send "…" takes the first`)}`);
     for (const t of turns) {
       console.log();
       for (const l of turnLines(t, c, plainText)) console.log(l);
@@ -584,7 +585,7 @@ export async function sharedCmd(args, flags, d) {
       return 0;
     }
     if (!rows.length) {
-      console.log(`\n  ${c.dim("no shared session you can reach yet — `foldrun sessions shared send \"…\"` starts this project's; `foldrun sessions join <organization>/<project>` joins one you were sent")}\n`);
+      console.log(`\n  ${c.dim(ownText`no shared session you can reach yet — \`foldrun sessions shared send "…"\` starts this project's; \`foldrun sessions join <organization>/<project>\` joins one you were sent`)}\n`);
       return 0;
     }
     console.log();
@@ -599,7 +600,7 @@ export async function sharedCmd(args, flags, d) {
       const rev = r.revision > 0 ? ` · revision ${r.revision}` : "";
       console.log(`  ${c.bold(`${plainText(r.organization ?? r.team)}/${plainText(r.project)}`)}${r.current ? c.dim(" (this organization)") : ""} ${c.dim(`— ${what}${rev}`)}`);
     }
-    console.log(`\n  ${c.dim(`open one: foldrun sessions join <organization>/<project>, or /sessions shared in ${agentName()}`)}\n`);
+    console.log(`\n  ${c.dim(ownText`open one: foldrun sessions join <organization>/<project>, or /sessions shared in ${agentName()}`)}\n`);
     return 0;
   }
   if (verb === "show" || verb === "ls" || verb === "history") {
@@ -670,7 +671,7 @@ export async function sharedCmd(args, flags, d) {
       view.queued(started, fresh);
     }
     if (flags["no-wait"] === true) {
-      console.log(`  ${c.dim(`turn ${started.turn} · foldrun sessions shared shows how it ended`)}\n`);
+      console.log(`  ${c.dim(ownText`turn ${started.turn} · foldrun sessions shared shows how it ended`)}\n`);
       return 0;
     }
     if (typeof d.openStream === "function") {
@@ -692,7 +693,7 @@ export async function sharedCmd(args, flags, d) {
           else console.log();
           return last.status === "done" ? 0 : 1;
         }
-        console.log(c.dim(r === "timeout" ? "  still running — foldrun sessions shared shows how it ends" : "  stopped watching — the turn goes on") + "\n");
+        console.log(c.dim(r === "timeout" ? ownText`  still running — foldrun sessions shared shows how it ends` : "  stopped watching — the turn goes on") + "\n");
         return 0;
       }
     }
@@ -717,7 +718,7 @@ export async function sharedCmd(args, flags, d) {
         return t.status === "done" ? 0 : 1;
       }
       if (Date.now() > deadline) {
-        console.log(`  ${c.dim("still running — foldrun sessions shared shows how it ends")}\n`);
+        console.log(`  ${c.dim(ownText`still running — foldrun sessions shared shows how it ends`)}\n`);
         return 0;
       }
     }
@@ -773,7 +774,7 @@ export async function sharedCmd(args, flags, d) {
     if (spawnSync("git", ["-C", dir, "rev-parse", "--is-inside-work-tree"], { stdio: "ignore" }).status !== 0) spawnSync("git", ["-C", dir, "init", "-q"], { stdio: "ignore" });
     rememberPull(dir, { workspace: ws, url, revision: Number.isFinite(revision) ? revision : null, files: written });
     console.log(`\n  ${c.green("✓")} revision ${Number.isFinite(revision) ? revision : "?"} of ${plainText(ws)}'s shared code → ${plainText(dir)} ${c.dim(`(${entries.length} files)`)}`);
-    console.log(`  ${c.dim(`change it, then foldrun sessions shared publish ${args[1] ?? `${ws}-shared`} — it becomes the next revision if nobody moved the code first`)}\n`);
+    console.log(`  ${c.dim(ownText`change it, then foldrun sessions shared publish ${args[1] ?? `${ws}-shared`} — it becomes the next revision if nobody moved the code first`)}\n`);
     return 0;
   }
   if (verb === "publish") {
@@ -866,7 +867,7 @@ export async function joinCmd(args, flags, d) {
   else {
     const me = await remoteCall(url, flags, "/v1/me");
     if (String(me?.organization ?? me?.account ?? "") !== code.account) {
-      console.log(`\n  ${c.amber("!")} this machine is signed in to ${plainText(String(me?.organization ?? me?.account ?? "another organization"))} — run ${c.bold("foldrun login")} and pick ${plainText(code.account)}, then paste the join line again\n`);
+      console.log(`\n  ${c.amber("!")} this machine is signed in to ${plainText(String(me?.organization ?? me?.account ?? "another organization"))} — run ${c.bold(ownText`foldrun login`)} and pick ${plainText(code.account)}, then paste the join line again\n`);
       return 1;
     }
   }

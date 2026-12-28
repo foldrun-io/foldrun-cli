@@ -53,16 +53,26 @@ export const WORDS_OF = Symbol.for("foldrun.words");
  *  had, cloudagent's says whose it is ("site.json" → "site.cloudagent.json"). */
 export const ownFile = (/** @type {string} */ name, /** @type {PackageName} */ pkg = PACKAGE) => (pkg === "cloudagent" ? name.replace(/\.json$/, ".cloudagent.json") : name);
 
-/** The package folder a command file starts: npm's link on macOS and Linux, its small wrapper on Windows; "" when
- *  it is neither. */
+/**
+ * Which of our two packages a command file belongs to: npm's link on macOS and Linux, its small wrapper on Windows.
+ * "" for everything else, so it is never replaced: what it starts has to be a program of ours (bin/foldrun.mjs,
+ * bin/cloudagent.mjs, bin/koder.mjs) in a folder whose package.json names one of the two (Codex).
+ * @returns {PackageName | ""}
+ */
 export function commandPackage(/** @type {string} */ file) {
   try {
-    if (fs.lstatSync(file).isSymbolicLink()) {
-      const to = path.resolve(path.dirname(file), fs.readlinkSync(file));
-      return path.basename(path.dirname(to)) === "bin" ? path.basename(path.dirname(path.dirname(to))) : "";
+    const dir = path.dirname(file);
+    let to;
+    if (fs.lstatSync(file).isSymbolicLink()) to = path.resolve(dir, fs.readlinkSync(file));
+    else {
+      if (fs.statSync(file).size > 4096) return "";
+      const m = /(?:%~?dp0%?|\$\{?basedir\}?)[\\/]+(node_modules[\\/](?:foldrun|cloudagent)[\\/]bin[\\/][a-z]+\.mjs)/.exec(fs.readFileSync(file, "utf8"));
+      if (!m) return "";
+      to = path.join(dir, ...m[1].split(/[\\/]/));
     }
-    if (fs.statSync(file).size > 4096) return "";
-    return /node_modules[\\/]((?:foldrun|cloudagent))[\\/]bin[\\/]/.exec(fs.readFileSync(file, "utf8"))?.[1] ?? "";
+    if (!/^(?:foldrun|cloudagent|koder)\.mjs$/.test(path.basename(to)) || path.basename(path.dirname(to)) !== "bin" || !fs.statSync(to).isFile()) return "";
+    const name = JSON.parse(fs.readFileSync(path.join(path.dirname(path.dirname(to)), "package.json"), "utf8")).name;
+    return name === "foldrun" || name === "cloudagent" ? name : "";
   } catch {
     return "";
   }
