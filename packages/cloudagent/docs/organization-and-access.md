@@ -136,24 +136,24 @@ invite with no address is a link for one person, whoever opens it first.
   both.
 - **The invited person can say no.** An invite also shows in their inbox
   and organization menu when they are signed in, with **Join** and **Decline**
-  (`GET /v1/me/invites`, `POST /v1/me/invites/<id>`, `CloudAgent organization invites
+  (`GET /v1/me/invites`, `POST /v1/me/invites/<id>`, `cloudagent organization invites
   mine | join <id> | decline <id>`). The one who made the invite is mailed
   when it is accepted, declined, or runs out unused.
 - **Pending invites are listed.** Organization shows the invites still
   out — the address or "anyone with the link", role, projects, who made it,
   when it expires — with **Send again**, **Copy link** and **Revoke** on
   each. The same list is `GET /v1/organization/invites` (`?all=1` adds accepted,
-  declined, revoked and expired ones) and `CloudAgent organization invites`.
+  declined, revoked and expired ones) and `cloudagent organization invites`.
 - **Send again, copy the link.** `POST /v1/organization/invites/<id>/resend`
-  (`CloudAgent organization invites resend <id>`) mails it again, at most once in ten
-  minutes; `POST /v1/organization/invites/<id>/link` (`CloudAgent organization invites link
+  (`cloudagent organization invites resend <id>`) mails it again, at most once in ten
+  minutes; `POST /v1/organization/invites/<id>/link` (`cloudagent organization invites link
   <id>`) gives the copy link. Both are for a person who could make that
   invite, not a key made by hand, and both are audited.
 - **Limits per day.** One address is mailed at most 3 invites a day across
   all organizations, one person makes at most 30 and one organization 100; past that
   the answer is `429` until the day turns.
 - **Revoke one** with that button, `DELETE /v1/organization/invites/<id>` or
-  `CloudAgent organization invites revoke <id>`; its link stops working at once. An
+  `cloudagent organization invites revoke <id>`; its link stops working at once. An
   admin invite is the owner's to revoke, and a member scoped to some
   projects sees and revokes only the invites inside its scope.
 - **Other things revoke them too.** A new invite to an address revokes the
@@ -184,7 +184,7 @@ When the seats are used up, or sign-up is closed, the sign-up page takes an
 email address for the waiting list instead, and mails a note with its place in
 line. When the operator adds seats they go to the waiting list first, oldest
 first: each person gets an email with a sign-up link that holds a place for
-7 days. The link works for that person, on that site (foldrun or CloudAgent),
+7 days. The link works for that person, on that site (CloudAgent or CloudAgent),
 until the date in the email. A link not used by then passes its place to the
 next person at the operator's next addition. Seats past the end of the list are
 open to anyone. Someone holding an offer who signs up another way, or joins a
@@ -194,8 +194,8 @@ the language of the page the address was left on (English or Persian).
 A self-hosted install keeps no waiting list: when its sign-up is closed, the
 page says to ask whoever runs it.
 
-From a terminal: `CloudAgent signup status` shows whether sign-up is open and how
-many places are left; `CloudAgent signup waitlist <email>` joins the list. Over
+From a terminal: `cloudagent signup status` shows whether sign-up is open and how
+many places are left; `cloudagent signup waitlist <email>` joins the list. Over
 the API: `GET /v1/signup` (`seatsLeft`, `waitlist`) and
 `POST /v1/signup/waitlist` ([API](api)).
 
@@ -208,13 +208,13 @@ by someone scoped to two projects is scoped to those two. Two things a key canno
 member — inviting, re-roling, removing, transferring need a person,
 because a key names an organization and never a who — and exceed its role.
 
-One key is a person: the one your own `CloudAgent login` minted on your
-machine. From it you can manage the organization — `CloudAgent organization invite`, `organization
+One key is a person: the one your own `cloudagent login` minted on your
+machine. From it you can manage the organization — `cloudagent organization invite`, `organization
 role`, `organization access`, `organization remove` — and set your own name and timezone
-(`CloudAgent me name`, `CloudAgent me timezone`). It acts at the lower of its role
+(`cloudagent me name`, `cloudagent me timezone`). It acts at the lower of its role
 and yours now, in the projects both allow; a key is never an owner, so an
 owner's sign-in here is an admin, and inviting, changing or removing an admin
-stays in Organization. The audit log marks each such act `via: CloudAgent
+stays in Organization. The audit log marks each such act `via: foldrun
 login`. Transferring the organization, your password, email, two-factor authentication and
 sessions stay in the browser. Any other key — one made on the API keys page, a CI key — is refused all of these.
 A scoped admin sees and revokes only keys inside its own scope; a key wider
@@ -222,13 +222,13 @@ than that, the owner's included, is not in its list.
 
 A key stays no wider than its maker **after** it is made, too. Remove a
 member and every key they minted in the organization stops working at once —
-the one `CloudAgent login` made included. Lower their role, or narrow their
+the one `cloudagent login` made included. Lower their role, or narrow their
 projects, and each of their keys that would now reach more than they can
 stops; they mint a new one at their new standing. Each such revocation is
 in the audit log (`apikey.revoked`, and `keysRevoked` on `member.removed`).
 
 A CI job or a contractor should hold a key that opens one project —
-`CloudAgent keys create ci --projects leads`, or the API keys page. (Deploy
+`cloudagent keys create ci --projects leads`, or the API keys page. (Deploy
 keys, for the platform's own git, went with it on 17 October 2026; one
 minted before opens nothing.)
 
@@ -240,7 +240,7 @@ switches between them; the CLI stores each as a named profile. See
 
 An **A2A key** is a key of its own kind, for an outside agent calling your
 published flows over [A2A](a2a): one project, the flows it names, and how
-many tasks it may have open (`CloudAgent keys create partner --a2a --to leads
+many tasks it may have open (`cloudagent keys create partner --a2a --to leads
 --flows lead-finder`, or the API keys page). It opens the agent’s card and its inbound RPC endpoint. The management API refuses it, so it can never read runs, change files, approve a gate or
 answer a question. It expires, is revoked and rotated like any key, and a
 rotated one keeps the tasks its predecessor made.
@@ -248,7 +248,7 @@ rotated one keeps the tasks its predecessor made.
 ### Expiry, last use and rotation
 
 A key can be given an end when it is minted — 30, 90 or 365 days, or never
-(API keys offers 90 days first; `CloudAgent keys create ci --expires
+(API keys offers 90 days first; `cloudagent keys create ci --expires
 90d`; the API's `expires`). After it, the key is refused with a 401 that
 says it expired and on which day. The owner is emailed seven days before any
 key ends, once per key.
@@ -262,16 +262,16 @@ does not turn every request into a write.
 deploy scope — and, if the old one had an end, the same lifetime from today —
 and ends the old key: at once, or after a grace of an hour or a day so a CI
 job can be moved across first. In the dashboard it is the Rotate button on
-the key; `CloudAgent keys rotate <id> --grace 1h`; `POST /v1/keys/<id>/rotate`.
+the key; `cloudagent keys rotate <id> --grace 1h`; `POST /v1/keys/<id>/rotate`.
 
 **Revoke** ends a key: anything using it stops at once, and it stays in the
 list marked revoked. **Delete** removes a key from the list: a live one is
 revoked in the same moment, a revoked or expired one just goes. The audit log
 keeps the record (`apikey.deleted`). In the dashboard it is the Delete button
-on the key; `CloudAgent keys delete <id>`; `DELETE /v1/keys/<id>`.
+on the key; `cloudagent keys delete <id>`; `DELETE /v1/keys/<id>`.
 
 A key is rotated **once**. While the old key runs out its grace it shows
-**rotated → <new key>** (in `CloudAgent keys ls` too), and rotating it again is
+**rotated → <new key>** (in `cloudagent keys ls` too), and rotating it again is
 refused with `this key was already rotated to <prefix>…; rotate that one`.
 Lost the new key's secret? Rotate the **new** key: that mints another and
 ends the lost one. Rotating the old key again would have left the lost key
@@ -293,13 +293,13 @@ The owner and admins who can open every project read it — people, or an
 the whole organization's. It is the caller's own organization, always; another
 organization's entries are never in it. Entries are kept 365 days on the hosted platform (an install sets its own) — security
 evidence, [how long we keep what](security#what-we-keep-and-for-how-long) —
-and go sooner when the organization is deleted. Also `GET /v1/audit` and `CloudAgent audit --since 7d --csv`.
+and go sooner when the organization is deleted. Also `GET /v1/audit` and `cloudagent audit --since 7d --csv`.
 
 What agents did is a different record: every run's trail, under Runs.
 
 ## Support access
 
-When you ask for help, cloudagent support may open your organization **read-only**
+When you ask for help, CloudAgent support may open your organization **read-only**
 to look: your dashboard as the owner sees it, for thirty minutes at most.
 They must give a reason, and it lands in your audit log word for word —
 "support viewed your organization: Ticket 42: daily flow not starting" — with
@@ -337,7 +337,7 @@ browser you sign in on, and the page is drawn in it from the first paint.
 The sign-in pages, before anyone is signed in, follow the computer.
 
 The API is `GET` / `PATCH /v1/me/preferences` with `{ theme }`
-(from the CLI, `CloudAgent preferences set theme dark`; `system` and `light`
+(from the CLI, `cloudagent preferences set theme dark`; `system` and `light`
 the same way). This is the
 dashboard's theme. cloudagent, the coding agent in your terminal, has colours of
 its own: `/theme` sets the band behind your messages (`auto`, `dark`,

@@ -127,3 +127,8 @@ newest commands. Each platform version records the CLI released with it
 A CLI installed with `curl -fsSL https://cloudagent.ir/install.sh | sh` updates itself:
 
 To update by hand: `curl -fsSL https://cloudagent.ir/install.sh | sh`.
+
+If your terminal stops finding `koder` after an `npm install -g`, npm removed
+the name with an older package. Start `cloudagent` once, with any command: it
+puts `koder` back, with updates off too. `koder` cannot do that itself while
+it is missing.

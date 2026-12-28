@@ -209,20 +209,20 @@ test("the site's installer checks cloudagent.json's signature before downloading
 
 // An install stopped part way leaves a folder of npm's or ours beside the packages (a tester's Mac, 23 Dec 2026):
 // it is cleared. And whatever npm does, the copy that was there is never touched (28 Dec 2026).
-test("the site's installer clears an interrupted install's leftovers and leaves what was there when npm fails", unix, () => {
+test("when npm fails, the site's installer takes its own folder away and leaves what was there, another installer's folder too", unix, () => {
   const tgz = packageTgz();
   const json = Buffer.from(JSON.stringify({ version: "27.3.0", file: "cloudagent-27.3.0.tgz", sha256: crypto.createHash("sha256").update(tgz).digest("hex") }) + "\n");
   let left: string[] = [];
   const r = installer({ "cloudagent.json": json, "cloudagent-27.3.0.tgz": tgz }, {}, [], "exit 1",
     (dir) => {
       const modules = path.join(dir, "home", ".koder", "lib", "node_modules");
-      fs.mkdirSync(path.join(modules, ".cloudagent-N5OjgxYg", "lib"), { recursive: true });
+      fs.mkdirSync(path.join(modules, ".cloudagent-new-N5OjgxYg", "lib"), { recursive: true });
       for (const p of ["foldrun", "cloudagent"]) fs.mkdirSync(path.join(modules, p, "bin"), { recursive: true });
     },
     (dir) => void (left = fs.readdirSync(path.join(dir, "home", ".koder", "lib", "node_modules")).sort()));
   assert.equal(r.status, 1);
   assert.match(r.out, /npm could not install the package .* what was here before is unchanged/);
-  assert.deepEqual(left, ["cloudagent", "foldrun"]);
+  assert.deepEqual(left, [".cloudagent-new-N5OjgxYg", "cloudagent", "foldrun"]);
 });
 
 test("the site's installers pin the same keys as koder", () => {

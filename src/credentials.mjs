@@ -25,7 +25,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { foldrunDirs } from "./dirs.mjs";
-import { IS_CLOUDAGENT, ownFile } from "./package.mjs";
+import { IS_CLOUDAGENT, ownFile, typedAsKoder } from "./package.mjs";
 import { brandOfSite, brandOfUrl, cloudagentApart } from "./site.mjs";
 
 /**
@@ -53,9 +53,13 @@ function readRaw(env = process.env) {
       default: parsed.default ?? null,
       platforms: parsed.platforms ?? {},
       profiles: parsed.profiles ?? {},
+      // Signed out of the account in use, with others left: none is in use until one is chosen. Not a file
+      // from before profiles, which has no `current` at all.
+      none: parsed.current === null && !parsed.default && Object.keys(parsed.profiles ?? {}).length > 0,
+      chosen: typeof parsed.chosen === "string" && parsed.chosen === parsed.current,
     };
   } catch {
-    return { current: null, default: null, platforms: {}, profiles: {} };
+    return { current: null, default: null, platforms: {}, profiles: {}, none: false, chosen: false };
   }
 }
 
@@ -76,7 +80,7 @@ export function readCredentials(env = process.env) {
   if (!current && raw.default) {
     current = names.find((n) => normaliseUrl(profiles[n].url) === normaliseUrl(raw.default)) ?? null;
   }
-  return { current: ownCurrent(current ?? names[0] ?? null, profiles, env), profiles };
+  return { current: ownCurrent(current ?? (raw.none ? null : names[0] ?? null), profiles, raw.chosen, env), profiles };
 }
 
 /** The brand a profile belongs to: the one the server named at its sign-in, else its address's; null: neither
@@ -88,24 +92,36 @@ const brandOfProfile = (/** @type {any} */ p) => (p?.brand === "foldrun" || p?.b
  *  `cloudagent use x` would change what `foldrun deploy` deploys to. */
 const ownCurrentFile = (env = process.env) => path.join(foldrunDirs(env).state, ownFile("profile.json", "cloudagent"));
 
+/** The newest account whose brand is `brand`; null: none. */
+const newestOf = (/** @type {Record<string, any>} */ profiles, /** @type {string | null} */ brand) =>
+  Object.keys(profiles).filter((n) => (brandOfProfile(profiles[n]) ?? null) === brand).sort((a, b) => String(profiles[a].loggedInAt ?? "").localeCompare(String(profiles[b].loggedInAt ?? ""))).at(-1) ?? null;
+
 /**
  * The account a bare command of THIS package uses, given the one the shared file names. cloudagent: the one it
- * recorded; else the shared one unless it is foldrun's; else its newest CloudAgent account; else none (sign in).
- * foldrun: the shared one, but no CloudAgent account once the cloudagent package looks after those.
+ * recorded; before it has recorded any, the shared one unless it is foldrun's; else its newest CloudAgent account;
+ * else none (sign in). foldrun: the shared one. A CloudAgent account named there is foldrun's only when it was
+ * chosen with `foldrun use` or signed in to with foldrun (`chosen`): one left from before the cloudagent package
+ * came is that package's, and then foldrun has none until one is chosen: another organization is never a guess.
  */
-function ownCurrent(/** @type {string | null} */ shared, /** @type {Record<string, any>} */ profiles, env = process.env) {
-  const newest = (/** @type {(p: any) => boolean} */ fits) =>
-    Object.keys(profiles).filter((n) => fits(profiles[n])).sort((a, b) => String(profiles[a].loggedInAt ?? "").localeCompare(String(profiles[b].loggedInAt ?? ""))).at(-1) ?? null;
+function ownCurrent(/** @type {string | null} */ shared, /** @type {Record<string, any>} */ profiles, chosen = false, env = process.env) {
   if (IS_CLOUDAGENT) {
+    /** @type {string | null} */
+    let own = null;
     try {
-      const own = JSON.parse(fs.readFileSync(ownCurrentFile(env), "utf8")).current;
-      if (typeof own === "string" && profiles[own]) return own;
+      own = fs.readFileSync(ownCurrentFile(env), "utf8");
     } catch {}
+    if (own !== null) {
+      try {
+        const name = JSON.parse(own).current;
+        if (typeof name === "string" && profiles[name]) return name;
+      } catch {}
+      return newestOf(profiles, "cloudagent");
+    }
     if (shared && (brandOfProfile(profiles[shared]) !== "foldrun" || (!profiles[shared].brand && legacySite(env) === "cloudagent"))) return shared;
-    return newest((p) => brandOfProfile(p) === "cloudagent");
+    return newestOf(profiles, "cloudagent");
   }
-  if (!shared || brandOfProfile(profiles[shared]) !== "cloudagent" || !cloudagentApart(env)) return shared;
-  return newest((p) => brandOfProfile(p) !== "cloudagent");
+  if (!shared || chosen || brandOfProfile(profiles[shared]) !== "cloudagent" || !cloudagentApart(env)) return shared;
+  return null;
 }
 
 /** The site a foldrun package of before the split saved: whose computer this was. */
@@ -299,17 +315,22 @@ function sweepClaims(lock) {
   }
 }
 
-function write(current, profiles) {
+/** `chosen`: the person named `current` with this command (`use`, a sign-in), as against a change to another profile. */
+function write(current, profiles, chosen = false) {
+  const was = readRaw();
   if (IS_CLOUDAGENT) {
     const own = ownCurrentFile();
     fs.mkdirSync(path.dirname(own), { recursive: true, mode: 0o700 });
     const beside = `${own}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(beside, JSON.stringify({ current }) + "\n", { mode: 0o600 });
     fs.renameSync(beside, own);
-    // The shared choice is foldrun's: kept, unless there is none.
-    const shared = readRaw().current;
-    current = shared && profiles[shared] ? shared : current;
-  }
+    // The shared choice is foldrun's: kept; gone, foldrun has none (never this package's instead). A computer with
+    // no account yet gets this one, for a koder from before the split that still runs there.
+    if (was.current && profiles[was.current]) current = was.current;
+    else if (was.current || was.none) current = null;
+    chosen = was.chosen;
+  } else if (typedAsKoder()) chosen = false;
+  chosen = Boolean(current) && (chosen || (was.chosen && was.current === current));
   // The old shape goes on being written for the newest profile on each URL,
   // so a machine that moves between CLI versions is not signed out by the
   // move. It is a mirror, never the source.
@@ -323,7 +344,7 @@ function write(current, profiles) {
   const tmp = `${file()}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(
     tmp,
-    JSON.stringify({ current, default: current && profiles[current] ? normaliseUrl(profiles[current].url) : null, profiles, platforms }, null, 2) + "\n",
+    JSON.stringify({ current, default: current && profiles[current] ? normaliseUrl(profiles[current].url) : null, ...(chosen ? { chosen: current } : {}), profiles, platforms }, null, 2) + "\n",
     { mode: 0o600 },
   );
   try {
@@ -371,7 +392,8 @@ export function saveCredential(url, entry, { makeDefault = true, name, alsoAt } 
     const kept = prev && here(prev) && prev.account === entry.account && typeof prev.workspace === "string" ? { workspace: prev.workspace } : {};
     const { workspace: _carried, ...fields } = entry;
     profiles[profileName] = { ...fields, ...kept, url: key, loggedInAt: new Date().toISOString() };
-    write(makeDefault || !current ? profileName : current, profiles);
+    // Not made the one in use unless asked, or it is this computer's first: a renewal chooses no account.
+    write(makeDefault ? profileName : current ?? (!prev && Object.keys(profiles).length === 1 ? profileName : null), profiles, makeDefault);
     return profileName;
   });
 }
@@ -397,8 +419,11 @@ export function removeCredential(urlOrName, expectedToken = undefined) {
     const gone = profiles[key];
     if (expectedToken !== undefined && gone.token !== expectedToken) return null;
     delete profiles[key];
-    const names = Object.keys(profiles);
-    write(current === key ? names[0] ?? null : current, profiles);
+    // Next, an account of the same brand as this command, else of the same own platform's kind as the one that
+    // went; else none, and the next command says to sign in or choose: the other brand's is never picked.
+    const mine = IS_CLOUDAGENT || typedAsKoder() ? "cloudagent" : "foldrun";
+    const next = () => newestOf(profiles, mine) ?? (brandOfProfile(gone) ? null : newestOf(profiles, null));
+    write(current === key ? next() : current, profiles);
     return gone;
   });
 }
@@ -434,7 +459,7 @@ export function useProfile(name) {
   return locked(() => {
     const { profiles } = readCredentials();
     if (!profiles[name]) return null;
-    write(name, profiles);
+    write(name, profiles, true);
     return { ...profiles[name], name };
   });
 }

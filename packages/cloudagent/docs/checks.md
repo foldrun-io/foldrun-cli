@@ -684,7 +684,7 @@ blocking finding there is fixed in the skill, not ignored.
 *error.* A setting inside the wrong job's block — `network:` under
 `governance:` — is not read, so a protection you wrote would not apply; the
 file is refused until it moves. The message names the block it belongs in, or
-says to write it at the top when it does none of the four jobs. A key foldrun
+says to write it at the top when it does none of the four jobs. A key CloudAgent
 does not read at all, inside a block, is only a note.
 
 ### config/graphql-operations
@@ -756,12 +756,12 @@ the message says what to write so the line can go. See
 *warn.* A tool written as one file, `tools/<name>.md`. Every tool is a
 folder, `tools/<name>/tool.md`, beside the files it needs (its program,
 `.graphql` or `.proto` files, an OpenAPI document). The flat file still
-loads; move it into its folder (`CloudAgent extract` does it for a program
+loads; move it into its folder (`cloudagent extract` does it for a program
 written inside the file).
 
 ### tool/scripts-field
 
-*error.* An agent with a `scripts:` field or a loose program in the project or library `scripts/` directory or `agents/<name>/scripts/` blocks deployment. Update tool `run:` paths and flow `run:` commands, shell `verify:` commands or `verify: file:` assertions that still target the retired directories. Update every other reference to the moved files, including flow `inputs:` paths and globs, and browser paths in `web.browse.init` and `web.browse.extensions` at any configuration scope. The runner also rejects already-deployed agents declaring `scripts:`, including an empty list. Install the CLI release that supports extracting agent `scripts:` entries, then run `CloudAgent extract`. Move ungranted helpers manually. Redeploy the migrated agents before upgrading the runner. Each program belongs beside `tools/<name>/tool.md`, with `run:` naming the file. Skill helpers stay under `skills/<name>/scripts/`. Deploy tool programs as UTF-8 source. For a binary dependency, give the skill attachment a binary extension such as `.bin` and update the program to read its bytes at the new path.
+*error.* An agent with a `scripts:` field or a loose program in the project or library `scripts/` directory or `agents/<name>/scripts/` blocks deployment. Update tool `run:` paths and flow `run:` commands, shell `verify:` commands or `verify: file:` assertions that still target the retired directories. Update every other reference to the moved files, including flow `inputs:` paths and globs, and browser paths in `web.browse.init` and `web.browse.extensions` at any configuration scope. The runner also rejects already-deployed agents declaring `scripts:`, including an empty list. Install the CLI release that supports extracting agent `scripts:` entries, then run `cloudagent extract`. Move ungranted helpers manually. Redeploy the migrated agents before upgrading the runner. Each program belongs beside `tools/<name>/tool.md`, with `run:` naming the file. Skill helpers stay under `skills/<name>/scripts/`. Deploy tool programs as UTF-8 source. For a binary dependency, give the skill attachment a binary extension such as `.bin` and update the program to read its bytes at the new path.
 
 ### config/invalid-frontmatter
 
@@ -775,7 +775,7 @@ Frontmatter opens with a bare `---` line (trailing spaces are fine). A word
 after it, as in `---yaml` or `---json`, is refused the same way: the file is
 read as frontmatter that does not parse, so open it with `---` alone.
 
-A **skill** like that still runs: foldrun reads a skill by quoting such a
+A **skill** like that still runs: CloudAgent reads a skill by quoting such a
 value and trying again. But the dashboard editor and the source API refuse
 to save it, and other tools that read skills may not load it. When even the
 second read fails, the skill has no name or description and is never loaded.
@@ -826,9 +826,9 @@ The rescan lists what it left out, and keeps what it found in those files
 before. Project, agent, flow, skill, tool, hook and eval definitions have a separate
 64 MiB budget and a 5 MiB per-file limit. Other source files share a 64 MiB budget. The Checks page shows
 how many files were read. The API lists each skipped path, its size and the reason.
-`CloudAgent check` on your own machine reads everything.
+`cloudagent check` on your own machine reads everything.
 
-Everywhere, `CloudAgent check` included, one rule is listed at most 100 times in
+Everywhere, `cloudagent check` included, one rule is listed at most 100 times in
 one file. The rest are counted in one more finding ("and N more like this").
 
 ### config/cap-raised
@@ -839,7 +839,7 @@ ceiling. Omit the closer value to inherit it.
 
 ## Frontmatter in cloud and local runs
 
-The local column covers `CloudAgent run` without a container. “Shared field reader” means both paths interpret the YAML value the same way. For each field’s meaning and its cloud and local behavior, run `CloudAgent check --schema agent`, substituting the file kind from the first column.
+The local column covers `cloudagent run` without a container. “Shared field reader” means both paths interpret the YAML value the same way. For each field’s meaning and its cloud and local behavior, run `cloudagent check --schema agent`, substituting the file kind from the first column.
 
 | File kind | Fields | Cloud | Local |
 |---|---|---|---|

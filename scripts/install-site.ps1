@@ -96,13 +96,11 @@ process.exit(ok ? 0 : 1);
   # could not do it over a koder from before 28 Dec 2026 (EEXIST: that package holds the koder command).
   $modules = Join-Path $prefix "node_modules"
   New-Item -ItemType Directory -Force -Path $modules | Out-Null
-  # What an install stopped part way left behind (npm's folders and ours).
-  Get-ChildItem -LiteralPath $modules -Directory -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -like ".$name-*" } |
-    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-  $staged = Join-Path $modules (".$name-" + [System.Guid]::NewGuid().ToString("N").Substring(0, 8))
+  # The folder's name is ours, never the package's (a scoped one has a slash). What an install stopped part way left
+  # there, src/place.mjs clears once it is an hour old: a younger one may be another installer's at work.
+  $staged = Join-Path $modules (".cloudagent-new-" + [System.Guid]::NewGuid().ToString("N").Substring(0, 8))
   New-Item -ItemType Directory -Path $staged | Out-Null
-  & $npm install -g --prefix "$staged" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$file"
+  & $npm install -g --prefix "$staged" --offline --ignore-scripts --bin-links=true --no-audit --no-fund --no-update-notifier --loglevel=error "$file"
   if ($LASTEXITCODE -ne 0) { Fail "npm could not install the package (its message is above) - what was here before is unchanged" }
   $place = Join-Path $staged "node_modules\$name\src\place.mjs"
   $placed = & node $place "$prefix" "$Site" "$SiteUrl/cli" "$version"

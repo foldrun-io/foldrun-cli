@@ -140,8 +140,11 @@ const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
 // and never says beforeExit — a staged command that ended without process.exit() hung there.
 // `koder` of a foldrun package from before the split hands over to the cloudagent package once that is beside it
 // (src/move.mjs): as itself, not as a staged copy of the old one. Its folder is the launcher's, or this copy's.
+const launcherRoot = handedOverFrom && path.isAbsolute(handedOverFrom) ? handedOverFrom : path.resolve(HERE, "..");
+// koder, when an npm install took it away: put back here, at any start and with updates off (src/place.mjs).
+await Promise.all([import("../src/place.mjs"), import("../src/site.mjs")]).then(([p, s]) => p.aliasAtStart(launcherRoot, () => s.readSavedSite()?.brand === "cloudagent"));
 const beside = IS_CLOUDAGENT ? null : await import("../src/move.mjs").then((m) => {
-  const root = handedOverFrom && path.isAbsolute(handedOverFrom) ? handedOverFrom : path.resolve(HERE, "..");
+  const root = launcherRoot;
   const to = m.forwardTo(root);
   const note = to && process.stderr.isTTY && process.argv.length < 4 ? m.movedNote(root) : null;
   if (note) process.stderr.write(`  ${note}\n`);

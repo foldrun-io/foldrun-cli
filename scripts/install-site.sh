@@ -98,11 +98,11 @@ name=$(tar -xzOf "$work/$file" package/package.json | node -e '
 # could not do it over a koder from before 28 Dec 2026 (EEXIST: that package holds the koder command).
 modules=$prefix/lib/node_modules
 mkdir -p "$modules"
-# What an install stopped part way left behind (npm's folders and ours).
-for d in "$modules/.$name"-*; do [ -d "$d" ] && rm -rf "$d"; done
-staged=$(mktemp -d "$modules/.$name-XXXXXX") || die "$modules cannot be written"
+# The folder's name is ours, never the package's (a scoped one has a slash). What an install stopped part way left
+# there, src/place.mjs clears once it is an hour old: a younger one may be another installer's at work.
+staged=$(mktemp -d "$modules/.cloudagent-new-XXXXXX") || die "$modules cannot be written"
 trap 'rm -rf "$work" "$staged"' EXIT INT TERM
-npm install -g --prefix "$staged" --offline --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error "$work/$file" \
+npm install -g --prefix "$staged" --offline --ignore-scripts --bin-links=true --no-audit --no-fund --no-update-notifier --loglevel=error "$work/$file" \
   || die "npm could not install the package (its message is above) — what was here before is unchanged"
 placed=$(node "$staged/lib/node_modules/$name/src/place.mjs" "$prefix" "$SITE" "$SITE_URL/cli" "$version") \
   || die "$version could not be put in place, and what was here before is unchanged: $placed"

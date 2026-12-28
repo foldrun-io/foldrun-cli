@@ -721,7 +721,7 @@ until it can.
 The flow's trigger card and the **Flows → Triggers** tab show each connection as the
 platform last saw it: connected, reconnecting and when it tries next,
 refused and why (not priced, no funds, a field or a secret it cannot fill),
-messages and runs, and the last error with secrets masked. `foldrun
+messages and runs, and the last error with secrets masked. `cloudagent
 triggers` prints the same, and `GET …/triggers` returns it as `sockets`.
 
 ### Checking any sender's signature
@@ -750,7 +750,7 @@ signing_secret: ${RESEND_WEBHOOK_SECRET}
 ```
 
 A sender that signs its own way — Twilio, Shopify, a partner's own scheme —
-needs no rule inside foldrun either. Check
+needs no rule inside CloudAgent either. Check
 those with a [delivery hook](hooks#delivery-hooks): your code at the door,
 before any run exists, that refuses a forgery, answers the sender as it
 expects, or starts the run.
@@ -1066,7 +1066,7 @@ under their line. See [The four jobs](four-jobs).
 
 Each setting is independent. The agent's own `model:` or `effort:` wins.
 The flow's frontmatter fills in whatever the agent leaves unset, followed by
-the project and organization `AGENTS.md` defaults. If none sets a field, foldrun uses
+the project and organization `AGENTS.md` defaults. If none sets a field, CloudAgent uses
 its default model or the model's default effort.
 
 ```markdown
@@ -1368,13 +1368,13 @@ task: |
   * five items at most
 ```
 
-`inputs: true` makes it a file of inputs rather than an eval: `CloudAgent check`
-validates the flow it names, but no deploy, Run button or `CloudAgent eval` runs
+`inputs: true` makes it a file of inputs rather than an eval: `cloudagent check`
+validates the flow it names, but no deploy, Run button or `cloudagent eval` runs
 it, because there is nothing to assert. A Test run is the default; a Live run
-asks first. From a terminal, `CloudAgent invoke <flow> --inputs <name>` sends
+asks first. From a terminal, `cloudagent invoke <flow> --inputs <name>` sends
 the same set.
-`CloudAgent flow inputs <flow>` lists the sets as the menu does, and
-`CloudAgent flow inputs save <flow> <name> --task "…"` saves one into the
+`cloudagent flow inputs <flow>` lists the sets as the menu does, and
+`cloudagent flow inputs save <flow> <name> --task "…"` saves one into the
 inputs file — in this folder, or the deployed copy with `--to <project>`.
 
 ### Draft with AI
@@ -1383,7 +1383,7 @@ inputs file — in this folder, or the deployed copy with `--to <project>`.
 a description in words and propose the flow file, plus an `agent.md` for each
 agent it needs that the project does not have — existing agents are used by
 name. The proposal is checked with the deploy's own checks and the flow lint
-`CloudAgent check` runs; if they find errors the model is shown them and
+`cloudagent check` runs; if they find errors the model is shown them and
 repairs once, and anything still wrong is listed beside the files. Each file
 is shown as a diff against what is there. **Nothing is written** until you
 press Save and confirm; then each file is saved as an ordinary revision.
@@ -1412,9 +1412,9 @@ it wrote so far kept; `max_turns: 20` stops it after that many model turns
 
 A value the rule cannot read is a check error, never a guess: `timeout:
 abc`, `retry: 9`, `loop: 0`, `each: columns`, `output: yaml` each fail
-`CloudAgent check` naming the line. Before this, `timeout: 15m` ran as one
+`cloudagent check` naming the line. Before this, `timeout: 15m` ran as one
 second.
 
 A required agent failing fails the flow, and the remaining groups are skipped. A
-project with one agent and no flows is normal — `CloudAgent run <agent>` runs it
+project with one agent and no flows is normal — `cloudagent run <agent>` runs it
 as a flow of one agent, so there is a single execution path either way.

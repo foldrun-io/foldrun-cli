@@ -226,6 +226,203 @@ test("init writes the package's own words; check passes on them, and either spel
   }
 });
 
+/** npm's folder for one install that is not in place yet, with the commands npm made for it (or, `bins: {}`, none). */
+function stagedIn(prefix: string, bins: Record<string, string> = CA_BINS) {
+  const staged = path.join(prefix, "lib", "node_modules", `.cloudagent-new-${Math.random().toString(36).slice(2)}`);
+  packageAt(inPrefix(staged, "cloudagent"), "cloudagent");
+  link(staged, "cloudagent", bins);
+  return staged;
+}
+
+test("place: with no command made (npm's bin-links=false) nothing is installed", unix, async () => {
+  const home = tmp();
+  try {
+    const { place } = await import(packageAt(path.join(home, "from"), "cloudagent") + "/src/place.mjs");
+    const prefix = path.join(home, "p");
+    const r = place({ staged: stagedIn(prefix, {}), prefix, version: pkg.version });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /npm made no cloudagent command/);
+    assert.ok(!fs.existsSync(inPrefix(prefix, "cloudagent")));
+    // One that is there but starts something else, found once it is in place: put back as it was.
+    const r2 = place({ staged: stagedIn(prefix, { cloudagent: "src/package.mjs" }), prefix, version: pkg.version });
+    assert.match(r2.error, /was not made/);
+    assert.ok(!fs.existsSync(inPrefix(prefix, "cloudagent")));
+    assert.deepEqual(fs.readdirSync(path.join(prefix, "bin")), []);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("every npm call that installs the package asks for its commands, whatever npm's settings say", () => {
+  for (const f of ["scripts/install-site.sh", "scripts/install-site.ps1", "src/self-update.mjs"]) {
+    const calls = fs.readFileSync(path.join(ROOT, f), "utf8").split("\n").filter((l) => /(?:npm"? install -g|npm\(\["install", "-g")/.test(l) && !/^\s*(?:\/\/|#)/.test(l));
+    assert.ok(calls.length, f);
+    for (const l of calls) assert.match(l, /--bin-links=true/, f);
+  }
+});
+
+test("place: another installer's folder is left alone; one an hour old goes, and only ours", unix, async () => {
+  const home = tmp();
+  try {
+    const { place } = await import(packageAt(path.join(home, "from"), "cloudagent") + "/src/place.mjs");
+    const prefix = path.join(home, "p"), modules = path.join(prefix, "lib", "node_modules");
+    const make = (n: string, minutes: number) => {
+      fs.mkdirSync(path.join(modules, n), { recursive: true });
+      const at = new Date(Date.now() - minutes * 60_000);
+      fs.utimesSync(path.join(modules, n), at, at);
+    };
+    make(".cloudagent-new-young", 5);
+    make(".cloudagent-new-stale", 90);
+    make(".cloudagent-old-stale", 90);
+    make(".cloudagent-Ab12Cd34", 90); // npm's own
+    assert.equal(place({ staged: stagedIn(prefix), prefix, version: pkg.version }).ok, true);
+    const left = fs.readdirSync(modules).filter((n) => /young|stale|Ab12/.test(n)).sort();
+    assert.deepEqual(left, [".cloudagent-Ab12Cd34", ".cloudagent-new-young"]);
+    // The copy kept while a new one is put in counts from then, not from the day it was installed.
+    const here = inPrefix(prefix, "cloudagent"), old = new Date(Date.now() - 90 * 60_000);
+    fs.utimesSync(here, old, old);
+    let age = Infinity;
+    const r = place({ staged: stagedIn(prefix), prefix, version: pkg.version, record: () => {
+      const kept = fs.readdirSync(modules).find((n) => n.startsWith(".cloudagent-old-"))!;
+      age = Date.now() - fs.statSync(path.join(modules, kept)).mtimeMs;
+    } });
+    assert.equal(r.ok, true);
+    assert.ok(age < 60_000, `${age}`);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+  for (const f of ["scripts/install-site.sh", "scripts/install-site.ps1"]) {
+    const text = fs.readFileSync(path.join(ROOT, f), "utf8");
+    assert.match(text, /\.cloudagent-new-/, `${f}: the folder's name is ours`);
+    assert.doesNotMatch(text, /\.\$name/, `${f}: a scoped package's name has a slash`);
+  }
+});
+
+test("recordInstall: the site and the install record are both written, or both as they were", unix, async () => {
+  const home = tmp();
+  try {
+    const c = packageAt(path.join(home, "c"), "cloudagent"), fr = path.join(home, "fr");
+    const site = path.join(fr, "site.cloudagent.json"), install = path.join(fr, "install.cloudagent.json");
+    fs.mkdirSync(path.join(install, "in-the-way"), { recursive: true }); // a rename over it fails
+    const record = () => spawnSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(c, "src/site.mjs"))}); m.recordInstall({ site: "cloudagent.ir", source: "https://cloudagent.ir/cli", prefix: "/p", version: "1.0.0" })`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, FOLDRUN_HOME: fr } });
+    assert.notEqual(record().status, 0);
+    assert.ok(!fs.existsSync(site), "no site from an install that did not happen");
+    fs.writeFileSync(site, "as it was\n");
+    assert.notEqual(record().status, 0);
+    assert.equal(fs.readFileSync(site, "utf8"), "as it was\n");
+    assert.deepEqual(fs.readdirSync(fr).sort(), ["install.cloudagent.json", "site.cloudagent.json"]);
+    fs.rmSync(install, { recursive: true });
+    assert.equal(record().status, 0);
+    assert.equal(JSON.parse(fs.readFileSync(install, "utf8")).version, "1.0.0");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("koder, taken away by npm, is back at the next start of either package, with updates off", unix, () => {
+  const home = tmp();
+  try {
+    const prefix = path.join(home, "p"), koder = path.join(prefix, "bin", "koder"), fr = path.join(home, ".foldrun");
+    const start = (cmd: string) => run(path.join(prefix, "bin", cmd), ["--version"], home).out.trim();
+    packageAt(inPrefix(prefix, "foldrun"), "foldrun");
+    link(prefix, "foldrun", { foldrun: "bin/foldrun.mjs" });
+    start("foldrun");
+    assert.ok(!fs.existsSync(koder), "a foldrun computer gets no koder");
+    // CloudAgent's computer, before the cloudagent package came: as it was before npm took it.
+    fs.mkdirSync(fr, { recursive: true });
+    fs.writeFileSync(path.join(fr, "site.json"), JSON.stringify({ site: "cloudagent.ir", by: "sign-in" }));
+    start("foldrun");
+    assert.match(fs.readlinkSync(koder), /foldrun\/bin\/koder\.mjs$/);
+    assert.match(start("koder"), new RegExp(`${pkg.version}$`));
+    // With the cloudagent package there, it is that one's, whichever starts.
+    packageAt(inPrefix(prefix, "cloudagent"), "cloudagent");
+    link(prefix, "cloudagent", { cloudagent: "bin/cloudagent.mjs" });
+    for (const [cmd, args] of [["foldrun", ["--version"]], ["cloudagent", ["whoami"]]] as const) {
+      fs.rmSync(koder);
+      run(path.join(prefix, "bin", cmd), [...args], home);
+      assert.match(fs.readlinkSync(koder), /cloudagent\/bin\/koder\.mjs$/, cmd);
+      assert.equal(start("koder"), `cloudagent ${pkg.version}`);
+    }
+    fs.rmSync(koder);
+    fs.writeFileSync(koder, "someone else's\n");
+    start("foldrun");
+    assert.equal(fs.readFileSync(koder, "utf8"), "someone else's\n");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+/** Both packages over one ~/.foldrun, driven through src/credentials.mjs. */
+function twoCredentials(home: string) {
+  const dirs = { f: packageAt(path.join(home, "f"), "foldrun"), c: packageAt(path.join(home, "c"), "cloudagent") };
+  const js = (who: "f" | "c", code: string) => {
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(dirs[who], "src/credentials.mjs"))}); ${code}`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, FOLDRUN_HOME: home } });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const URLS = { foldrun: "https://api.foldrun.io", cloudagent: "https://api.cloudagent.ir", own: "https://agents.example.com" };
+  return {
+    save: (who: "f" | "c", at: keyof typeof URLS, account: string, opts = {}) => js(who, `m.saveCredential(${JSON.stringify(URLS[at])}, { token: "fr_x", account: ${JSON.stringify(account)}, role: "admin" }, ${JSON.stringify(opts)})`),
+    now: (who: "f" | "c") => js(who, "console.log(m.currentProfile()?.name ?? 'none')"),
+    use: (who: "f" | "c", name: string) => js(who, `console.log(m.useProfile(${JSON.stringify(name)})?.name)`),
+    out: (who: "f" | "c", name: string) => js(who, `m.removeCredential(${JSON.stringify(name)})`),
+    cli: (who: "f" | "c", ...args: string[]) => run(path.join(dirs[who], "bin", who === "f" ? "foldrun.mjs" : "cloudagent.mjs"), args, home, { FOLDRUN_HOME: home }).out,
+  };
+}
+
+test("signing out: the next account in use is one of the same brand, else none, never the other brand's", unix, () => {
+  const home = tmp();
+  try {
+    const t = twoCredentials(home);
+    t.save("f", "foldrun", "globex");
+    t.save("c", "cloudagent", "acme");
+    t.save("c", "cloudagent", "acme-2");
+    t.out("c", "acme-2");
+    assert.deepEqual([t.now("f"), t.now("c")], ["globex", "acme"]);
+    t.out("c", "acme");
+    assert.deepEqual([t.now("f"), t.now("c")], ["globex", "none"]);
+    assert.match(t.cli("c", "whoami"), /no account is in use here — choose one with `cloudagent use <name>` \(globex\), or run `cloudagent login`/);
+    // A renewal of another profile chooses none; signing in does.
+    t.save("c", "foldrun", "globex", { makeDefault: false });
+    assert.equal(t.now("c"), "none");
+    t.save("c", "cloudagent", "acme");
+    assert.equal(t.now("c"), "acme");
+    // The other way round.
+    t.out("f", "globex");
+    assert.deepEqual([t.now("f"), t.now("c")], ["none", "acme"]);
+    assert.match(t.cli("f", "whoami"), /choose one with `foldrun use <name>` \(acme\)/);
+    t.save("c", "cloudagent", "acme-2");
+    assert.deepEqual([t.now("f"), t.now("c")], ["none", "acme-2"], "cloudagent's sign-in is not foldrun's");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("foldrun use <a CloudAgent account> is what the next command acts as; one nobody chose there is not", unix, () => {
+  const home = tmp();
+  try {
+    const t = twoCredentials(home);
+    t.save("f", "foldrun", "globex");
+    t.save("c", "cloudagent", "acme");
+    assert.match(t.cli("f", "use", "acme"), /now acting as acme/);
+    assert.equal(t.now("f"), "acme");
+    // It lasts through what cloudagent does, and through a renewal of another profile.
+    t.save("c", "cloudagent", "acme-2");
+    t.save("f", "foldrun", "globex", { makeDefault: false });
+    assert.deepEqual([t.now("f"), t.now("c")], ["acme", "acme-2"]);
+    t.use("f", "globex");
+    t.use("c", "globex");
+    assert.deepEqual([t.now("f"), t.now("c")], ["globex", "globex"]);
+    // The shared file of before the split names a CloudAgent account: not foldrun's, and no other is guessed.
+    const file = path.join(home, "credentials.json"), j = JSON.parse(fs.readFileSync(file, "utf8"));
+    delete j.chosen;
+    fs.writeFileSync(file, JSON.stringify({ ...j, current: "acme" }));
+    assert.equal(t.now("f"), "none");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("two on one computer: neither takes the other's current sign-in", unix, () => {
   const home = tmp();
   try {

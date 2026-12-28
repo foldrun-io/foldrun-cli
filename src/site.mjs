@@ -138,6 +138,16 @@ export function saveSite(id, by, env = process.env) {
   }
 }
 
+/** A file's bytes; null when there is none. */
+const readOr = (/** @type {string} */ f) => {
+  try {
+    return fs.readFileSync(f);
+  } catch (e) {
+    if (/** @type {any} */ (e)?.code === "ENOENT") return null;
+    throw e;
+  }
+};
+
 /**
  * What a site's own installer (scripts/install-site.sh, .ps1) records once koder is in place, through the
  * package it just installed, so the folders are decided here (src/dirs.mjs) and nowhere else: the site,
@@ -150,11 +160,20 @@ export function recordInstall(o, env = process.env) {
   foldKoderEnv(env);
   const brand = brandOfSite(o.site);
   if (!brand) throw new Error(`not a site koder knows: ${o.site}`);
-  if (!saveSite(brand, "installer", env)) throw new Error(`could not write ${siteFile(env)}`);
   const file = path.join(path.dirname(siteFile(env)), ownFile("install.json"));
+  // Both or neither: a site saved without its install record is an install that did not happen (place() goes back).
+  const before = readOr(siteFile(env));
   const tmp = path.join(path.dirname(file), `.install.${process.pid}.${crypto.randomBytes(4).toString("hex")}`);
-  fs.writeFileSync(tmp, JSON.stringify({ source: o.source, prefix: path.resolve(o.prefix), version: o.version, at: new Date().toISOString() }) + "\n", { mode: 0o600, flag: "wx" });
-  fs.renameSync(tmp, file);
+  if (!saveSite(brand, "installer", env)) throw new Error(`could not write ${siteFile(env)}`);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify({ source: o.source, prefix: path.resolve(o.prefix), version: o.version, at: new Date().toISOString() }) + "\n", { mode: 0o600, flag: "wx" });
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    if (before === null) fs.rmSync(siteFile(env), { force: true });
+    else fs.writeFileSync(siteFile(env), before, { mode: 0o600 });
+    throw e;
+  }
   return { site: siteFile(env), install: file };
 }
 

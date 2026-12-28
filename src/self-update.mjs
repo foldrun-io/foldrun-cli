@@ -288,7 +288,7 @@ export function fetchBundle(/** @type {string} */ source, m, /** @type {string} 
 
 /** npm puts a site's package under `prefix` as a global one, commands and all, with no registry; null, or why not. */
 export function installBundle(/** @type {string} */ prefix, /** @type {string} */ file, env = process.env) {
-  const got = npm(["install", "-g", "--prefix", prefix, "--offline", "--ignore-scripts", file], 5 * 60_000, env);
+  const got = npm(["install", "-g", "--prefix", prefix, "--offline", "--ignore-scripts", "--bin-links=true", file], 5 * 60_000, env);
   return got.ok ? null : got.err || "npm install failed";
 }
 
@@ -1327,7 +1327,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       const current = String(process.argv[3] ?? "");
       backgroundCheck(current);
       // Not awaited here: move.mjs imports this module, which is still being read; awaiting it would never end.
-      const next = packageAt(PKG_ROOT) === "cloudagent" ? import("./place.mjs").then((m) => m.healAlias(PKG_ROOT)) : import("./move.mjs").then((m) => m.moveToCloudagent({ root: PKG_ROOT, current }));
+      const next = packageAt(PKG_ROOT) === "cloudagent" ? Promise.resolve() : import("./move.mjs").then((m) => m.moveToCloudagent({ root: PKG_ROOT, current }));
       next.then(undefined, () => {});
     }
   } catch {}

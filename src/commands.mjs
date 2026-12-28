@@ -3215,12 +3215,19 @@ async function signedInAddresses(url, token, account) {
 }
 
 const NOT_SIGNED_IN = "not signed in — run `foldrun login`, or set FOLDRUN_TOKEN / pass --token";
+/** The same, naming the accounts saved here when none of them is in use (signed out of the one that was, or it is
+ *  the other package's): which one to act as is the person's to say, never a guess. */
+const notSignedIn = () => {
+  const saved = listProfiles();
+  if (!saved.length || saved.some((p) => p.current)) return NOT_SIGNED_IN;
+  return `no account is in use here — choose one with \`foldrun use <name>\` (${saved.map((p) => keepLiteral(p.name, wordsBrand())).join(", ")}), or run \`foldrun login\``;
+};
 
 function tokenFor(url, flags) {
   // --token and the environment win, always: a CI job with a key in the
   // environment must never read a file, whatever is stored in it.
   const token = flags.token ?? env("FOLDRUN_TOKEN") ?? chosenProfile(flags)?.token;
-  if (!token) throw new Error(NOT_SIGNED_IN);
+  if (!token) throw new Error(notSignedIn());
   announce(url, flags);
   return token;
 }
@@ -4015,7 +4022,7 @@ async function renewedToken(url, flags) {
       const reason = accountChanged(pin) ?? `the profile ${pin.profile} changed`;
       throw Object.assign(new Error(`${reason} — ${pin.onChange}`), { fatal: true, moved: true });
     }
-    if (!rec.token) throw new Error(NOT_SIGNED_IN);
+    if (!rec.token) throw new Error(notSignedIn());
     announce(url, flags);
     return rec.token;
   }
@@ -8264,14 +8271,14 @@ async function logout(flags) {
   // The sign-ins into other teams made from this one (FOL-689, `sessions join`) go with it.
   for (const p of listProfiles()) if (entry.name && p.from === entry.name && sameUrl(p.url, entry.url) && Boolean(entry.email) && p.email === entry.email) await signOut(p);
   const left = listProfiles();
-  console.log(left.length ? `  ${c.dim(`still signed in as: ${left.map((p) => p.name).join(", ")}`)}\n` : "");
+  console.log(left.length ? `  ${c.dim(`still signed in as: ${left.map((p) => p.name).join(", ")}${left.some((p) => p.current) ? "" : " — none is in use now: `foldrun use <name>` chooses one"}`)}\n` : "");
   return 0;
 }
 
 /** `foldrun whoami` — who the platform thinks this terminal is. */
 async function whoami(flags) {
   const url = remoteUrl(flags);
-  if (!url) throw new Error(NOT_SIGNED_IN);
+  if (!url) throw new Error(notSignedIn());
   const me = await remoteCall(url, flags, "/v1/me");
   const projects = me.projects ?? me.workspaces ?? null;
   const who = me.actor.kind === "user" ? me.actor.email : `API key ${me.actor.prefix ?? ""}… ${c.dim(`"${me.actor.label ?? ""}"${me.actor.createdBy ? ` by ${me.actor.createdBy}` : ""}`)}`;
@@ -8778,7 +8785,7 @@ function noticeLine(/** @type {any} */ n) {
 async function keysCmd(positional, flags) {
   const [verb, arg] = positional;
   const url = remoteUrl(flags);
-  if (!url) throw new Error(NOT_SIGNED_IN);
+  if (!url) throw new Error(notSignedIn());
 
   if (verb === "ls" || verb === "list" || verb === undefined) {
     const { keys } = await remoteCall(url, flags, "/v1/keys");
@@ -10832,7 +10839,7 @@ function lostSecret(id) {
  */
 async function auditCmd(positional, flags) {
   const url = remoteUrl(flags);
-  if (!url) throw new Error(NOT_SIGNED_IN);
+  if (!url) throw new Error(notSignedIn());
   const q = new URLSearchParams();
   q.set("since", typeof flags.since === "string" ? flags.since : "7d");
   for (const [flag, param] of [["until", "until"], ["action", "action"], ["actor", "actor"], ["to", "project"], ["limit", "limit"]]) {
@@ -12292,7 +12299,7 @@ async function workspacesUseCmd(name, flags) {
     throw new Error("a default project is kept on a signed-in profile — with --token or FOLDRUN_TOKEN, name the project with --to each time");
   }
   const p = chosenProfile(flags);
-  if (!p) throw new Error(NOT_SIGNED_IN);
+  if (!p) throw new Error(notSignedIn());
   if (flags.clear === true) {
     if (!setProfileWorkspace(p.name, null, { url: p.url, account: p.account })) {
       throw new Error(`${p.name} changed meanwhile (signed out, or signed in again as someone else) — nothing cleared; run it again`);
@@ -43969,7 +43976,7 @@ async function teamRemoveCmd(positional, flags) {
  */
 async function meCmd(positional, flags) {
   const url = remoteUrl(flags);
-  if (!url) throw new Error(NOT_SIGNED_IN);
+  if (!url) throw new Error(notSignedIn());
   const [sub, ...rest] = positional;
   if (sub === "name") {
     if (flags.clear !== true && !rest.length) throw new Error("`foldrun me name <first> [last]`, or `foldrun me name --clear`");

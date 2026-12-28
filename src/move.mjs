@@ -9,13 +9,12 @@
 // one is there, everything runs as before.
 
 import { spawnSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { foldrunDirs } from "./dirs.mjs";
 import { IS_CLOUDAGENT, packageAt, typedAsKoder } from "./package.mjs";
-import { modulesOf } from "./place.mjs";
+import { modulesOf, stagingName } from "./place.mjs";
 import { readSavedSite } from "./site.mjs";
 
 /** The cloudagent package's program beside the foldrun package at `root`, or null. */
@@ -60,14 +59,9 @@ export function prefixOf(/** @type {string} */ root) {
 /** Whether the installation at `root` is CloudAgent's from before the split, with no cloudagent package yet. */
 export function movable(/** @type {string} */ root, env = process.env) {
   if (IS_CLOUDAGENT || packageAt(root) !== "foldrun") return false;
-  /** @type {any} */
-  let j = {};
-  try {
-    j = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  } catch {}
-  // Its package had the koder command, or the site's installer put it here and an npm install over it took that away.
-  const saved = readSavedSite(env);
-  if (saved?.brand !== "cloudagent" || (typeof j.bin?.koder !== "string" && saved.by !== "installer")) return false;
+  // Whether or not its package still lists the koder command: `npm i -g foldrun@latest` takes that away, and
+  // aliasAtStart (src/place.mjs) gives it back.
+  if (readSavedSite(env)?.brand !== "cloudagent") return false;
   const prefix = prefixOf(root);
   return prefix !== null && !fs.existsSync(path.join(modulesOf(prefix), "cloudagent"));
 }
@@ -90,7 +84,7 @@ export async function moveToCloudagent({ root, current, env = process.env }) {
   if (semverNewer(m.version, current)) return { did: "none" };
   const release = takeLock(env, root);
   if (!release) return { did: "none" };
-  const staged = path.join(modules, `.cloudagent-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
+  const staged = path.join(modules, stagingName("new"));
   try {
     fs.mkdirSync(staged, { mode: 0o755 });
     const file = path.join(staged, m.file);
