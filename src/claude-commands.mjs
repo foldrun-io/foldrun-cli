@@ -24,8 +24,10 @@ import { accountSkill, autofixSkill, cloudSkill, feedbackSkill, motionSkill, rem
  * `when`: Claude may use the skill by itself for these words of a person. Claude Desktop's Code tab hides some of our
  * names from its list and cannot send them (/feedback, /bug, /ultrareview; 25 Dec 2026), and sends /schedule on as
  * plain words, so for these the words are a way in too.
- * `app`: Desktop has a command of that name itself, so ours is also in the plugin (`putPlugin`).
- * @typedef {{ name: string, app?: boolean, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string, allow?: readonly string[], makes?: readonly string[], when?: string }} ClaudeCommand
+ * `app`: Desktop has a command of that name itself, so ours is also in the plugin (`putPlugin`), under the name given
+ * here where Desktop refuses its own: it holds back `design`, `fast` and a few more whatever plugin they come from
+ * (Desktop 20.3155.1, 28 Dec 2026). Typing /design there still finds cloudagent:design-page.
+ * @typedef {{ name: string, app?: boolean | string, description: (brand: string) => string, hint?: string, run?: string, reads?: boolean, timeout?: number, body?: (brand: string, exe: string) => string, allow?: readonly string[], makes?: readonly string[], when?: string }} ClaudeCommand
  */
 /** @type {readonly ClaudeCommand[]} */
 export const CLAUDE_COMMANDS = Object.freeze([
@@ -50,7 +52,7 @@ export const CLAUDE_COMMANDS = Object.freeze([
   { name: "motion", description: (b) => `Make a short video or an animation in ${b}'s cloud`, hint: "[what it should show]", run: "cloud", body: motionSkill, allow: ["cloud wait"] },
   { name: "account", description: (b) => `Work with your ${b} account from here — run flows and agents, read runs, check and deploy`, hint: "[what to do]", body: accountSkill, when: "the person asks to run, build, deploy, schedule or inspect a flow, an agent, an eval or an automation on their account, or to see a run's result \u2014 not to write code on this computer" },
   ...["slides", "design", "whiteboard"].map((name) => ({
-    name, app: name === "design", description: () => skillDescription(name), hint: { slides: "[what the deck is about]", design: "[what to design]" }[name] ?? "[what to draw]",
+    name, app: name === "design" && "design-page", description: () => skillDescription(name), hint: { slides: "[what the deck is about]", design: "[what to design]" }[name] ?? "[what to draw]",
     body: (/** @type {string} */ brand, /** @type {string} */ exe) => makeSkill(name, brand, exe), makes: name === "slides" ? ["pptx", "pdf", "png"] : ["pdf", "png"],
   })),
 ]);
@@ -260,7 +262,7 @@ export function putPlugin(/** @type {any} */ settings, /** @type {string} */ dir
   if (sources[name] !== undefined && !ourSources(settings, dir).includes(name)) return { settings, did: "theirs" };
   const root = sourceDir(dir);
   const plugin = path.join(root, name);
-  const mine = list.filter((c) => c.app);
+  const mine = list.flatMap((c) => (c.app ? [typeof c.app === "string" ? { ...c, name: c.app } : c] : []));
   const description = `${brand}'s commands in Claude Desktop`;
   const json = (/** @type {any} */ v) => `${JSON.stringify(v, null, 2)}\n`;
   /** @type {[string, string][]} */
