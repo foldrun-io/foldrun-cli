@@ -234,7 +234,7 @@ The platform — agents are just folders
   koder open [page]       the dashboard for this project, in the browser
   koder api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>; --asyncapi: every webhook it sends, as AsyncAPI 3.0 (GET /v1/asyncapi.json)
   koder api version       the API version this organization's requests get, the versions served, the rate limits, your last 30 days by version and any deprecated route you still call — also pin <YYYY-MM-DD>, unpin (admin; --json)
-  koder changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
+  koder changelog         what is new on the platform and what was fixed, newest first — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
   koder version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
 
 Signing in
@@ -762,7 +762,7 @@ foldrun — agents are just folders
   foldrun open [page]       the dashboard for this project, in the browser
   foldrun api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>; --asyncapi: every webhook it sends, as AsyncAPI 3.0 (GET /v1/asyncapi.json)
   foldrun api version       the API version this organization's requests get, the versions served, the rate limits, your last 30 days by version and any deprecated route you still call — also pin <YYYY-MM-DD>, unpin (admin; --json)
-  foldrun changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
+  foldrun changelog         what is new on the platform and what was fixed, newest first — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
   foldrun version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
 
 Signing in
@@ -1349,7 +1349,7 @@ foldrun — agents are just folders
   koder open [page]       the dashboard for this project, in the browser
   koder api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>; --asyncapi: every webhook it sends, as AsyncAPI 3.0 (GET /v1/asyncapi.json)
   koder api version       the API version this organization's requests get, the versions served, the rate limits, your last 30 days by version and any deprecated route you still call — also pin <YYYY-MM-DD>, unpin (admin; --json)
-  koder changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
+  koder changelog         what is new on the platform and what was fixed, newest first — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
   koder version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
 
 Signing in
@@ -1761,7 +1761,7 @@ Options:
 
 === koder help changelog (exit 0)
 
-  koder changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
+  koder changelog         what is new on the platform and what was fixed, newest first — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
 
 Options:
   --json                    report: the raw run record instead of the report; runs: { runs, next }; runs outputs: { runId, files, totalBytes }; observe, usage, api version, changelog, find, preferences, project vocabulary, flags, projects, projects show, agent ls, flow ls, agent import --list, backups requests, organization members, hook ls, secrets ls, triggers, storage ls --all: the raw document; version: {cli, core, platform}
@@ -2247,7 +2247,7 @@ foldrun — agents are just folders
   koder open [page]       the dashboard for this project, in the browser
   koder api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>; --asyncapi: every webhook it sends, as AsyncAPI 3.0 (GET /v1/asyncapi.json)
   koder api version       the API version this organization's requests get, the versions served, the rate limits, your last 30 days by version and any deprecated route you still call — also pin <YYYY-MM-DD>, unpin (admin; --json)
-  koder changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
+  koder changelog         what is new on the platform and what was fixed, newest first — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
   koder version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
 
 Signing in
@@ -2811,7 +2811,7 @@ foldrun — agents are just folders
   koder open [page]       the dashboard for this project, in the browser
   koder api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>; --asyncapi: every webhook it sends, as AsyncAPI 3.0 (GET /v1/asyncapi.json)
   koder api version       the API version this organization's requests get, the versions served, the rate limits, your last 30 days by version and any deprecated route you still call — also pin <YYYY-MM-DD>, unpin (admin; --json)
-  koder changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
+  koder changelog         what is new on the platform and what was fixed, newest first — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
   koder version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
 
 Signing in
@@ -3689,7 +3689,7 @@ foldrun — agents are just folders
   koder open [page]       the dashboard for this project, in the browser
   koder api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>; --asyncapi: every webhook it sends, as AsyncAPI 3.0 (GET /v1/asyncapi.json)
   koder api version       the API version this organization's requests get, the versions served, the rate limits, your last 30 days by version and any deprecated route you still call — also pin <YYYY-MM-DD>, unpin (admin; --json)
-  koder changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
+  koder changelog         what is new on the platform and what was fixed, newest first — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
   koder version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
 
 Signing in
@@ -4242,7 +4242,7 @@ foldrun — agents are just folders
   koder open [page]       the dashboard for this project, in the browser
   koder api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>; --asyncapi: every webhook it sends, as AsyncAPI 3.0 (GET /v1/asyncapi.json)
   koder api version       the API version this organization's requests get, the versions served, the rate limits, your last 30 days by version and any deprecated route you still call — also pin <YYYY-MM-DD>, unpin (admin; --json)
-  koder changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
+  koder changelog         what is new on the platform and what was fixed, newest first — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
   koder version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
 
 Signing in
@@ -5030,7 +5030,7 @@ foldrun — agents are just folders
   koder open [page]       the dashboard for this project, in the browser
   koder api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>; --asyncapi: every webhook it sends, as AsyncAPI 3.0 (GET /v1/asyncapi.json)
   koder api version       the API version this organization's requests get, the versions served, the rate limits, your last 30 days by version and any deprecated route you still call — also pin <YYYY-MM-DD>, unpin (admin; --json)
-  koder changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
+  koder changelog         what is new on the platform and what was fixed, newest first — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
   koder version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
 
 Signing in
