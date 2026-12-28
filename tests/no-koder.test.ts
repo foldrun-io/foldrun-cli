@@ -32,8 +32,6 @@ const ALLOW: [RegExp, RegExp, string][] = [
   [/^src\/self-update\.mjs$/, /^https:\/\/cloudagent\.ir\/koder$/, "where old installs update from; it stays served"],
   [/^src\/folder-repo\.mjs$/, /^koder-git$/, "the folder an earlier setup put git in"],
   [/^src\/move\.mjs$/, /^ {2}the command is now cloudagent — koder still starts it on this computer\\n$/, "the one line a person who types the old name reads"],
-  [/^src\/old-package\.mjs$/, /^koder(?:\.(?:cmd|ps1)|-bundle\.json)$|^\.koder$/, "the old command's files, the old package's mark, and the folder an earlier install made"],
-  [/^src\/old-package\.mjs$/, /^(?: {2})?(?:The old koder package |Removed the old koder package |a koder that was started before is still open)/, "what the setup says when it takes the old package away: the person knows it by that name"],
   [/^src\/commands\.mjs$/, /Co-Authored-By: koder|alt="koder"|\(koder's mark, FOL-415/, "a released agent.md's exact text, recognised to be renewed"],
   // A CloudAgent computer whose foldrun package is from before the split, until its daily update brings the
   // cloudagent package: koder is the only command there is, and naming one that is not there would be worse.
