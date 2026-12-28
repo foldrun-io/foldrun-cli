@@ -22135,7 +22135,9 @@ const blobId = (/** @type {Buffer} */ content, /** @type {number} */ length) => 
  *  @param {string} dir @param {{ path: string, content: Buffer }[]} entries */
 async function committedEndings(dir, entries) {
   // git is given the names one a line.
-  const some = entries.filter((e) => e.content.includes("\r\n") && !e.path.includes("\n"));
+  // In a folder outside git a file with both endings goes as it is: only a whole CRLF file is given its own back
+  // when a patch comes (patchForFolder).
+  const some = entries.filter((e) => e.content.includes("\r\n") && !e.path.includes("\n") && (!currentFolder || allCrlf(e.content.toString("latin1"))));
   if (!some.length) return;
   const { names } = await gitFilters(dir);
   const ids = await blobIds(dir, some.map((e) => e.path), new Set([...names].filter((n) => !n.includes("="))));

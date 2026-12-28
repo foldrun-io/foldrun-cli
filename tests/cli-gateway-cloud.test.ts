@@ -823,7 +823,7 @@ test("a plain folder goes twice at once, untouched, and its patch comes back onc
   fs.mkdirSync(file("node_modules"));
   fs.mkdirSync(file("sub"));
   git(dir, "init", "-q", "nested");
-  for (const [name, body] of Object.entries({ ".gitignore": "skip.txt\n!.env\n!node_modules/\n", ".env": "private", ".env.example": "sample", "server.key": "private", "node_modules/a": "dep", "skip.txt": "ignored", ".DS_Store": "junk", "a.txt": "one\r\ntwo\r\n", "gone": "old\n" })) fs.writeFileSync(file(name), body);
+  for (const [name, body] of Object.entries({ ".gitignore": "skip.txt\n!.env\n!node_modules/\n", ".env": "private", ".env.example": "sample", "server.key": "private", "node_modules/a": "dep", "skip.txt": "ignored", ".DS_Store": "junk", "a.txt": "one\r\ntwo\r\n", "gone": "old\n", "mixed": "1\r\n2\n", "me.gpg": "\0private" })) fs.writeFileSync(file(name), body);
   const before = list();
   const archives: Buffer[] = [];
   let patch = Buffer.alloc(0);
@@ -852,20 +852,22 @@ test("a plain folder goes twice at once, untouched, and its patch comes back onc
   const start = () => cli(["gateway", "cloud", "start", "test"], { cwd: dir, env });
   for (const r of await Promise.all([start(), start()])) {
     assert.equal(r.code, 0, r.out);
-    assert.ok(r.out.includes(`Sent: 4 files of ${dir}.`), r.out);
-    assert.match(r.out, /left out: .*\.env.*node_modules\/.*server\.key.*never sent from a folder without git/);
+    assert.ok(r.out.includes(`Sent: 5 files of ${dir}.`), r.out);
+    assert.match(r.out, /left out: .*\.env.*me\.gpg.*node_modules\/.*server\.key.*never sent from a folder without git/);
     assert.match(r.out, /nested\/ \(a git repository of its own/);
     assert.doesNotMatch(r.out, /\.DS_Store|as git would commit/);
   }
   assert.deepEqual(list(), before);
   assert.equal(archives.length, 2);
-  for (const bytes of archives) assert.deepEqual(unpackSnapshot(bytes).entries.map((e) => e.path), [".env.example", ".gitignore", "a.txt", "gone"]);
+  for (const bytes of archives) assert.deepEqual(unpackSnapshot(bytes).entries.map((e) => e.path), [".env.example", ".gitignore", "a.txt", "gone", "mixed"]);
   const job = jobPatch(archives[0]!, (d) => {
     fs.appendFileSync(path.join(d, "a.txt"), "three\n");
     fs.writeFileSync(path.join(d, "new"), "new\n");
+    fs.writeFileSync(path.join(d, "mixed"), "one\r\n2\n");
     fs.unlinkSync(path.join(d, "gone"));
   });
   assert.equal(job.sent["a.txt"], "one\ntwo\n");
+  assert.equal(job.sent["mixed"], "1\r\n2\n");
   patch = job.patch;
   const wait = await cli(["gateway", "cloud", "wait", "run-c1"], { cwd: file("sub"), env });
   assert.equal(wait.code, 0, wait.out);
@@ -891,6 +893,7 @@ test("a plain folder goes twice at once, untouched, and its patch comes back onc
   assert.doesNotMatch(applied.out, /git diff|commit it/);
   assert.equal(fs.readFileSync(file("a.txt"), "utf8"), "one\r\ntwo\r\nthree\r\n");
   assert.equal(fs.readFileSync(file("new"), "utf8"), "new\n");
+  assert.equal(fs.readFileSync(file("mixed"), "utf8"), "one\r\n2\n");
   assert.ok(!fs.existsSync(file("gone")) && !fs.existsSync(file(".git")));
   assert.equal((await apply()).code, 1);
   const repos = path.join(home, "cloud-folders");

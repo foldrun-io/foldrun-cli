@@ -103,7 +103,7 @@ export function hasGitEntry(/** @type {string} */ dir) {
 
 const exclude = `node_modules/ bower_components/ jspm_packages/ .pnpm-store/ .venv/ venv/ __pycache__/ .tox/ .mypy_cache/
 .pytest_cache/ .ruff_cache/ .gradle/ .terraform/ .next/ .nuxt/ .turbo/ .parcel-cache/ .cache/
-.env .env.* !.env.example !.env.sample !.env.template .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ovpn
+.env .env.* !.env.example !.env.sample !.env.template .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ovpn *.gpg *.asc
 id_rsa* id_dsa* id_ecdsa* id_ed25519* ${KEY_FOLDERS.map((d) => `${d}/`).join(" ")} .npmrc .pypirc .netrc _netrc
 .git-credentials .htpasswd .DS_Store Thumbs.db desktop.ini`.split(/\s+/).join("\n") + "\n";
 
