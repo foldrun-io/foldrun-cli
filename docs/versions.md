@@ -204,7 +204,8 @@ A CLI installed with `npm i -g foldrun` updates itself:
 - `FOLDRUN_NO_AUTO_UPDATE=1` stops the background look and runs the copy
   npm installed. That is the way back if a release misbehaves.
 - The background look never runs in CI (`CI` set to anything but empty,
-  `0` or `false`) or when output does not go to a terminal. A newer version already installed this
+  `0` or `false`) or when output does not go to a terminal, except in a
+  session of Claude Desktop that our setup configured. A newer version already installed this
   way is used by every command that starts that installation, scripts
   included. It only applies to the copy `npm i -g` installed: a git
   checkout, an `npx` cache and a version a project pins in its own

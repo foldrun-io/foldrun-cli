@@ -416,8 +416,10 @@ export const notOnBun = (r) =>
     ? `foldrun ${r.running} runs here; ${r.staged} is staged but ${NEEDS_NODE} ${r.needsNode} (this computer runs ${process.version}) — switch to a Node that meets it`
     : `foldrun ${r.running} runs here; ${r.staged} is staged but does not run on Bun (npm's latest: ${r.latest}) — ${bunInstall(String(r.running))}`;
 
-/** @param {string | undefined} offered @param {string | undefined} platform */
-export const bundleHeldBack = (offered, platform) => `the site's bundle (${offered}) is held back by the platform's CLI version (${platform})`;
+/** The site offers a release the service does not support yet: held on purpose (18 Dec 2026, a CLI ahead of its service
+ *  did not start). To the person that is no fault of theirs, and nothing for them to do.
+ *  @param {string} running @param {string | undefined} offered */
+export const bundleHeldBack = (running, offered) => `foldrun ${running} is the newest version for your account now, so there is nothing to do${!offered || !semverNewer(offered, running) ? "" : ` (${offered} comes when the service is ready for it)`}`;
 
 /** stage()'s reason when a release does not say it runs on Bun: the messages then name one that does (bunInstall). */
 export const NOT_ON_BUN = "does not run on Bun";
@@ -1206,12 +1208,13 @@ export function autoUpdate(current, { env = process.env, write = (/** @type {str
  * A long `foldrun code` session (FOL-261): the same daily check, run by the
  * session between turns — never during one. A pid file that could not be
  * written at the start is tried again here (holdOwnVersion). Never throws.
- * @param {string} current
+ * `tty`: true where a person is there without a terminal, an app's own session.
+ * @param {string} current @param {{ env?: NodeJS.ProcessEnv, tty?: boolean }} [o]
  */
-export function sessionCheck(current, { env = process.env } = {}) {
+export function sessionCheck(current, { env = process.env, tty } = {}) {
   try {
     holdOwnVersion();
-    if (!npmShaped(PKG_ROOT) || skipReason({ env })) return;
+    if (!npmShaped(PKG_ROOT) || skipReason({ env, tty })) return;
     startCheck(current, env);
   } catch {}
 }
@@ -1257,6 +1260,8 @@ function startCheck(/** @type {string} */ current, /** @type {NodeJS.ProcessEnv}
     const childEnv = { ...env, ...homeEnv(env) };
     if (PKG_ROOT !== OWN_ROOT) childEnv[HANDED_OVER] = PKG_ROOT;
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--background-check", current], { detached: true, stdio: "ignore", env: childEnv, cwd: os.homedir(), windowsHide: true });
+    // As in startSweep: heard here, so it never ends an app's MCP server or a session (Codex).
+    child.on("error", () => {});
     child.unref();
   } catch {}
 }

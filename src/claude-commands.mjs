@@ -442,7 +442,8 @@ export function statusText(o) {
     const bad = Array.isArray(s.components) ? s.components.filter((/** @type {any} */ c) => c?.status !== "operational") : [];
     for (const c of bad.slice(0, 5)) rows.push(["", `${plain(c?.name, 40)}: ${plain(c?.status, 40)}`]);
   } else rows.push(["Service", o.service ? "not known now" : "could not be reached; check your connection"]);
-  rows.push(["koder", plain(o.version, 30)]);
+  // koder is no name CloudAgent customers are told (owner, 26 Dec 2026).
+  rows.push([/^cloudagent$/i.test(o.brand) ? "Version" : "koder", plain(o.version, 30)]);
   if (typeof o.signIn?.failed === "string") rows.push(["Last /login", `did not finish, so the key is the one from before: ${plain(o.signIn.failed, 300)}`]);
   const out = [name, "", ...table(rows), ""];
   if (o.usage?.status === 401) out.push("  /login signs you in again and makes a new key.");
