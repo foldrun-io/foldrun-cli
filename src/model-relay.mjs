@@ -17,6 +17,7 @@
 // the address set for the turn, with the turn's real key, never following a
 // redirect. Unref'd: it never holds the CLI open.
 
+import { bodyChunks } from "./body-chunks.mjs";
 import { agentName } from "./package.mjs";
 import crypto from "node:crypto";
 import http from "node:http";
@@ -153,7 +154,7 @@ export function startRelay(o) {
       // whose body then stalled would be retried by the engine on its status.
       if (!up.ok && up.body) {
         const parts = [];
-        for await (const c of up.body) {
+        for await (const c of bodyChunks(up.body, ctl.signal)) {
           fed();
           parts.push(c);
         }
@@ -166,7 +167,7 @@ export function startRelay(o) {
       // answer it never sends the call again, whatever happens to the body.
       res.flushHeaders();
       if (up.body) {
-        for await (const c of up.body) {
+        for await (const c of bodyChunks(up.body, ctl.signal)) {
           fed();
           res.write(c);
         }
