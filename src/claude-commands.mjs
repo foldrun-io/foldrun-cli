@@ -152,7 +152,7 @@ function skillText(cmd, exe, brand, typedOnly = false) {
  * @param {readonly ClaudeCommand[]} [list]
  * @returns {{ settings: any, done: Record<string, "added" | "theirs" | "failed"> }}
  */
-export function withCommands(settings, dir, exe, brand, knows = true, list = CLAUDE_COMMANDS) {
+export function withCommands(settings, dir, exe, brand, knows = true, list = CLAUDE_COMMANDS, shell = hookShell()) {
   /** @type {Record<string, "added" | "theirs" | "failed">} */
   const done = {};
   const hooks = settings.hooks === undefined ? {} : settings.hooks;
@@ -180,12 +180,27 @@ export function withCommands(settings, dir, exe, brand, knows = true, list = CLA
       done[c.name] = "failed";
       continue;
     }
-    if (c.run) mine.push(hookOf(c, exe, c.name));
+    if (c.run) mine.push(hookOf(c, exe, c.name, shell));
   }
   return { settings: putHooks(settings, hooks, event, mine), done };
 }
 
-const hookOf = (/** @type {ClaudeCommand} */ c, /** @type {string} */ exe, /** @type {string} */ matcher) => ({ matcher, hooks: [{ type: "command", command: `${exe} ${c.run} --hook`, timeout: c.timeout ?? 15 }] });
+/**
+ * Windows without Git Bash (MinGit has none): Claude Code runs a hook in PowerShell and shows a red notice each time,
+ * unless the hook says `shell` itself. Not `args`: that starts no .cmd, which is what npm makes of koder, and an older
+ * Claude Code would run the bare program. With Git Bash there nothing is said, so the hook stays as it was.
+ */
+export function hookShell(env = process.env, platform = process.platform, exists = fs.existsSync) {
+  if (platform !== "win32") return {};
+  const { join, dirname } = path.win32;
+  const dirs = String(env.PATH ?? env.Path ?? "").split(";").filter(Boolean);
+  const bash = [env.CLAUDE_CODE_GIT_BASH_PATH,
+    ...[env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA && join(env.LOCALAPPDATA, "Programs")].map((d) => d && join(d, "Git", "bin", "bash.exe")),
+    ...dirs.filter((d) => exists(join(d, "git.exe"))).map((d) => join(dirname(d.replace(/[\\/]+$/, "")), "bin", "bash.exe"))];
+  return bash.some((f) => f && exists(f)) ? {} : { shell: "powershell" };
+}
+
+const hookOf = (/** @type {ClaudeCommand} */ c, /** @type {string} */ exe, /** @type {string} */ matcher, /** @type {{ shell?: string }} */ shell) => ({ matcher, hooks: [{ type: "command", command: `${exe} ${c.run} --hook`, ...shell, timeout: c.timeout ?? 15 }] });
 
 /** The file as `text`, whole or not at all; left alone when it already is. */
 function writeIfNew(/** @type {string} */ file, /** @type {string} */ text) {
@@ -237,7 +252,7 @@ export const pluginStays = (/** @type {any} */ settings, /** @type {string} */ d
  * differ, and the settings that turn it on. A plugin source of that name that is not ours stays as it is.
  * @returns {{ settings: any, did: "added" | "theirs" | "failed" }}
  */
-export function putPlugin(/** @type {any} */ settings, /** @type {string} */ dir, /** @type {string} */ exe, /** @type {string} */ brand, /** @type {readonly ClaudeCommand[]} */ list = CLAUDE_COMMANDS) {
+export function putPlugin(/** @type {any} */ settings, /** @type {string} */ dir, /** @type {string} */ exe, /** @type {string} */ brand, /** @type {readonly ClaudeCommand[]} */ list = CLAUDE_COMMANDS, shell = hookShell()) {
   const name = pluginName(brand);
   const id = `${name}@${name}`;
   const { extraKnownMarketplaces: sources = {}, enabledPlugins: on = {} } = settings;
@@ -252,7 +267,7 @@ export function putPlugin(/** @type {any} */ settings, /** @type {string} */ dir
   const files = [
     // Said by name only: Claude has the skill of the same name to use by itself.
     ...mine.map((c) => /** @type {[string, string]} */ ([path.join(plugin, "skills", c.name, "SKILL.md"), skillText({ ...c, when: undefined }, exe, brand, true)])),
-    [path.join(plugin, "hooks", "hooks.json"), json({ hooks: { UserPromptExpansion: mine.flatMap((c) => (c.run ? [hookOf(c, exe, `${name}:${c.name}`)] : [])) } })],
+    [path.join(plugin, "hooks", "hooks.json"), json({ hooks: { UserPromptExpansion: mine.flatMap((c) => (c.run ? [hookOf(c, exe, `${name}:${c.name}`, shell)] : [])) } })],
     [path.join(plugin, ".claude-plugin", "plugin.json"), json({ name, description })],
     [path.join(root, ".claude-plugin", "marketplace.json"), json({ name, owner: { name: brand }, plugins: [{ name, source: `./${name}`, description }] })],
   ];

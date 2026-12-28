@@ -6,6 +6,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
+import http from "node:http";
+import { unpackSnapshot } from "@foldrun/core/snapshot-archive";
+import { appleStub, usePrivateGit, folderRefusal, folderRepo, withFolderRepo } from "../src/folder-repo.mjs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { REVIEW_FILE, reviewSkill, reviewTask, autofixSkill, cloudSkill, endedText, jobState, listText, madeBySchedule, SCHEDULED_AGENT, noteEnv, noteJob, readEnv, readJobs, scheduleFlow, scheduleSkill, shellWord, teleportSkill } from "../src/claude-cloud.mjs";
@@ -776,9 +779,9 @@ test("a chosen project without a coder: said when it is chosen, and the first jo
   s.close();
 });
 
-test("no git on this computer is said as that, with how to get it; a folder in no repository as before", async () => {
+test("missing git is explained, but only review needs a repository", async () => {
   const bin = tmp();
-  const none = { PATH: bin, Path: bin };
+  const none = { PATH: bin, Path: bin, HOME: bin, USERPROFILE: bin, LOCALAPPDATA: bin };
   const s = await serve({ "GET /v1/me": () => ({ organization: "acme" }), [`GET ${P}/runs/run-c1`]: () => run("completed", { snapshot: { id: "a".repeat(64) } }), [`GET ${P}/runs/run-c1/archive`]: (_b: string, q: URLSearchParams) => (q.get("path") === "snapshot.json" ? { status: "changed", modified: ["a.js"], added: [], deleted: [] } : "diff --git a/a.js b/a.js\n") });
   const env = { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: tmp() };
   const dir = tmp();
@@ -787,7 +790,8 @@ test("no git on this computer is said as that, with how to get it; a folder in n
     assert.equal(r.code, 1, r.out);
     assert.match(r.out, /git is not installed on this computer[^]*(git-scm\.com|xcode-select --install|apt install git)/, args.join(" "));
     assert.doesNotMatch(r.out, /not in a git repository|git init/);
-    assert.match((await cli(args, { cwd: dir, env })).out, /is not in a git repository/, args.join(" "));
+    if (args.includes("review")) assert.match((await cli(args, { cwd: dir, env })).out, /is not in a git repository, so there is no change to review/);
+    if (args.includes("start")) assert.match((await cli(args, { cwd: dir, env })).out, /nothing to send — no files/);
   }
   // The job's answer still comes.
   assert.match((await cli(["gateway", "cloud", "wait", "run-c1"], { cwd: dir, env: { ...env, ...none } })).out, /Fixed the login check\./);
@@ -809,4 +813,195 @@ test("a key and no sign-in: the way to sign in is the one of the brand Claude Co
       if (base) assert.doesNotMatch(r.out, /foldrun/i);
     }
   }
+});
+
+test("a plain folder goes twice at once, untouched, and its patch comes back once with the same line endings", async (t) => {
+  const dir = tmp();
+  const home = tmp();
+  const file = (n: string) => path.join(dir, n);
+  const list = () => fs.readdirSync(dir, { recursive: true }).sort();
+  fs.mkdirSync(file("node_modules"));
+  fs.mkdirSync(file("sub"));
+  git(dir, "init", "-q", "nested");
+  for (const [name, body] of Object.entries({ ".gitignore": "skip.txt\n!.env\n!node_modules/\n", ".env": "private", ".env.example": "sample", "server.key": "private", "node_modules/a": "dep", "skip.txt": "ignored", ".DS_Store": "junk", "a.txt": "one\r\ntwo\r\n", "gone": "old\n", "mixed": "1\r\n2\n", "me.gpg": "\0private", "client.P12": "\0private", "deploy.ppk": "private", "terraform.tfstate.backup": "private" })) fs.writeFileSync(file(name), body);
+  const before = list();
+  const archives: Buffer[] = [];
+  let patch = Buffer.alloc(0);
+  // Keep the upload as bytes: fake-platform reads request bodies as text.
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url!, "http://localhost");
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const json = (value: unknown) => res.end(JSON.stringify(value));
+    switch (url.pathname.slice(P.length)) {
+      case "": return json({ name: "claude-code", resourceSizeCeiling: null });
+      case "/agents": return json({ agents: [{ name: "coder" }] });
+      case "/source": return json({ path: "agents/coder/agent.md", content: "mine", sha256: "x" });
+      case "/snapshots": archives.push(Buffer.concat(chunks)); return json({ snapshotId: "a".repeat(64) });
+      case "/agents/coder/run": return json({ runId: "run-c1" });
+      case "/runs/run-c1": return json(run("completed", { snapshot: { id: "a".repeat(64) } }));
+      case "/runs/run-c1/archive":
+        if (url.searchParams.get("path") === "snapshot.patch") return res.end(patch);
+        return json({ status: "changed", modified: ["a.txt"], added: ["new"], deleted: ["gone"] });
+      default: res.statusCode = 404; return json({});
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const env = { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: `http://127.0.0.1:${(server.address() as { port: number }).port}`, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: home };
+  const start = () => cli(["gateway", "cloud", "start", "test"], { cwd: dir, env });
+  for (const r of await Promise.all([start(), start()])) {
+    assert.equal(r.code, 0, r.out);
+    assert.ok(r.out.includes(`Sent: 5 files of ${dir}.`), r.out);
+    assert.match(r.out, /left out: .*\.env.*client\.P12.*deploy\.ppk.*me\.gpg.*node_modules\/.*server\.key.*terraform\.tfstate\.backup.*never sent from a folder without git/);
+    assert.match(r.out, /nested\/ \(a git repository of its own/);
+    assert.doesNotMatch(r.out, /\.DS_Store|as git would commit/);
+  }
+  assert.deepEqual(list(), before);
+  assert.equal(archives.length, 2);
+  for (const bytes of archives) assert.deepEqual(unpackSnapshot(bytes).entries.map((e) => e.path), [".env.example", ".gitignore", "a.txt", "gone", "mixed"]);
+  const job = jobPatch(archives[0]!, (d) => {
+    fs.appendFileSync(path.join(d, "a.txt"), "three\n");
+    fs.writeFileSync(path.join(d, "new"), "new\n");
+    fs.writeFileSync(path.join(d, "mixed"), "one\r\n2\n");
+    fs.unlinkSync(path.join(d, "gone"));
+  });
+  assert.equal(job.sent["a.txt"], "one\ntwo\n");
+  assert.equal(job.sent["mixed"], "1\r\n2\n");
+  patch = job.patch;
+  const wait = await cli(["gateway", "cloud", "wait", "run-c1"], { cwd: file("sub"), env });
+  assert.equal(wait.code, 0, wait.out);
+  assert.doesNotMatch(wait.out, /another folder/);
+  assert.ok(wait.out.includes(`--dir ${shellWord(dir)}`), wait.out);
+  // A repository inside the folder was not sent, so the changes are not for it.
+  const nested = file("sub/nested");
+  fs.mkdirSync(nested);
+  git(nested, "init", "-q");
+  const inNested = await cli(["gateway", "cloud", "wait", "run-c1"], { cwd: nested, env });
+  fs.rmSync(nested, { recursive: true, force: true });
+  assert.ok(inNested.out.includes(`--dir ${shellWord(dir)}`), inNested.out);
+  const apply = () => cli(["report", "run-c1", "patch", "--to", "claude-code", "--apply", "--yes", "--dir", dir], { cwd: home, env });
+  fs.writeFileSync(file("a.txt"), "my edit\n");
+  const refused = await apply();
+  assert.equal(refused.code, 1, refused.out);
+  assert.match(refused.out, /patch is kept/);
+  assert.equal(fs.readFileSync(file("a.txt"), "utf8"), "my edit\n");
+  assert.deepEqual(list(), before);
+  fs.writeFileSync(file("a.txt"), "one\r\ntwo\r\n");
+  const applied = await apply();
+  assert.equal(applied.code, 0, applied.out);
+  assert.doesNotMatch(applied.out, /git diff|commit it/);
+  assert.equal(fs.readFileSync(file("a.txt"), "utf8"), "one\r\ntwo\r\nthree\r\n");
+  assert.equal(fs.readFileSync(file("new"), "utf8"), "new\n");
+  assert.equal(fs.readFileSync(file("mixed"), "utf8"), "one\r\n2\n");
+  assert.ok(!fs.existsSync(file("gone")) && !fs.existsSync(file(".git")));
+  assert.equal((await apply()).code, 1);
+  const repos = path.join(home, "cloud-folders");
+  assert.equal(fs.readdirSync(repos).length, 1);
+  const repo = path.join(repos, fs.readdirSync(repos)[0]!);
+  assert.ok(!fs.existsSync(path.join(repo, "index")));
+  assert.deepEqual(fs.readdirSync(path.join(repo, "objects")).sort(), ["info", "pack"]);
+});
+
+test("home, settings, foldrun's own folders, damaged repositories and secrets never go", async (t) => {
+  const parent = tmp();
+  const home = path.join(parent, "home");
+  const own = path.join(home, "state", "cli");
+  const dir = path.join(home, "project");
+  const kube = path.join(dir, ".kube", "sub");
+  for (const d of [own, dir, kube, path.join(parent, "other"), path.join(home, ".ssh", "sub"), path.join(home, "AppData", "Local", "Chrome"), path.join(home, "Library", "Keychains"), path.join(home, "Library", "Mobile Documents", "work")]) fs.mkdirSync(d, { recursive: true });
+  const keys = path.join(parent, "data", "keys");
+  fs.mkdirSync(keys, { recursive: true });
+  fs.symlinkSync(keys, path.join(home, ".aws"), "junction");
+  const link = path.join(dir, "link");
+  fs.symlinkSync(home, link, "junction");
+  const s = await serve({});
+  t.after(s.close);
+  const env = { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: own, HOME: home, USERPROFILE: home };
+  const start = (cwd: string) => cli(["gateway", "cloud", "start", "x"], { cwd, env });
+  for (const cwd of [home, parent, link, kube, keys, path.parse(home).root, own, path.dirname(own), path.join(parent, "other"), path.join(home, ".ssh", "sub"), path.join(home, "AppData", "Local"), path.join(home, "AppData", "Local", "Chrome"), path.join(home, "Library", "Keychains"), path.join(home, "Library", "Mobile Documents")]) {
+    const r = await start(cwd);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /go into the folder of one project/, r.out);
+  }
+  assert.equal(folderRefusal(dir, { home, own: [own] }), null);
+  assert.equal(folderRefusal(path.join(home, "Library", "Mobile Documents", "work"), { home, own: [own] }), null, "iCloud Drive");
+  // A bare container: no home folder is there, or it is /root, beside which are /srv and the like.
+  assert.equal(folderRefusal(dir, { home: path.join(parent, "none", "x"), own: [] }), null);
+  if (process.platform !== "win32") assert.equal(folderRefusal("/usr", { home: "/root", own: [] }), null);
+  fs.writeFileSync(path.join(dir, "config.ts"), `export const k = "${["sk", "live", "abcdefghijklmnopqrstuvwxyzAB"].join("_")}";\n`);
+  assert.match((await start(dir)).out, /like a secret/);
+  fs.mkdirSync(path.join(dir, ".git"));
+  fs.mkdirSync(path.join(dir, "sub"));
+  for (const cwd of [dir, path.join(dir, "sub")]) assert.match((await start(cwd)).out, /not in a git repository/);
+  assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
+});
+
+test("a Windows home seen from WSL is refused, with its settings, and a project in it is not", { skip: process.platform === "win32" }, () => {
+  // No such paths here: names alone, in a process of its own.
+  const said = execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import fs from "node:fs";
+    fs.realpathSync = Object.assign((p) => p, { native: (p) => p });
+    const { folderRefusal } = await import(${JSON.stringify(new URL("../src/folder-repo.mjs", import.meta.url).href)});
+    if (!["/mnt", "/mnt/c", "/Volumes", "/media/b/usb", "/home", "/home/b", "/home/b/.config/x", "/Users/b/Library/Keychains"].every((d) => folderRefusal(d, { home: "/root", own: [] }))) throw new Error("another person's home");
+    console.log(["", "/AppData", "/AppData/Local/x", "/.config/y", "/work/site"].map((d) => Boolean(folderRefusal("/mnt/c/Users/a" + d, { home: "/home/a", own: [] }))).join());
+  `], { encoding: "utf8" });
+  assert.equal(said.trim(), "true,true,true,true,false");
+});
+
+test("setup's git comes before Apple's installer and after the person's git", () => {
+  const env = { PATH: "/opt/bin:/usr/bin:/bin" };
+  const files = new Set(["/usr/bin/git", "/home/me/.local/share/koder-git/bin/git"]);
+  const exists = (p: string) => files.has(p);
+  assert.equal(appleStub(env, "darwin", exists), true);
+  files.add("/var/db/xcode_select_link/usr/bin/git");
+  assert.equal(appleStub(env, "darwin", exists), false);
+  files.delete("/var/db/xcode_select_link/usr/bin/git");
+  usePrivateGit(env, "darwin", "/home/me", exists);
+  assert.equal(env.PATH, "/opt/bin:/home/me/.local/share/koder-git/bin:/usr/bin:/bin");
+  assert.equal(appleStub(env, "darwin", exists), false);
+  const win = { Path: "C:\\mine", LOCALAPPDATA: "C:\\local" };
+  usePrivateGit(win, "win32", "", (p: string) => p === "C:\\local\\foldrun-git\\cmd\\git.exe");
+  assert.equal(win.Path, "C:\\mine;C:\\local\\foldrun-git\\cmd");
+});
+
+test("the CLI finds setup's private git even on an empty PATH", { skip: process.platform === "win32" }, async () => {
+  const home = tmp();
+  const dir = path.join(home, "project");
+  const bin = path.join(home, ".local/share/koder-git/bin");
+  for (const d of [dir, bin]) fs.mkdirSync(d, { recursive: true });
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const wrapper = (d: string, tag: string) => fs.writeFileSync(path.join(d, "git"), `#!/bin/sh\necho ${tag} >> "$HOME/log"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  wrapper(bin, "private");
+  for (const tag of ["private", "own"]) {
+    if (tag === "own") wrapper(home, tag);
+    fs.writeFileSync(path.join(home, "log"), "");
+    const r = await cli(["gateway", "cloud", "start", "x"], { cwd: dir, env: { HOME: home, PATH: home, FOLDRUN_HOME: tmp(), FOLDRUN_TOKEN: "k", ANTHROPIC_BASE_URL: "", FOLDRUN_URL: "http://127.0.0.1:1" } });
+    assert.match(r.out, /nothing to send — no files/);
+    assert.deepEqual([...new Set(fs.readFileSync(path.join(home, "log"), "utf8").trim().split("\n"))], [tag]);
+  }
+});
+
+test("a half-made repository is repaired, and a failed send gives back the git environment", async () => {
+  const dir = tmp();
+  const before = process.env;
+  process.env = { ...before, FOLDRUN_HOME: tmp(), GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.filemode", GIT_CONFIG_VALUE_0: "false", GIT_INDEX_FILE: "elsewhere" };
+  try {
+    const repo = folderRepo(dir);
+    fs.unlinkSync(path.join(repo.git, "HEAD"));
+    fs.writeFileSync(repo.file, "old\n");
+    assert.deepEqual(folderRepo(dir), repo);
+    assert.match(fs.readFileSync(repo.file, "utf8"), /^\.\[eE\]\[nN\]\[vV\]$/m);
+    if (process.platform !== "win32") assert.equal(fs.statSync(repo.git).mode & 0o777, 0o700);
+    const saved = { ...process.env };
+    await assert.rejects(withFolderRepo(repo, async () => {
+      assert.equal(process.env.GIT_INDEX_FILE, undefined);
+      assert.equal(git(dir, "config", "core.filemode").toString().trim(), "false");
+      assert.equal(git(dir, "config", "core.autocrlf").toString().trim(), "input");
+      throw new Error("send failed");
+    }, true), /send failed/);
+    assert.deepEqual({ ...process.env }, saved);
+    await withFolderRepo(repo, async () => assert.equal(git(dir, "config", "core.autocrlf").toString().trim(), "false"));
+    assert.deepEqual({ ...process.env }, saved);
+  } finally { process.env = before; }
 });
