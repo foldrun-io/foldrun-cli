@@ -540,3 +540,16 @@ test("FOL-777: with someone else's koder first and no foldrun, a hint names this
   assert.ok(cmd.startsWith(process.platform === "win32" ? `& '${process.execPath}' '` : `'${process.execPath}' '`), cmd);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("koder browser never tells a CloudAgent person to type foldrun", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "brand-browser-"));
+  const env = { ...process.env, HOME: home, FOLDRUN_HOME: home, KODER_SITE: "https://cloudagent.ir", FOLDRUN_URL: "", CI: "1" };
+  for (const args of [["first"], ["first", "window"], ["window"], ["window", "hidden"], ["window", "x"], ["doctor"], ["close"], ["x"], ["--help"]]) {
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "bin", "foldrun.mjs"), "browser", ...args], { env, encoding: "utf8" });
+    assert.doesNotMatch(r.stdout + r.stderr, /\bfoldrun browser/, args.join(" "));
+  }
+  const first = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "bin", "foldrun.mjs"), "browser", "first"], { env, encoding: "utf8" });
+  assert.match(first.stdout, /koder browser first chrome \| window \| cloud \| ask/);
+  assert.equal(ownWordsCommand("browser", ["mcp"]), false, "an AI app reads that");
+  fs.rmSync(home, { recursive: true, force: true });
+});

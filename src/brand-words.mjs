@@ -136,7 +136,7 @@ export const GIVEN_KODER = new Set();
  *  a file, a diff, the docs, a flow's markdown), so only its help and its error line are rewritten (Codex,
  *  five rounds: an exclusion list kept missing one). */
 export const OWN_WORDS = Object.freeze(
-  new Set(["login", "logout", "profiles", "doctor", "update", "gateway", "billing", "usage", "version"]),
+  new Set(["login", "logout", "profiles", "doctor", "update", "gateway", "billing", "usage", "version", "browser"]),
 );
 
 /**
@@ -148,7 +148,8 @@ export function ownWordsCommand(command, args) {
   if (command === "--version" || command === "-v") return false;
   if (args.some((a) => a === "--json" || a === "--format" || a.startsWith("--format=") || a === "--output-format" || a.startsWith("--output-format="))) return false;
   if (command === undefined || command === "help" || command === "--help" || command === "-h" || args.includes("--help") || args.includes("-h")) return true;
-  return OWN_WORDS.has(command);
+  // `browser mcp` answers an AI app, not a person.
+  return OWN_WORDS.has(command) && !(command === "browser" && args.includes("mcp"));
 }
 
 /**
