@@ -987,8 +987,9 @@ test("the CLI finds setup's private git even on an empty PATH", { skip: process.
 
 test("a half-made repository is repaired, and a failed send gives back the git environment", async () => {
   const dir = tmp();
-  const before = process.env;
-  process.env = { ...before, FOLDRUN_HOME: tmp(), GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.filemode", GIT_CONFIG_VALUE_0: "false", GIT_INDEX_FILE: "elsewhere" };
+  // Key by key: from Node 24.24 a child does not see an object put in process.env's place.
+  const before = { ...process.env };
+  Object.assign(process.env, { FOLDRUN_HOME: tmp(), GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.filemode", GIT_CONFIG_VALUE_0: "false", GIT_INDEX_FILE: "elsewhere" });
   try {
     const repo = folderRepo(dir);
     fs.unlinkSync(path.join(repo.git, "HEAD"));
@@ -1006,5 +1007,8 @@ test("a half-made repository is repaired, and a failed send gives back the git e
     assert.deepEqual({ ...process.env }, saved);
     await withFolderRepo(repo, async () => assert.equal(git(dir, "config", "core.autocrlf").toString().trim(), "false"));
     assert.deepEqual({ ...process.env }, saved);
-  } finally { process.env = before; }
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    Object.assign(process.env, before);
+  }
 });
