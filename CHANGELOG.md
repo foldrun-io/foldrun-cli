@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [87.0.1] — 2026-12-28
+
+- fix(git): only this repository's address ([63efedf](https://github.com/foldrun-io/foldrun-cli/commit/63efedf))
+- fix(git): the clone's sign-in is set for the organization's address only ([e83484a](https://github.com/foldrun-io/foldrun-cli/commit/e83484a))
+- fix(git): CloudAgent clones from its API address, and the key stays out of the computer's keychain ([457f5ed](https://github.com/foldrun-io/foldrun-cli/commit/457f5ed))
+
 ## [87.0.0] — 2026-12-28
 
 ### Breaking changes
