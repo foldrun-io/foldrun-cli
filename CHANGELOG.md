@@ -26,7 +26,7 @@ edited by a person.
 
 - the foldrun npm package no longer installs the `koder` command; cloudagent is its own program, from cloudagent.ir. An installed `koder` keeps working (4ab086d)
 
-- docs copy after today's foldrun-docs main ([60c1440](https://github.com/foldrun-io/foldrun-cli/commit/60c1440))
+- a reply that stops halfway no longer leaves the coding agent waiting for ever on Node.js 22: it says the connection was cut
 - fix(cloud): a home folder this person may not read does not stop /cloud with an error ([1d64149](https://github.com/foldrun-io/foldrun-cli/commit/1d64149))
 - test(billing): the brand is not read from the developer's own saved site ([30fba2c](https://github.com/foldrun-io/foldrun-cli/commit/30fba2c))
 - test(browser): the brand is not read from the developer's own saved site ([6d70ea3](https://github.com/foldrun-io/foldrun-cli/commit/6d70ea3))

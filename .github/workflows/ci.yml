@@ -115,6 +115,9 @@ jobs:
         working-directory: foldrun-cli
       - run: npm test
         working-directory: foldrun-cli
+        # Per file: the longest ones need about 180 s on GitHub's machine (release.yml has the same).
+        env:
+          FOLDRUN_TEST_TIMEOUT_MS: "420000"
       # The .mjs sources checked from their JSDoc (tsconfig.json says what
       # is and is not enforced, and why). Cheap, and it catches the null
       # that a test would only find by running the one path that hits it.
