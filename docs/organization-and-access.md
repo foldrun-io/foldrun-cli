@@ -91,6 +91,9 @@ sees and changes only its own projects' secrets and connections: not
 another project's, and not the organization-level ones, which belong to
 everyone's projects at once.
 
+A key limited to some projects isn't shown the organization's credit balance
+either. It is still told when runs are refused because credits ran out.
+
 ## Receiving project move offers
 
 When project move offers are enabled, switch to the receiving organization

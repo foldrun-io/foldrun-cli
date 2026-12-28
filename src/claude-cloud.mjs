@@ -77,12 +77,20 @@ export function listText({ brand, project, dashboard, exe, runs, jobs, scheduled
   ].join("\n");
 }
 
-/** One scheduled job, with the next time in this computer's clock. */
+/** One scheduled job, with the next time in its own time zone. */
 function scheduleLine(/** @type {any} */ f) {
-  const next = f.valid === false ? "will never run: its time cannot be read" : f.upcoming?.[0] ? `next ${localTime(f.upcoming[0])}` : "not in the next 40 days";
+  const next = f.valid === false ? "will never run: its time cannot be read" : f.upcoming?.[0] ? `next ${zonedTimes([f.upcoming[0]], f.timezone)}` : "not in the next 40 days";
   return `  ${plain(f.flow, 60)}  in ${plain(f.project ?? f.workspace, 128)}  ${plain(f.schedule, 40)} (${plain(f.timezone, 40)})  ${next}`;
 }
-const localTime = (/** @type {string} */ iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+/** Times on the schedule's own clock, its zone by name; this computer's beside them only where it differs. */
+export function zonedTimes(/** @type {string[]} */ isos, /** @type {unknown} */ zone, here = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  const at = (/** @type {string} */ timeZone) => isos.map((iso) => new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone })).join(" · ");
+  const mine = `${at(here)} (${here}, this computer's time zone)`;
+  if (typeof zone !== "string" || !zone) return mine;
+  let theirs = "";
+  try { theirs = at(zone); } catch { return mine; } // a zone this Node does not know
+  return `${theirs} (${plain(zone, 40)})${theirs === at(here) ? "" : `; on this computer's clock ${at(here)}`}`;
+}
 
 /** The agent a scheduled job runs as: no folder of the person's goes with it, so it reads the web instead. */
 export const SCHEDULED_AGENT = `---
@@ -205,10 +213,10 @@ export function madeBySchedule(/** @type {string} */ content) {
 
 /** What `schedule` prints. @param {{ brand: string, name: string, ws: string, flow: any, exe: string, page: string }} o */
 export function scheduledText({ brand, name, ws, flow, exe, page }) {
-  const times = (flow?.upcoming ?? []).slice(0, 3).map(localTime);
+  const times = (flow?.upcoming ?? []).slice(0, 3);
   return [
     `Scheduled in ${brand}'s cloud: ${name}`,
-    times.length ? `It runs next: ${times.join(" · ")} (this computer's clock)` : "It has no time in the next 40 days.",
+    times.length ? `It runs next: ${zonedTimes(times, flow.timezone)}` : "It has no time in the next 40 days.",
     `Each run is paid from the ${brand} credits, and works with this computer off. It does not have this folder.`,
     `What it answered each time: ${page}, or /cloud while jobs run in ${ws} (/remote-env)`,
     `Stop it:  ${exe} cloud unschedule ${name} --to ${ws}`,

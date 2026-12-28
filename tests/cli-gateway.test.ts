@@ -1296,11 +1296,19 @@ test("Claude Desktop's own names: a plugin from the same list, with hooks of its
   assert.equal(json("cloudagent", ".claude-plugin", "plugin.json").name, "cloudagent");
   const names = CLAUDE_COMMANDS.filter((c) => c.app).map((c) => c.name).sort();
   assert.deepEqual(names, ["bug", "design", "feedback", "schedule", "status", "ultrareview", "usage"], "the names the app keeps for itself (Desktop, 25 Dec 2026)");
-  assert.deepEqual(fs.readdirSync(path.join(src, "cloudagent", "skills")).sort(), names);
+  const inApp = names.map((n) => (n === "design" ? "design-page" : n));
+  assert.deepEqual(fs.readdirSync(path.join(src, "cloudagent", "skills")).sort(), inApp);
+  // Desktop 20.3155.1 (ion-dist.asar) refuses these by the part after the last colon, whatever the plugin.
+  for (const n of inApp) assert.ok(!["design", "design-sync", "design-login", "design-consent", "design-revoke", "fast"].includes(n), n);
+  assert.match(fs.readFileSync(path.join(src, "cloudagent", "skills", "design-page", "SKILL.md"), "utf8"), /^name: design-page$/m);
+  // The one an earlier version left there goes, once the new version writes its own.
+  fs.mkdirSync(path.join(src, "cloudagent", "skills", "design"));
+  putPlugin(first.settings, cfg, "koder gateway", "CloudAgent");
+  assert.ok(!fs.existsSync(path.join(src, "cloudagent", "skills", "design")));
   const hooks = json("cloudagent", "hooks", "hooks.json").hooks.UserPromptExpansion;
   assert.deepEqual(hooks.find((h: any) => h.matcher === "cloudagent:feedback").hooks, [{ type: "command", command: "koder gateway feedback --hook", timeout: 15 }]);
   assert.deepEqual(hooks.map((h: any) => h.matcher.split(":")[1]).sort(), names.filter((n) => n !== "design"), "each that koder answers has its hook");
-  for (const n of names) assert.match(fs.readFileSync(path.join(src, "cloudagent", "skills", n, "SKILL.md"), "utf8"), /disable-model-invocation: true/, "Claude is told of each command once, by the skill of the same name");
+  for (const n of inApp) assert.match(fs.readFileSync(path.join(src, "cloudagent", "skills", n, "SKILL.md"), "utf8"), /disable-model-invocation: true/, "Claude is told of each command once, by the skill of the same name");
 
   // Turned off by the person: it stays off, and its files still follow the version. Uninstalled: out.
   const off = { ...first.settings, enabledPlugins: { "cloudagent@cloudagent": false } };

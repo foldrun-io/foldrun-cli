@@ -83,7 +83,7 @@ foldrun generate png poster.html#front --here --as poster.png
 
 It reads and saves in the folder you run it in, and nowhere else. Pictures, fonts and stylesheets the source names there are sent with it. An existing file is kept unless you add `--replace`. `--dry-run` shows the price.
 
-In Claude Code, `/slides`, `/design` and `/whiteboard` do this for you: Claude writes the source, makes the file, looks at it and corrects it. The setup adds them.
+In Claude Code, `/slides`, `/design` and `/whiteboard` do this for you: Claude writes the source, makes the file, looks at it and corrects it. The setup adds them. In Claude Desktop, type `/design` and pick `foldrun-commands:design-page`.
 
 An app calls `POST /v1/generate` on the model host with an API key:
 

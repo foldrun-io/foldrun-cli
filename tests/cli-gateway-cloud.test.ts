@@ -176,7 +176,12 @@ test("schedule makes one new flow at those times for an agent of its own, says w
   // One step, whatever the task says.
   assert.equal(flow.match(/\[\[/g).length, 1);
   assert.equal(flow.split("\n---\n")[1].trim().split("\n").length, 1);
-  assert.match(r.out, /It runs next: \S/);
+  assert.match(r.out, /It runs next: Fri,? 25 Dec,? 08:00 \(Asia\/Tehran\)/);
+  const { zonedTimes } = await import("../src/claude-cloud.mjs");
+  const at = ["2026-12-25T04:30:00.000Z"];
+  assert.match(zonedTimes(at, "Asia/Tehran", "Asia/Tehran"), /08:00 \(Asia\/Tehran\)$/);
+  assert.match(zonedTimes(at, "Asia/Tehran", "UTC"), /08:00 \(Asia\/Tehran\); on this computer's clock .*04:30$/);
+  assert.match(zonedTimes(at, undefined, "UTC"), /04:30 \(UTC, this computer's time zone\)$/);
   assert.match(r.out, /^Stop it: {2}\S.* gateway cloud unschedule site-check --to claude-code$/m);
   // Every project's, or one left behind by /remote-env runs on unseen.
   const list = (await signed(s.url, ["list"])).out;
