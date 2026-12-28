@@ -237,7 +237,7 @@ function fieldRanges(header) {
   const nodes = [];
   let depth = 0;
   let start = 0;
-  yaml.safeLoad(header, {
+  yaml.load(header, {
     listener(event, state) {
       if (event === "open") {
         if (depth === 1) start = state.position;
