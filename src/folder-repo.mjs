@@ -71,6 +71,7 @@ export function folderRefusal(dir, { home, own }) {
   // A drive on a Mac, and a Windows drive or home seen from WSL, are folders like any other to the system.
   if (path.dirname(dir) === dir || /^(?:\/Volumes\/[^/]+|\/mnt\/[a-z])$/i.test(dir)) return why("this is the root of the drive");
   if (/^\/mnt\/[a-z]\/Users(?:\/[^/]+)?$/i.test(dir)) return why("this looks like a home folder");
+  if (/^\/mnt\/[a-z]\/Users\/[^/]+\/(?:AppData|\.[^/]+)(?:\/|$)/i.test(dir)) return why("this is where programs keep settings and keys");
   if (same(dir, home)) return why("this is your home folder, with everything of yours in it");
   if ([...parents(home)].some((p) => same(p, dir))) return why("this folder holds your home folder");
   // Not for /root: beside it are /srv, /app and the like.
@@ -104,7 +105,7 @@ export function hasGitEntry(/** @type {string} */ dir) {
 
 const exclude = `node_modules/ bower_components/ jspm_packages/ .pnpm-store/ .venv/ venv/ __pycache__/ .tox/ .mypy_cache/
 .pytest_cache/ .ruff_cache/ .gradle/ .terraform/ .next/ .nuxt/ .turbo/ .parcel-cache/ .cache/
-.env .env.* !.env.example !.env.sample !.env.template .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ovpn *.gpg *.asc
+.env .env.* !.env.example !.env.sample !.env.template .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ovpn *.gpg *.asc *.ppk *.der *.p8
 id_rsa* id_dsa* id_ecdsa* id_ed25519* ${KEY_FOLDERS.map((d) => `${d}/`).join(" ")} .npmrc .pypirc .netrc _netrc
 .git-credentials .htpasswd .DS_Store Thumbs.db desktop.ini`.split(/\s+/).join("\n")
   // Any case, on every system: SERVER.KEY is a key too.

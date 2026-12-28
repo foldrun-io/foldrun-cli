@@ -823,7 +823,7 @@ test("a plain folder goes twice at once, untouched, and its patch comes back onc
   fs.mkdirSync(file("node_modules"));
   fs.mkdirSync(file("sub"));
   git(dir, "init", "-q", "nested");
-  for (const [name, body] of Object.entries({ ".gitignore": "skip.txt\n!.env\n!node_modules/\n", ".env": "private", ".env.example": "sample", "server.key": "private", "node_modules/a": "dep", "skip.txt": "ignored", ".DS_Store": "junk", "a.txt": "one\r\ntwo\r\n", "gone": "old\n", "mixed": "1\r\n2\n", "me.gpg": "\0private", "client.P12": "\0private" })) fs.writeFileSync(file(name), body);
+  for (const [name, body] of Object.entries({ ".gitignore": "skip.txt\n!.env\n!node_modules/\n", ".env": "private", ".env.example": "sample", "server.key": "private", "node_modules/a": "dep", "skip.txt": "ignored", ".DS_Store": "junk", "a.txt": "one\r\ntwo\r\n", "gone": "old\n", "mixed": "1\r\n2\n", "me.gpg": "\0private", "client.P12": "\0private", "deploy.ppk": "private" })) fs.writeFileSync(file(name), body);
   const before = list();
   const archives: Buffer[] = [];
   let patch = Buffer.alloc(0);
@@ -853,7 +853,7 @@ test("a plain folder goes twice at once, untouched, and its patch comes back onc
   for (const r of await Promise.all([start(), start()])) {
     assert.equal(r.code, 0, r.out);
     assert.ok(r.out.includes(`Sent: 5 files of ${dir}.`), r.out);
-    assert.match(r.out, /left out: .*\.env.*client\.P12.*me\.gpg.*node_modules\/.*server\.key.*never sent from a folder without git/);
+    assert.match(r.out, /left out: .*\.env.*client\.P12.*deploy\.ppk.*me\.gpg.*node_modules\/.*server\.key.*never sent from a folder without git/);
     assert.match(r.out, /nested\/ \(a git repository of its own/);
     assert.doesNotMatch(r.out, /\.DS_Store|as git would commit/);
   }
@@ -932,6 +932,17 @@ test("home, settings, foldrun's own folders, damaged repositories and secrets ne
   fs.mkdirSync(path.join(dir, "sub"));
   for (const cwd of [dir, path.join(dir, "sub")]) assert.match((await start(cwd)).out, /not in a git repository/);
   assert.equal(s.seen.filter((x) => x.method === "POST").length, 0);
+});
+
+test("a Windows home seen from WSL is refused, with its settings, and a project in it is not", { skip: process.platform === "win32" }, () => {
+  // No such paths here: names alone, in a process of its own.
+  const said = execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import fs from "node:fs";
+    fs.realpathSync = Object.assign((p) => p, { native: (p) => p });
+    const { folderRefusal } = await import(${JSON.stringify(new URL("../src/folder-repo.mjs", import.meta.url).href)});
+    console.log(["", "/AppData", "/AppData/Local/x", "/.config/y", "/work/site"].map((d) => Boolean(folderRefusal("/mnt/c/Users/a" + d, { home: "/home/a", own: [] }))).join());
+  `], { encoding: "utf8" });
+  assert.equal(said.trim(), "true,true,true,true,false");
 });
 
 test("setup's git comes before Apple's installer and after the person's git", () => {
