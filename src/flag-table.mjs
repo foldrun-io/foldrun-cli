@@ -29,7 +29,7 @@ export const FLAGS_BY_COMMAND = Object.freeze({
   "flags": "json profile quiet step timeout token url",
   "flow": "after agent allowed-hosts at before budget candidate caps card case cases clear context coordinator criterion critic customer description dry-run each else file flow fresh from group in inputs instruction json judge language local loop max max-wait mode model off on-fail once pattern payload platform profile question quiet rubric run schedule stale step stream summary summary-instruction tag task template test timeout timezone to token transport until url wait watch worker ws yes",
   "gallery": "json profile quiet step timeout token url",
-  "gateway": "after after-id after-id-id apply before before-id before-id-id cache cancel cancel-id claude-code customer delete delete-id hook limit model-access no-browser out profile quiet results results-id rev-parse show show-id step task timeout to token url with yes",
+  "gateway": "after after-id after-id-id apply before before-id before-id-id cache cancel cancel-id claude-code customer delete delete-id dir hook limit model-access no-browser out profile quiet results results-id show show-id step task timeout to token url with yes",
   "generate": "as dry-run from here json profile quiet replace step template timeout to token url",
   "guide": "check home off print profile prompt step url",
   "history": "dry-run id library limit profile quiet step task timeout to token url yes",

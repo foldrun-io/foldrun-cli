@@ -70,6 +70,7 @@ import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, A
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
 import { wordsBrand, envSite, envSiteUrl, liveChecked, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, liveKnown, BRANDS } from "./site.mjs";
 import { brandWords, KODER_ENV, keepLiteral, keepData, GIVEN_KODER, rebrandStreams, keepStreamLiteral, streamWords } from "./brand-words.mjs";
+import { appleStub, currentFolder, folderRefusal, folderRepo, hasGitEntry, withFolderRepo } from "./folder-repo.mjs";
 import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, chosenProfile, apiOfAlias, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt, welcomeCreditLines } from "./money.mjs";
 import { beforeWrite, closest } from "./known-flags.mjs";
@@ -9907,29 +9908,44 @@ async function cloudList(/** @type {any} */ flags) {
   return listText({ brand: brand.name, project: ws, dashboard: `${claudeSite(url).dashboard}/dashboard`, exe: shownCommand(gatewayExe(statusLineCommand())), runs, scheduled, jobs: readJobs(credentialsDir()) });
 }
 
+function noGit() {
+  const how = process.platform === "win32" ? "get it from https://git-scm.com/download/win" : process.platform === "darwin" ? "`xcode-select --install` installs it" : "install the package called git, e.g. `sudo apt install git`";
+  return `git is not installed on this computer, or this program cannot find it: ${how}, then close this window and open it again`;
+}
+
 /** Why git did not answer, when it is not that the folder is in no repository: it is not installed, with how to get it,
  *  or its own words (a folder another user owns). Null when it is only that. */
 function gitMissing(/** @type {{ status: number | null, stderr?: any, error?: Error }} */ r) {
   const said = String(r.stderr ?? "");
   // A Mac without Apple's tools has a git that only says to install them.
   if (/** @type {any} */ (r.error)?.code === "ENOENT" || /xcode-select|xcrun/.test(said)) {
-    const how = process.platform === "win32" ? "get it from https://git-scm.com/download/win" : process.platform === "darwin" ? "`xcode-select --install` installs it" : "install the package called git, e.g. `sudo apt install git`";
-    return `git is not installed on this computer, or this program cannot find it: ${how}, then close this window and open it again`;
+    return noGit();
   }
   return !r.error && /not a git repository/i.test(said) ? null : `git could not read this folder: ${plainText(gitWhy(r))}`;
 }
 
-/** The top of the repository this was typed in. `need`: what is lost without one. */
-function repositoryTop(/** @type {string} */ need) {
-  // In English, whatever this computer speaks: its words are read.
-  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
-  if (top.status !== 0) throw new Error(gitMissing(top) ?? `${process.cwd()} is not in a git repository, ${need}`);
-  return top.stdout.replace(/\r?\n$/, "");
+/** In English, whatever this computer speaks: its words are read. Never open Apple's installer. */
+function repositoryTop(dir = process.cwd()) {
+  if (appleStub()) return { dir: null, problem: noGit() };
+  const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  return top.status === 0 ? { dir: top.stdout.replace(/\r?\n$/, ""), problem: null } : { dir: null, problem: gitMissing(top) };
+}
+
+/** Only a folder genuinely outside git can use our own repository. */
+function cloudFolder(/** @type {string} */ dir) {
+  const top = repositoryTop(dir);
+  if (top.dir) return { dir: top.dir, repo: null };
+  if (top.problem) throw new Error(top.problem);
+  if (hasGitEntry(dir)) throw new Error(`${dir} is not in a git repository, but there is a .git here or above it — repair it first`);
+  const refused = folderRefusal(dir, { home: os.homedir(), own: ownFolders() });
+  if (refused) throw new Error(plainText(refused));
+  const repo = folderRepo(dir);
+  return { dir: repo.work, repo };
 }
 
 /**
  * `foldrun gateway cloud start | wait <id> | list`: what Claude runs for `/cloud` and `/teleport` (claude-cloud.mjs).
- * start: the task on stdin (or as words), a copy of the repository this folder is in; answers at once with the run.
+ * start: the task on stdin (or as words), a copy of this folder or the repository it is in; answers at once with the run.
  * wait: until the run ends, through a lost connection, then what it answered and which files it changed. Neither
  * touches a file here: applying is `foldrun report <id> patch --apply`, after the person's yes.
  */
@@ -9961,17 +9977,21 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
   if (what === "start") {
     const task = (rest.join(" ") || (process.stdin.isTTY ? "" : await readAllStdin())).replace(/^\uFEFF/, "").trim();
     if (!task) throw new Error('what should be done? `foldrun gateway cloud start "<task>"`, or the task on stdin');
-    const dir = repositoryTop("and the cloud needs one to send a copy and bring the changes back: `git init` makes it one");
-    // Packed first: a folder that cannot go (a key in it, too big) makes no project.
-    const { packed, left, unscanned } = await packFolder(dir);
-    const ws = await readyCloudProject(url, flags, true);
-    const sent = await pushPacked(url, flags, ws, packed);
+    const { dir, repo } = cloudFolder(process.cwd());
+    const send = async () => {
+      // Packed first: a folder that cannot go (a key in it, too big) makes no project.
+      const { packed, left, unscanned } = await packFolder(dir);
+      const ws = await readyCloudProject(url, flags, true);
+      const sent = await pushPacked(url, flags, ws, packed);
+      return { packed, left, unscanned, ws, sent };
+    };
+    const { packed, left, unscanned, ws, sent } = await (repo ? withFolderRepo(repo, send, true) : send());
     const body = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/agents/coder/run`, { method: "POST", body: JSON.stringify({ task, snapshot: String(sent.snapshotId) }) });
     if (!body?.runId) throw new Error("the platform started no run");
     // Only a memory of what was asked: a job that started is never said to have failed for it.
     try { noteJob(credentialsDir(), { id: body.runId, ws, task: task.slice(0, 300), dir, at: Date.now() }); } catch { /* the list then has no title for it */ }
     sentNotes(left, unscanned);
-    console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, sent: `${packed.files} file${packed.files === 1 ? "" : "s"} of ${plainText(dir)}`, exe, page: `${pageHost(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}` }));
+    console.log(startedText({ brand: wordsBrand().name, id: body.runId, ws, git: !repo, sent: `${packed.files} file${packed.files === 1 ? "" : "s"} of ${plainText(dir)}`, exe, page: `${pageHost(url)}/dashboard/${enc(ws)}/runs/${enc(body.runId)}` }));
     return 0;
   }
   if (what === "review") return cloudReview(url, flags, rest, exe);
@@ -10019,9 +10039,10 @@ async function gatewayCloud(/** @type {string[]} */ words, /** @type {any} */ fl
     const p = await runPatch(url, flags, ws, run, undefined);
     patch = { status: p.status, reason: p.reason, files: p.status === "changed" ? patchSummaryLines(p.meta).map((l) => plainText(l).trim()) : [] };
   } catch (err) { patch = { status: "unavailable", reason: String(/** @type {any} */ (err)?.message ?? err), files: [] }; }
-  // The patch is of the whole repository, so it goes in from the top, wherever this was typed.
-  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
-  console.log(endedText({ run, result: answered, ws, koder, patch, dir: top.status === 0 ? top.stdout.replace(/\r?\n$/, "") : null, from: noted?.dir }));
+  // The patch starts at the top of what went, even when wait was typed in a subfolder.
+  // It goes before a repository inside that folder, which was left out of what went.
+  const dir = noted?.dir && insideFolder(noted.dir, process.cwd()) ? noted.dir : repositoryTop().dir;
+  console.log(endedText({ run, result: answered, ws, koder, patch, dir, from: noted?.dir }));
   return run.status === "completed" ? 0 : 1;
 }
 
@@ -10090,7 +10111,8 @@ async function bringMade(url, flags, job, run) {
 async function cloudReview(/** @type {string} */ url, /** @type {any} */ flags, /** @type {string[]} */ rest, /** @type {string} */ exe) {
   const { REVIEW_AGENT, REVIEW_FILE, REVIEW_NAME, noteJob, reviewTask, startedText } = await import("./claude-cloud.mjs");
   if (rest.length > 1) throw new Error("foldrun gateway cloud review [base branch or commit], with a note about the change on stdin");
-  const dir = repositoryTop("so there is no change to review");
+  const { dir, problem } = repositoryTop();
+  if (!dir) throw new Error(problem ?? `${process.cwd()} is not in a git repository, so there is no change to review`);
   const note = (process.stdin.isTTY ? "" : await readAllStdin()).replace(/^\uFEFF/, "").trim();
   if (note.length > 8000) throw new Error("the note is too long: 8,000 characters at most");
   const { base, diff } = await reviewChange(dir, rest[0]);
@@ -21869,17 +21891,32 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
   }
   const { SNAPSHOT_LIMITS } = await import("@foldrun/core/snapshot-archive");
   const { uploadSecretFindings } = await import("@foldrun/core/scan");
-  const names = [...new Set(git.stdout.toString("utf8").split("\0").filter(Boolean))].sort();
+  let names = [...new Set(git.stdout.toString("utf8").split("\0").filter(Boolean))].sort();
+  const left = [];
+  if (currentFolder) {
+    const ignored = await gitListing(dir, ["ls-files", "-z", "--others", "--ignored", "--directory", `--exclude-from=${currentFolder.file}`]);
+    if (ignored.error || ignored.status !== 0) throw new Error(`could not list what was left out of ${dir} (${gitWhy(ignored)})`);
+    // A .gitignore can undo info/exclude (even for .env). Leave those names out either way.
+    const excluded = new Set(ignored.stdout.toString("utf8").split("\0").filter(Boolean));
+    names = names.filter((name) => {
+      if (excluded.has(name)) return false;
+      for (let i = name.indexOf("/"); i >= 0; i = name.indexOf("/", i + 1)) {
+        if (excluded.has(name.slice(0, i + 1))) return false;
+      }
+      return true;
+    });
+    const out = [...excluded].filter((n) => !/(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(n));
+    if (out.length) left.push(`${out.slice(0, 10).join(", ")}${out.length > 10 ? ` and ${out.length - 10} more` : ""} (never sent from a folder without git)`);
+  }
   // Of those, the ones git does not track yet: sent because .gitignore does
   // not leave them out — named in the preview (FOL-212).
-  const others = await gitListing(dir, ["ls-files", "-z", "--others", "--exclude-standard"]);
+  const others = currentFolder ? git : await gitListing(dir, ["ls-files", "-z", "--others", "--exclude-standard"]);
   // Not answered: the preview could not name them, so nothing goes (Codex).
   if (others.error || others.status !== 0) throw new Error(`could not list the files git does not track yet in ${dir}, so the folder is not sent (${gitWhy(others)})`);
   const notTracked = new Set(others.stdout.toString("utf8").split("\0").filter(Boolean));
-  const { filtered, hidden } = await gitHides(dir, git.stdout);
+  const { filtered, hidden } = await gitHides(dir, currentFolder ? Buffer.from(names.map((n) => n + "\0").join("")) : git.stdout);
   /** @type {{ path: string, mode: number, content: Buffer }[]} */
   const all = [];
-  const left = [];
   let total = 0;
   const realDir = fs.realpathSync(dir);
   // foldrun's own folders never leave in a snapshot, even when the folder holds them (a home folder kept in git).
@@ -21919,7 +21956,7 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
       }
     }
     if (!st.isFile()) {
-      left.push(`${rel} (${st.isSymbolicLink() ? "a link" : st.isDirectory() ? "a submodule" : "not a plain file"})`);
+      left.push(`${rel} (${st.isSymbolicLink() ? "a link" : rel.endsWith("/") ? "a git repository of its own: start in it to send it" : st.isDirectory() ? "a submodule" : "not a plain file"})`);
       continue;
     }
     // The bytes come from one descriptor, and the checks are of that descriptor: the file looked at above
@@ -21979,7 +22016,7 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
     return false;
   });
   if (!entries.length && left.length) throw new Error(`nothing to send — every file in ${dir} was left out: ${left.slice(0, 5).map(oneLine).join(", ")}${left.length > 5 ? `, and ${left.length - 5} more` : ""}`);
-  if (!entries.length) throw new Error(`nothing to send — git sees no files in ${dir}`);
+  if (!entries.length) throw new Error(`nothing to send — ${currentFolder ? "" : "git sees "}no files in ${dir}`);
   // A frame drawn before the scan and the packing, which run as one block each.
   await new Promise((r) => setImmediate(r));
 
@@ -22851,7 +22888,7 @@ export async function applyPatch(dir, patch, flags, label, cancel = null, /** @t
     const kept = keepPatch(patch, label);
     throw Object.assign(new Error(`git apply failed: ${plainText(String(done.stderr)).trim()} — the patch is kept at ${kept}`), { patchPath: kept });
   }
-  console.log(`  ${c.bold(c.green("✓ applied"))} ${c.grey("— review it with git diff, and commit it when you are happy")}`);
+  console.log(`  ${c.bold(c.green("✓ applied"))} ${c.grey(currentFolder ? "— review the changes in your folder" : "— review it with git diff, and commit it when you are happy")}`);
   return true;
 }
 
@@ -22999,6 +23036,7 @@ async function reportPatchCmd(runId, flags, layout) {
     return 0;
   }
   const dir = path.resolve(typeof flags.dir === "string" ? flags.dir : ".");
+  if (appleStub()) throw new Error(noGit());
   // A job on repositories side by side (FOL-566): split by what this computer sent, never guessed from the patch.
   const sideBySide = readCloudLayout(String(runId));
   if (sideBySide && sideBySide.ws === String(ws)) return applySideBySide(dir, p.patch ?? "", flags, String(runId), sideBySide);
@@ -23006,7 +23044,9 @@ async function reportPatchCmd(runId, flags, layout) {
   // computer kept, its patch is never applied as one repository's (Codex, FOL-566).
   if (sentSideBySide(run)) throw new Error(`run ${runId} was sent several repositories side by side, and this computer has no record of where each one is (it is kept 30 days, on the computer that sent them) — nothing was put in. Leave --apply out to get the whole patch: each file's path starts with its repository's folder`);
   console.log(`\n  ${c.bold(`patch from ${runId}`)} ${c.dim(`· ${p.agent} · into ${dir}`)}\n`);
-  const applied = await applyPatch(dir, p.patch, flags, runId);
+  const { repo } = cloudFolder(dir);
+  const apply = () => applyPatch(repo?.work ?? dir, p.patch, flags, runId);
+  const applied = await (repo ? withFolderRepo(repo, apply) : apply());
   console.log();
   return applied ? 0 : 1;
 }
@@ -23956,7 +23996,7 @@ function reposBelowSearch(/** @type {string} */ dir) {
 const REPOS_BELOW_DEPTH = 6;
 const REPOS_BELOW_DIRS = 20_000;
 
-/** Whether a folder is inside a git repository: only the cloud needs one (FOL-274). */
+/** Whether this coding session can send a repository with /where cloud (FOL-274). */
 export function inGitRepo(/** @type {string} */ dir) {
   return spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).status === 0;
 }
@@ -34124,7 +34164,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const bypassAtStart = () => typeof flags.task !== "string" && Boolean(process.stdin.isTTY && process.stdout.isTTY) && process.env.FOLDRUN_CODE_STRICT !== "1" && readCodePrefs().permissions === "bypass";
   // Refused before git is offered: a yes would leave a .git behind for a start that cannot run (Codex).
   if (flags.engine !== undefined && mode !== "local") throw new Error("--engine is for work on this computer (--local); in the cloud the platform runs the agent");
-  // The cloud needs git (FOL-274): asked once, at a terminal, when the session works in the cloud; "no"
+  // A cloud coding session needs git (FOL-274): asked once, at a terminal, when the session works in the cloud; "no"
   // stays on this computer. Working here with agents in the cloud is not asked at the start: git is
   // offered when a cloud job would take the folder (/where cloud), never before anything uses it (the report).
   if (!repo && mode === "cloud") {

@@ -79,6 +79,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { privateGit } from "../src/folder-repo.mjs";
 import { guardTerminal, exitDrained } from "../src/terminal.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -154,6 +155,7 @@ pruneAtStart();
 // Before anything prints: a platform's text never writes escape sequences to
 // a person's terminal (src/terminal.mjs). Pipes and files are untouched.
 guardTerminal();
+privateGit();
 
 let asKoder = /** @type {any} */ (globalThis)[ENTRY] === "koder";
 // bin/koder.mjs hands over the words as typed; the copy that runs — a newer staged one too — splits
