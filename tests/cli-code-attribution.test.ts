@@ -88,12 +88,12 @@ test("/status attribution off|on (FOL-415): koder's mark on commits, pull reques
   try {
     let at = await t.until(/\w ❯ /);
     t.send("/status attribution\r");
-    at = await t.until(/koder's mark is on · \/status attribution off/, at);
+    at = await t.until(/foldrun code's mark is on · \/status attribution off/, at);
     t.send("/status attribution off\r");
-    at = await t.until(/koder's mark off/, at);
+    at = await t.until(/foldrun code's mark off/, at);
     assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).attribution, false, "kept for the person");
     t.send("/status attribution on\r");
-    at = await t.until(/koder's mark on — commits end with Co-Authored-By: koder <noreply@foldrun\.io>/, at);
+    at = await t.until(/foldrun code's mark on — commits end with Co-Authored-By: foldrun <noreply@foldrun\.io>/, at);
     t.send("/quit\r");
     await t.done;
   } finally {
@@ -102,11 +102,11 @@ test("/status attribution off|on (FOL-415): koder's mark on commits, pull reques
   }
   assert.equal(JSON.parse(fs.readFileSync(path.join(home, "code-prefs.json"), "utf8")).attribution, undefined, "on again: nothing kept");
   const { attributionNote, KODER_TRAILER, KODER_SIGNATURE } = await import("../src/code-session.mjs");
-  assert.equal(KODER_TRAILER, "Co-Authored-By: koder <noreply@foldrun.io>");
-  assert.match(attributionNote(), /end it with a blank line and this trailer: Co-Authored-By: koder <noreply@foldrun\.io>/);
+  assert.equal(KODER_TRAILER, "Co-Authored-By: foldrun <noreply@foldrun.io>");
+  assert.match(attributionNote(), /end it with a blank line and this trailer: Co-Authored-By: foldrun <noreply@foldrun\.io>/);
   assert.ok(attributionNote().includes(KODER_SIGNATURE));
   // The logo is foldrun's mark from foldrun.io, a picture GitHub draws (FOL-415).
-  assert.match(KODER_SIGNATURE, /^<img src="https:\/\/foldrun\.io\/favicon\.svg" width="16" height="16" alt="koder"> Generated with \[koder\]\(https:\/\/foldrun\.io\) from foldrun\.io$/);
+  assert.match(KODER_SIGNATURE, /^<img src="https:\/\/foldrun\.io\/favicon\.svg" width="16" height="16" alt="foldrun"> Generated with \[foldrun\]\(https:\/\/foldrun\.io\) from foldrun\.io$/);
   const logo = await fetch("https://foldrun.io/favicon.svg").then((r) => r.ok ? r.headers.get("content-type") : null, () => "offline");
   if (logo !== "offline") assert.match(String(logo), /^image\/svg\+xml/, "the logo's address answers with a picture");
   assert.equal(attributionNote(false), "");

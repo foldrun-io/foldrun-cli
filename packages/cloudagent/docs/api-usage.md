@@ -366,7 +366,7 @@ its calls for end customers.
 | `POST /v1/messages/batches`, `GET /v1/messages/batches` | submit [Message Batches](#message-batches) or list your organization's batches |
 | `POST /v1/messages/count_tokens` | what a request would count |
 | `GET /v1/models` | lists the models the key can call. Claude entries use Anthropic's model IDs. Other catalogue models use `provider/model`, such as `bedrock/us.amazon.ergo-1.0`, and share the same pagination. When an organization key requests a list that includes the active lifecycle (the default), entries include the provider and payer, plus the Claude family when known. Catalogue entries include any aliases. Managed entries can also include `supply`, `walletSupply`, `capabilities`, `maxOutputTokens` and `price` in USD per million tokens. See [hosted model availability](api.md#hosted-model-availability). Organizations on the operator's Claude credential see the catalogue models they can call, too. |
-| `GET /v1/usage` | the key's spend; for a key that sees the whole organization, or one that opens no project and has no limit of its own (the key the setup gives Claude Code), also the plan (`plan`), [the wallet](#the-wallet) (`wallet`, and the whole of it in dollars as `leftUsd`), the plan's windows and caps (`caps`), `room` and `creditsPerUsd`, and where to top up (`topUpUrl`).A plan bought on the earlier terms has no `wallet` until it renews: `subscriptionCredit` (`leftUsd`, `ofUsd`, `resetsAt`) is then its own balance for Claude messages, not part of `leftUsd`. `brand` is the platform's name. Claude Code's `/usage` shows these after setup. `?format=line` is the one line Claude Code's status line prints, after the platform's name: `Pro · 2,140 credits left · weekly limit 32%`, or `Pro · weekly limit reached · top-ups pay · 500 credits left`; a project-scoped key, what it spent (`312 of 2,000 credits · today 110 of 500 credits`) |
+| `GET /v1/usage` | the key's spend; for a key that sees the whole organization, or one that opens no project and has no limit of its own (the key the setup gives Claude Code), also the plan (`plan`), [the wallet](#the-wallet) (`wallet`, and the whole of it in dollars as `leftUsd`), the plan's windows and caps (`caps`), `room` and `creditsPerUsd`, and where to top up (`topUpUrl`). `brand` is the platform's name. Claude Code's `/usage` shows these after setup. `?format=line` is the one line Claude Code's status line prints, after the platform's name: `Pro · 2,140 credits left · weekly limit 32%`, or `Pro · weekly limit reached · top-ups pay · 500 credits left`; a project-scoped key, what it spent (`312 of 2,000 credits · today 110 of 500 credits`) |
 | `POST /v1/transcribe` | a recording to text (WAV, 16 kHz mono; `?lang=auto\|fa\|en`): `{text, language, model, seconds}` — what `cloudagent talk` sends. Charged per second at the extract media-minute price. With billing enabled, a missing media-minute rate returns `503` (`not_priced`). The gateway authorizes the charge before starting transcription and returns a billing refusal if authorization fails. |
 | `POST /v1/browse` | one page in a cloud browser, no model: [below](#server-tool-a-page-in-a-cloud-browser) |
 | `POST /v1/review` | a code review by another provider's model, no conversation: [below](#server-tool-a-code-review-from-another-providers-model) |
@@ -400,10 +400,11 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
 ```json
 {
   "leftCredits": 2140,
-  "subscription": { "leftCredits": 1640, "ofCredits": 2500, "endsAt": "2027-01-20T10:00:00.000Z" },
+  "subscription": { "leftCredits": 1640, "ofCredits": 3750, "endsAt": "2027-01-20T10:00:00.000Z" },
   "topUp": { "leftCredits": 500, "nextEndsAt": "2027-12-24T09:00:00.000Z", "nextEndsCredits": 500 },
-  "week": { "leftCredits": 410, "ofCredits": 600, "resetsAt": "2026-12-27T10:00:00.000Z" },
-  "claudeDiscount": 15,
+  "week": { "leftCredits": 410, "ofCredits": 900, "resetsAt": "2026-12-27T10:00:00.000Z" },
+  "claudeDiscount": 10,
+  "otherRate": 1.8,
   "paidFrom": "subscription",
   "limitReached": null
 }
@@ -418,6 +419,7 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
 | `subscription` | what is left of the plan's credits this period, and when they end; `null` without a plan |
 | `week` | what this week may still use of them, and when it resets |
 | `claudeDiscount` | what Anthropic's list price is divided by while the plan's credits pay for Claude |
+| `otherRate` | what the standard price of everything else is multiplied by while the plan's credits pay for it; absent means 1 |
 
 Only a caller that sees the whole organization gets it.
 

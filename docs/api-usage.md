@@ -430,6 +430,7 @@ curl "$GATEWAY/v1/messages" -H "x-api-key: $KEY" -H "anthropic-version: 2023-06-
 | `subscription` | `null`: an organization here pays as it goes |
 | `week` | `null` |
 | `claudeDiscount` | `null` |
+| `otherRate` | absent |
 
 Only a caller that sees the whole organization gets it.
 

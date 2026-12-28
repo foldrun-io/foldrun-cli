@@ -588,9 +588,9 @@ test("two tool calls at once, one asked (bash_outside) and one not (Bash in the 
   const asked: any[] = [];
   const turns = [
     () => sse([
-      // Outside names the sandbox's $TMPDIR as $KODER_SANDBOX_TMP and keeps its own TMPDIR (5 Dec 2026: a script written
+      // Outside names the sandbox's $TMPDIR as $FOLDRUN_SANDBOX_TMP and keeps its own TMPDIR (5 Dec 2026: a script written
       // to $TMPDIR inside was not found outside; Codex: an approved command's own temp files stay out of the sandbox's reach).
-      { type: "tool_use", id: "o1", name: "bash_outside", input: { command: `echo "outside-ran $KODER_SANDBOX_TMP|$TMPDIR" > ${path.join(d, "outside.txt")}`, reason: "needs the network as you" } },
+      { type: "tool_use", id: "o1", name: "bash_outside", input: { command: `echo "outside-ran $FOLDRUN_SANDBOX_TMP|$TMPDIR" > ${path.join(d, "outside.txt")}`, reason: "needs the network as you" } },
       { type: "tool_use", id: "b1", name: "Bash", input: { command: `sleep 1; echo "$TMPDIR" > inside.txt; echo inside-ran` } },
     ]),
     () => sse([{ type: "text", text: "Both done." }]),

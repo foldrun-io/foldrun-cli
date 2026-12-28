@@ -32277,7 +32277,7 @@ async function codeLocalTurn(s, text) {
     // A command outside the walls gets the same $TMPDIR the walls give: the agent writes a script there inside the
     // sandbox and runs it outside (a browser that cannot start inside), and "$TMPDIR/x" must name the same file.
     // The person's own TMPDIR stays (a command outside keeps its temporary files where the sandbox cannot touch them,
-    // Codex); the sandbox's is named, so a script written there inside is run as "$KODER_SANDBOX_TMP/x" outside.
+    // Codex); the sandbox's is named, so a script written there inside is run as "$FOLDRUN_SANDBOX_TMP/x" outside.
     const outsideEnv = () => (walls && typeof walls.tmp === "string" && walls.tmp ? { ...own, [SANDBOX_TMP]: walls.tmp } : own);
     /** What commands inside the sandbox left running, ended: said in the answer (Codex). */
     const endSandboxGroups = (/** @type {any} */ ctx) => {

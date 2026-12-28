@@ -2232,7 +2232,7 @@ test("/sessions jobs lists the sub-agents running now, numbered, and stop <n> st
     assert.match(list, /1 Agent · [^\n]*(map the folder|read the notes)/);
     assert.match(list, /2 Agent · [^\n]*(map the folder|read the notes)/);
     // What this computer gives them: koder's memory and processor, said once, never split by guess (owner, 4 Dec 2026).
-    assert.match(list, /koder on this computer: \d+ MB memory · \d+% of a core — sub-agents here run inside it/);
+    assert.match(list, /foldrun code on this computer: \d+ MB memory · \d+% of a core — sub-agents here run inside it/);
     // And what each has used so far: its model calls and tokens.
     assert.match(list, /1 Agent · [^\n]*· \d+ model calls? · [\d,]+ tokens/);
     assert.match(list, /2 Agent · [^\n]*· \d+ model calls? · [\d,]+ tokens/);
