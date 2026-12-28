@@ -1236,6 +1236,20 @@ test("status line after an update: new commands and models come by themselves; /
   await refresh();
   assert.equal(asked(), n);
 
+  // Claude Desktop draws no status line: its MCP server brings a new version's commands, with no key in its environment.
+  const rec = path.join(home, "claude-code.json");
+  const was = fs.readFileSync(rec, "utf8");
+  fs.rmSync(path.join(plugin, "foldrun-commands", "skills", "design-page"), { recursive: true });
+  fs.rmSync(path.join(home, "claude-code-refresh.json"), { force: true });
+  const desktop = () => cli(["mcp", "--web", "--url", g.url], { env: { ...env, ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "" }, input: "" });
+  await desktop();
+  assert.equal(fs.existsSync(path.join(home, "claude-code-refresh.json")), false, "nothing newer: nothing started");
+  fs.writeFileSync(rec, JSON.stringify({ ...JSON.parse(was), commands: "1.0.0" }));
+  await desktop();
+  for (const end = Date.now() + 20_000; JSON.parse(fs.readFileSync(rec, "utf8")).commands === "1.0.0"; await new Promise((f) => setTimeout(f, 50))) assert.ok(Date.now() < end, "refreshed from Desktop");
+  assert.ok(fs.existsSync(path.join(plugin, "foldrun-commands", "skills", "design-page", "SKILL.md")));
+  assert.equal(asked(), n, "the model rows wait for the status line's key");
+
   // What a person takes out stays out, after an update and a day later; a name the older version did not have comes.
   const record = path.join(home, "claude-code.json");
   const older = (installed: string[]) => fs.writeFileSync(record, JSON.stringify({ ...JSON.parse(fs.readFileSync(record, "utf8")), commands: "1.0.0", modelsAt: 0, installed }));

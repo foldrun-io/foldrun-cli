@@ -9462,6 +9462,23 @@ function startClaudeRefresh() {
   } catch { /* a later draw tries again */ }
 }
 
+/**
+ * From the MCP server, which Claude Desktop starts with every session: Desktop draws no status line and has no
+ * terminal, so a person who uses only Desktop got neither a new version nor its commands (28 Dec 2026, FOL-824).
+ * Only where our setup wrote Claude Code's settings and they are still ours. The model rows need the key Claude Code
+ * hands the status line, so a day's age alone starts nothing here. Never in the way of the app.
+ */
+function keepDesktopCurrent() {
+  try {
+    const dir = credentialsDir();
+    const file = claudeSettingsPath(process.env);
+    const r = readOwnership(dir);
+    if (!r || r.settings !== path.resolve(file) || !ownedBy(dir, file, JSON.parse(fs.readFileSync(file, "utf8")))) return;
+    if (r.commands !== CLI_VERSION) startClaudeRefresh();
+    sessionCheck(CLI_VERSION, { tty: true });
+  } catch { /* the next session tries again */ }
+}
+
 /** In the record of what koder put in Claude Code, beside the commands' names. */
 const DESKTOP_PLUGIN = "desktop plugin";
 
@@ -16358,6 +16375,7 @@ async function mcpCmd(positional, flags) {
   const url = platformFor(flags, "mcp");
   // Signed out, the web tools on this computer still work; a call to the cloud says so.
   await renewedToken(url, flags).catch((err) => { if (!webTools || cloudOnly) throw err; });
+  keepDesktopCurrent();
   // Project folders set up for Claude Desktop (`foldrun projects folders`) gain the projects made since. Only
   // where they were set up, for this platform; never in the way of the app, and never on stdout.
   if (!webTools) {

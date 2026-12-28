@@ -1208,12 +1208,13 @@ export function autoUpdate(current, { env = process.env, write = (/** @type {str
  * A long `foldrun code` session (FOL-261): the same daily check, run by the
  * session between turns — never during one. A pid file that could not be
  * written at the start is tried again here (holdOwnVersion). Never throws.
- * @param {string} current
+ * `tty`: true where a person is there without a terminal, an app's own session.
+ * @param {string} current @param {{ env?: NodeJS.ProcessEnv, tty?: boolean }} [o]
  */
-export function sessionCheck(current, { env = process.env } = {}) {
+export function sessionCheck(current, { env = process.env, tty } = {}) {
   try {
     holdOwnVersion();
-    if (!npmShaped(PKG_ROOT) || skipReason({ env })) return;
+    if (!npmShaped(PKG_ROOT) || skipReason({ env, tty })) return;
     startCheck(current, env);
   } catch {}
 }
