@@ -12,7 +12,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeAgentFiles, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, onlyInitTemplate, startPrompt, startPromptText, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
+import { writeAgentFiles, ownStarter, hasCurrentAgentRules, agentRulesBlock, codingAgent, docsDir, docPages, docPage, withAgentRules, onlyAgentRules, onlyInitTemplate, startPrompt, startPromptText, writeAgentHomeFiles, removeAgentHomeFiles } from "./guide.mjs";
 import { PROTOCOLS, browserCmd, localBrowserReady, localWebDefinition, localWebArgv, runLocalWeb, localBrowseBlock, koderBadge, windowSetting, firstBrowser, windowOnlyMine, closeMyWindow, shapeOutput as browseOutput, windowFor, letGoWindow, clientBadge } from "./browser.mjs";
 import { browserDetails, CLOUD_BROWSE_TOOL, CLOUD_WEB_DEFINITION, cloudBrowse, cloudBrowseBlock, cloudBrowseBody, cloudCode, cloudDocs, cloudExtract, cloudGenerate, cloudWeb, cloudWebBody, isThisComputer, visibleTextSteps } from "./browse-cloud.mjs";
 import { readCodePrefs, crashReportsOn, setCrashReports, writeCodePrefs, commandLimitsFor, commandTimeMs, commandTimeSaid, thinkingLines, marginLines, commandMenu, commandDuringTurn, COMMAND_LINE, SHARED_WINDOW_ALLOWED, sharedWindowAllows, themeLook, sampleFits } from "./code-session.mjs";
@@ -338,8 +338,8 @@ async function workspaceFiles(name, from, starter = true) {
   const files = source
     ? templateFilesFrom(source)
     : starter || !blankWorkspaceFiles
-      ? starterFiles(name)
-      : blankWorkspaceFiles(name);
+      ? ownStarter(starterFiles(name))
+      : ownStarter(blankWorkspaceFiles(name));
 
   // Whatever the source, the new workspace must ignore the key that decrypts
   // its secrets. A template does not carry one — it is a source, not a
@@ -400,7 +400,11 @@ async function init(root, from, flags = {}) {
     // for a flat workspace, so `my-desk/` ends up beside the `AGENTS.md` that
     // covers it. accountDir cannot answer here: nothing has pinned this
     // process to the new workspace yet, so it is passed explicitly.
-    const written = ensureAccountFiles("default", path.resolve(root, "..")).map((rel) => `../${rel}`);
+    const made = ensureAccountFiles("default", path.resolve(root, ".."));
+    for (const f of ownStarter(made.filter((rel) => rel.endsWith(".md")).map((rel) => ({ path: rel, content: fs.readFileSync(path.resolve(root, "..", rel), "utf8") })))) {
+      fs.writeFileSync(path.resolve(root, "..", f.path), f.content);
+    }
+    const written = made.map((rel) => `../${rel}`);
     const rules = writeAgentFiles(path.resolve(root, ".."));
     if (rules.claudeMd === "created") written.push("../CLAUDE.md");
     await initOrganizationGit(path.resolve(root), files.map(f => f.path), chosenProfile(flags), { flat: true });
@@ -418,7 +422,7 @@ async function init(root, from, flags = {}) {
 
   // Everything is checked before anything is written: a half-made account is
   // worse than none, because the refusal to overwrite then blocks the retry.
-  const accountLevel = [accountGitignore(), ...(await core()).accountFiles(path.basename(account))];
+  const accountLevel = [accountGitignore(), ...ownStarter((await core()).accountFiles(path.basename(account)))];
   // A library that exists as empty directories is a library someone can put a
   // file in. `.gitkeep` is what makes git carry them.
   for (const kind of LIBRARY_KINDS) {
@@ -1129,7 +1133,7 @@ async function checkAccount(layout, flags) {
     const counts = LIBRARY_KINDS.map((k) => ({ kind: k, n: files.filter((f) => f.kind === k).length })).filter((x) => x.n > 0);
     console.log(`\n  ${c.bold("library")}  ${c.dim(counts.length ? counts.map((x) => `${x.n} ${x.kind}`).join(" · ") : "empty")}`);
     for (const f of libResult.findings) {
-      console.log(`    ${f.level === "error" ? c.red("✗") : f.level === "warn" ? c.amber("!") : c.dim("·")} ${c.bold(f.where)}  ${f.message}  ${c.dim(f.rule)}`);
+      console.log(`    ${f.level === "error" ? c.red("✗") : f.level === "warn" ? c.amber("!") : c.dim("·")} ${c.bold(f.where)}  ${ownSays(f.message)}  ${c.dim(f.rule)}`);
     }
     if (libResult.wrote) console.log(`    ${c.dim(`baseline: ${libResult.wrote}`)}`);
     console.log();
@@ -1156,7 +1160,7 @@ function printCheck(r, opts) {
   console.log("");
   for (const p of r.findings) {
     const tag = levelTag(p.level);
-    console.log(`  ${tag}  ${c.bold(p.where)}  ${p.message}  ${c.dim(p.rule)}`);
+    console.log(`  ${tag}  ${c.bold(p.where)}  ${ownSays(p.message)}  ${c.dim(p.rule)}`);
   }
   const notes = [
     ...(r.baselined ? [`${r.baselined} known in the baseline`] : []),
@@ -11760,7 +11764,7 @@ async function deployOne(url, tenant, workspace, files, flags, layout, from, /**
   }
   // Advisory: the deploy still proceeds. The outward-without-a-gate lint the
   // same as `foldrun check`, surfaced so an API push is not the last to hear.
-  for (const w of plan.warnings ?? []) console.log(`    ${c.amber("!")} ${c.bold(w.where)}  ${w.message}`);
+  for (const w of plan.warnings ?? []) console.log(`    ${c.amber("!")} ${c.bold(w.where)}  ${ownSays(w.message)}`);
   for (const l of plan.hooks ?? []) console.log(`    ${c.dim("hook")} ${oneLine(l)}`);
   if (plan.refusedBy) {
     console.log(`\n  ${c.red("✗")} ${plan.refusedBy.failed ? `the deploy.before hook ${plan.refusedBy.hook} failed (${oneLine(plan.refusedBy.reason)})` : `hook ${plan.refusedBy.hook} refused this deploy: ${oneLine(plan.refusedBy.reason)}`} — ${workspace} was not deployed\n`);
@@ -18371,7 +18375,7 @@ async function checkOnline(url, flags, ws) {
   );
   const problems = answer.online?.problems ?? [];
   console.log(`  ${c.bold("online checks")}  ${c.dim("OSV for exact runtime pins · remote MCP servers' tool text")}`);
-  for (const f of findings) console.log(`  ${levelTag(f.level)}  ${c.bold(`${f.file}${f.line ? `:${f.line}` : ""}`)}  ${f.message}  ${c.dim(`[${f.rule}]`)}`);
+  for (const f of findings) console.log(`  ${levelTag(f.level)}  ${c.bold(`${f.file}${f.line ? `:${f.line}` : ""}`)}  ${ownSays(f.message)}  ${c.dim(`[${f.rule}]`)}`);
   if (!findings.length) {
     const partial = problems.length || (answer.coverage && answer.coverage.read < answer.coverage.total);
     console.log(`  ${c.green("✓")} ${c.dim(partial ? "nothing found in what could be checked" : "nothing found")}`);
@@ -19507,7 +19511,7 @@ function assertUnchanged(desk, rel, before) {
 function reportAdded(added) {
   for (const p of added) {
     const tag = levelTag(p.level);
-    console.log(`  ${tag}  ${c.bold(p.where)}  ${p.message}`);
+    console.log(`  ${tag}  ${c.bold(p.where)}  ${ownSays(p.message)}`);
   }
   return added.some((p) => p.level === "error");
 }

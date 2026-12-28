@@ -193,6 +193,39 @@ test("the move is for CloudAgent's computers only, once, and the old koder then 
   }
 });
 
+test("init writes the package's own words; check passes on them, and either spelling is still an untouched starter", unix, async () => {
+  const dir = tmp();
+  try {
+    for (const brand of ["foldrun", "cloudagent"] as const) {
+      const root = packageAt(path.join(dir, "pkg", brand), brand);
+      const bin = path.join(root, "bin", `${brand}.mjs`);
+      const org = path.join(dir, brand === "foldrun" ? "org-a" : "org-b");
+      const env = { FOLDRUN_NO_AUTO_UPDATE: "1", GIT_CONFIG_GLOBAL: "/dev/null", FOLDRUN_NO_AGENT_FILES: "" };
+      const made = run(bin, ["init", org], dir, env);
+      assert.equal(made.code, 0, made.out);
+      const text = ["AGENTS.md", "projects/main/AGENTS.md", "projects/main/CLAUDE.md"].map((f) => fs.readFileSync(path.join(org, f), "utf8")).join("\n");
+      assert.match(text, new RegExp(`\\b${brand} check`));
+      if (brand === "foldrun") assert.doesNotMatch(text, /cloudagent/i);
+      else {
+        // The format's own names stay: the version field, the rules block's marks, the scanner's ignore comment,
+        // ~/.foldrun, the version header, the runner's variables.
+        const left = text.replace(/foldrun_version|(?:BEGIN|END):foldrun-agent-rules|foldrun-ignore|\.foldrun\b|Foldrun-Version|\$FOLDRUN_[A-Z_]+/g, "");
+        assert.doesNotMatch(left, /foldrun/i);
+        assert.doesNotMatch(left, /\bkoder\b(?! session)/);
+      }
+      const checked = spawnSync(process.execPath, [bin, "check"], { cwd: org, encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, ...env } });
+      assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+      assert.match(checked.stdout, new RegExp(`\\b${brand} login`)); // the web tool's warning
+      assert.doesNotMatch(checked.stdout, brand === "foldrun" ? /cloudagent|koder/i : /foldrun|koder/i);
+      const { onlyInitTemplate } = await import("../src/guide.mjs");
+      const { accountFiles } = await import("@foldrun/core");
+      assert.equal(onlyInitTemplate(fs.readFileSync(path.join(org, "AGENTS.md"), "utf8"), (name: string) => accountFiles(name).find((f) => f.path === "AGENTS.md")!.content), true, brand);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("two on one computer: neither takes the other's current sign-in", unix, () => {
   const home = tmp();
   try {

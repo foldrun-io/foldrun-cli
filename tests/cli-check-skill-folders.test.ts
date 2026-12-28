@@ -16,7 +16,7 @@ const foldrun = (...args: string[]) =>
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], {
     encoding: "utf8",
     cwd: ROOT,
-    env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" },
+    env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: path.join(os.tmpdir(), "foldrun-no-home"), NO_COLOR: "1" },
   });
 const SKILL = (n: string) => `---\nname: ${n}\ndescription: Does ${n}.\n---\nSteps.\n`;
 

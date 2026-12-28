@@ -108,6 +108,17 @@ export function onlyAgentRules(text) {
   return block !== null && text.replace(block, "").trim() === "";
 }
 
+/**
+ * core's starter files as this package says them: core writes foldrun's words, and a CloudAgent person's
+ * new folder tells them (and their coding agent) to type `cloudagent`. Only the guides, never the format.
+ * @template {{ path: string, content: string }} F @param {F[]} files @returns {F[]}
+ */
+export function ownStarter(files) {
+  if (!IS_CLOUDAGENT) return files;
+  return files.map((f) => (f.path.endsWith(".md") ? { ...f, content: cloudagentText(f.content) } : f));
+}
+const cloudagentText = (/** @type {string} */ text) => brandWords(text, { ...BRANDS.cloudagent, command: "cloudagent" });
+
 /** The organization AGENTS.md exactly as `foldrun init` makes it, whatever the
  *  folder is called: nobody's own context yet. `template(name)` is core's.
  *  @param {string} text @param {(name: string) => string} template */
@@ -115,7 +126,10 @@ export function onlyInitTemplate(text, template) {
   const bare = (/** @type {string} */ t) => t.replace(blockIn(t) ?? "", "").replace(/\s+/g, " ").trim();
   const own = bare(text);
   const name = /^# (.+)$/m.exec(text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").replace(blockIn(text) ?? "", ""))?.[1]?.trim();
-  return name !== undefined && own === bare(template(name));
+  if (name === undefined) return false;
+  // As core writes it, or as the cloudagent package does (ownStarter).
+  const plain = template(name);
+  return own === bare(plain) || own === bare(cloudagentText(plain));
 }
 
 const eol = (text) => (text.includes("\r\n") ? "\r\n" : "\n");
