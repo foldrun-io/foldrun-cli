@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import v8 from "node:v8";
+import vm from "node:vm";
 import http from "node:http";
 import * as routes from "../src/routes.mjs";
 import { startRelay } from "../src/model-relay.mjs";
@@ -154,6 +156,27 @@ test("koder's relay: a refusal whose body stalls is answered as a stall the engi
     assert.equal(res.status, 502);
     assert.equal(res.headers.get("x-should-retry"), "false");
   } finally {
+    relay.close();
+    main.close();
+  }
+});
+
+test("the relay ends a stalled refusal after the garbage collector ran too (Node 22 loses the fetch's signal then, 28 Dec 2026)", { timeout: 30_000 }, async () => {
+  v8.setFlagsFromString("--expose-gc");
+  const gc = vm.runInNewContext("gc") as () => void;
+  const main = await upstream((req, res) => {
+    if (req.url === "/v1/version") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ urls: { api: main.url } }));
+    res.writeHead(529, { "content-type": "application/json" });
+    res.write('{"type":"error",'); // then nothing
+  });
+  const relay = (await startRelay({ dir: tmp(), stallMs: 5000, idleMs: 700 })) as any;
+  const sweep = setInterval(gc, 100);
+  try {
+    relay.set({ main: main.url, origin: main.url, key: "k" });
+    const ask = () => fetch(`${relay.baseUrl}/v1/messages`, { method: "POST", headers: { "x-api-key": relay.secret }, body: "{}", signal: AbortSignal.timeout(10_000) }).then((r) => r.status);
+    assert.deepEqual(await Promise.all([ask(), ask(), ask(), ask()]), [502, 502, 502, 502]);
+  } finally {
+    clearInterval(sweep);
     relay.close();
     main.close();
   }

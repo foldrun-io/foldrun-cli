@@ -201,6 +201,9 @@ jobs:
         if: steps.what.outputs.go == 'true'
       - run: npm test
         if: steps.what.outputs.go == 'true'
+        # Per file. cli-account.test.ts needs about 180 s on GitHub's machine, the limit a laptop uses: it stopped 88.0.0 with every test green.
+        env:
+          FOLDRUN_TEST_TIMEOUT_MS: "420000"
         # A hung test once held the release lock for three hours (25 Nov 2026): a limit, before publish.
         timeout-minutes: 25
 

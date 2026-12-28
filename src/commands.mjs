@@ -63,6 +63,7 @@ function statusLineCommand() {
 /** The status line's command as printed: foldrun's, when chosen, passes CloudAgent's words as written (Codex). */
 const shownCommand = (/** @type {string} */ cmd) => (cmd.startsWith("foldrun ") && wordsBrand().id !== "foldrun" ? keepLiteral(cmd, wordsBrand()) : cmd);
 const shownStatusLine = () => shownCommand(statusLineCommand());
+import { bodyChunks, readUnder } from "./body-chunks.mjs";
 import { CLOUDAGENT_COMMAND, IS_CLOUDAGENT, PACKAGE, agentName, typedAsKoder } from "./package.mjs";
 import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
@@ -2188,7 +2189,7 @@ export function startModelForwarder(/** @type {string} */ upstream, /** @type {s
         if (!["content-encoding", "content-length", "transfer-encoding", "connection"].includes(k)) out[k] = v;
       });
       res.writeHead(up.status, out);
-      if (up.body) for await (const chunk of up.body) res.write(chunk);
+      if (up.body) for await (const chunk of bodyChunks(up.body, abort.signal)) res.write(chunk);
       res.end();
     } catch (err) {
       if (!res.headersSent) fail(502, `models unreachable: ${err instanceof Error ? err.message : String(err)}`);
@@ -5749,7 +5750,7 @@ async function streamOnce(url, flags, ws, runId, seen, open = new Map(), print =
     for (;;) {
       let chunk;
       try {
-        chunk = await reader.read();
+        chunk = await readUnder(reader, ctrl.signal);
       } catch (err) {
         if (ctrl.signal.aborted) throw ctrl.signal.reason;
         throw err;
@@ -44364,7 +44365,7 @@ async function reportLiveFollow(url, flags, ws, runId, agent) {
         for (;;) {
           let chunk;
           try {
-            chunk = await reader.read();
+            chunk = await readUnder(reader, ctrl.signal);
           } catch (err) {
             lost = ctrl.signal.aborted ? String(ctrl.signal.reason?.message ?? ctrl.signal.reason) : String(/** @type {any} */ (err)?.message ?? err);
             break;
