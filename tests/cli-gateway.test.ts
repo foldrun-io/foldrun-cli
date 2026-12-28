@@ -12,6 +12,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 // Our commands in Claude Code need the foldrun on PATH to be ours (commands.mjs runsThisCopy): this
 // package's own, first, so the suite does not depend on what this computer has installed (Codex).
@@ -1373,6 +1374,75 @@ test("Claude Desktop's own names: a plugin from the same list, with hooks of its
   const said = async (name: string) => JSON.parse((await cli(["gateway", "feedback", "--hook"], { env, input: JSON.stringify({ command_name: name, command_args: "it broke", cwd: cfg }) })).out).reason;
   assert.match(await said("feedback"), /Nothing was done or sent/);
   assert.match(await said("cloudagent:feedback"), /Sent to/);
+  g.close();
+});
+
+test("the plugin's module answers a typed command itself, so Claude Code does not title it as blocked", async () => {
+  const { CLAUDE_COMMANDS, moduleText, putPlugin, withCommands } = await import("../src/claude-commands.mjs");
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mod-")));
+  const { settings } = withCommands({}, dir, "cloudagent gateway", "CloudAgent");
+  putPlugin(settings, dir, "cloudagent gateway", "CloudAgent");
+  const hooks = path.join(dir, "koder-plugin", "cloudagent", "hooks");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(hooks, "hooks.json"), "utf8")).modules, ["./commands.mjs"]);
+  const load = async (file: string) => {
+    const on = new Map<string, any>();
+    (await import(pathToFileURL(file).href)).register((event: string, m: any, hook: any) => { assert.equal(event, "command.run"); on.set(m.command, hook); });
+    return on;
+  };
+  let mod = await load(path.join(hooks, "commands.mjs"));
+  const want = CLAUDE_COMMANDS.filter((c) => c.run).flatMap((c) => [c.name, ...(c.app ? [`cloudagent:${c.name}`] : [])]);
+  assert.deepEqual([...mod.keys()].sort(), want.sort(), "each command with a hook, by both its names");
+
+  // The same on every system: what is run is looked at below, for each.
+  fs.writeFileSync(path.join(dir, "posix.mjs"), moduleText(CLAUDE_COMMANDS, "cloudagent gateway", "cloudagent", CLAUDE_COMMANDS, "linux"));
+  mod = await load(path.join(dir, "posix.mjs"));
+  const type = async (command: string, args: string, run: any) => {
+    const ran: any[] = [];
+    const $ = { session: { cwd: async () => "/work" }, process: { hookEnv: async () => ({ CLAUDE_PROJECT_DIR: "/work" }), run: async (argv: any, init: any) => { ran.push([argv, init]); return run(); } } };
+    return { said: await mod.get(command)($, { command, args }, async () => "through"), ran };
+  };
+  const ok = (stdout: string) => () => ({ exitCode: 0, stdout, stderr: "" });
+  const bug = await type("bug", 'it "broke"; rm -rf /', ok('{"text":"Sent."}\n'));
+  assert.deepEqual(bug.said, { text: "Sent.", isTextDisplayOnly: true });
+  const [argv, init] = bug.ran[0];
+  assert.deepEqual(argv, ["cloudagent", "gateway", "feedback", "--hook"], "what was typed is never an argument");
+  assert.deepEqual(JSON.parse(init.stdin), { hook_event_name: "command.run", command_name: "bug", command_args: 'it "broke"; rm -rf /', cwd: "/work" });
+  assert.equal(init.env.CLAUDE_PROJECT_DIR, "/work");
+  assert.equal(init.timeoutMs, 15_000);
+  // Nothing said: Claude has to do it.
+  assert.equal((await type("cloud", "fix the tests", ok(""))).said, "through");
+  // An older program answers in the hook's shape: shown, without its note on the title, and never run again.
+  assert.deepEqual((await type("bug", "x", ok(JSON.stringify({ decision: "block", reason: '("blocked" is only a title)\n\nSent.' })))).said, { text: "Sent.", isTextDisplayOnly: true });
+  const failed = () => { throw new Error("timed out"); };
+  assert.equal((await type("usage", "", failed)).said, "through", "one that only reads may be asked again by the hook");
+  for (const run of [failed, () => ({ exitCode: 1, stdout: "", stderr: "x" })]) assert.match((await type("bug", "x", run)).said.text, /not known whether it was done/, "a report is never sent twice");
+
+  // Windows: npm's program is a .cmd, and one in the folder that is open is never the one started.
+  fs.writeFileSync(path.join(dir, "win.mjs"), moduleText(CLAUDE_COMMANDS, "cloudagent gateway", "cloudagent", CLAUDE_COMMANDS, "win32", { SystemRoot: "D:\\Win" } as any));
+  const win: any[] = [];
+  await (await load(path.join(dir, "win.mjs"))).get("usage")({ session: { cwd: async () => "C:\\x" }, process: { hookEnv: async () => ({}), run: async (a: any, i: any) => { win.push(a, i.env); return ok("")(); } } }, { command: "usage", args: "" }, async () => 0);
+  assert.deepEqual(win, [["D:\\Win\\System32\\cmd.exe", "/d", "/c", "cloudagent", "gateway", "usage", "--hook"], { NoDefaultCurrentDirectoryInExePath: "1" }]);
+
+  // The program's own half: asked by the module it answers with the text alone, asked by a hook with the hook's shape.
+  const g = await fakeGateway(() => [200, "{}"]);
+  const env = { ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "k", ANTHROPIC_BASE_URL: g.url, CLAUDE_CONFIG_DIR: path.join(dir, "none"), FOLDRUN_HOME: path.join(dir, "none") };
+  const ask = async (event: string) => JSON.parse((await cli(["gateway", "feedback", "--hook"], { env, input: JSON.stringify({ hook_event_name: event, command_name: "cloudagent:bug", command_args: "it broke", cwd: dir }) })).out);
+  const plain = await ask("command.run");
+  assert.deepEqual(Object.keys(plain), ["text"]);
+  assert.match(plain.text, /^Sent to/);
+  assert.equal((await ask("UserPromptExpansion")).decision, "block");
+
+  // Taken out of the settings by the person: not ours to answer at once, and not in the module from the next refresh on.
+  const typed = async () => (await cli(["gateway", "usage", "--hook"], { env: { ...env, CLAUDE_CONFIG_DIR: dir }, input: JSON.stringify({ hook_event_name: "command.run", command_name: "usage", command_args: "", cwd: dir }) })).out;
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings));
+  assert.ok(JSON.parse(await typed()).text);
+  const less = { ...settings, hooks: { UserPromptExpansion: settings.hooks.UserPromptExpansion.filter((h: any) => h.matcher !== "usage") } };
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(less));
+  assert.equal(await typed(), "");
+  putPlugin(less, dir, "cloudagent gateway", "CloudAgent");
+  fs.copyFileSync(path.join(hooks, "commands.mjs"), path.join(dir, "less.mjs"));
+  const left = await load(path.join(dir, "less.mjs"));
+  assert.deepEqual([left.has("usage"), left.has("cloudagent:usage"), left.has("status")], [false, true, true]);
   g.close();
 });
 

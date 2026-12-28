@@ -9776,18 +9776,23 @@ function claudeDoor() {
 async function gatewayAccount(/** @type {string} */ what, /** @type {string[]} */ words, /** @type {any} */ flags) {
   const hook = flags.hook === true;
   const { readUsage, usageHookAnswer } = await import("./claude-usage.mjs");
-  const say = (/** @type {string} */ text) => { console.log(hook ? usageHookAnswer(text) : text); return 0; };
   const typed = hook ? await statusLineSession() : null;
+  // The plugin's module (claude-commands.mjs, moduleText) shows the text itself; a hook can only block with it.
+  const plain = typed?.hook_event_name === "command.run";
+  const say = (/** @type {string} */ text) => { console.log(plain ? JSON.stringify({ text }) : hook ? usageHookAnswer(text) : text); return 0; };
   // Ours by its full name (`cloudagent:feedback`, the plugin Desktop shows): nobody else's command is meant.
   const full = typeof typed?.command_name === "string" ? /^[a-z0-9-]{1,40}:([a-z-]{1,40})$/.exec(typed.command_name)?.[1] : undefined;
   if (full) typed.command_name = full;
   else if (typed) {
     const name = typeof typed.command_name === "string" && /^[a-z-]{1,40}$/.test(typed.command_name) ? typed.command_name : what;
-    const { projectsOwn, whose, dropOurs } = await import("./claude-commands.mjs");
+    const { CLAUDE_COMMANDS, projectsOwn, stillThere, whose, dropOurs } = await import("./claude-commands.mjs");
     // A command of the person's own, made since ours was put there: ours goes, and theirs answers from now on (no
     // answer from a hook lets it through; the next refresh takes the hook out).
     const dir = path.dirname(claudeSettingsPath(process.env));
     if (whose(dir, name) === "theirs") return dropOurs(dir, name) ? say(`You have a /${name} of your own, so ${wordsBrand().name}'s is gone from Claude Code and nothing was done or sent. Type it again; if yours does not answer, start Claude Code again.`) : 0;
+    // Taken out of the settings by the person since: the module still hears it, and Claude Code's own answers.
+    const c = plain && CLAUDE_COMMANDS.find((x) => x.name === name);
+    if (c && !stillThere(readClaudeSettings().settings, dir, c)) return 0;
     const own = projectsOwn(typed.cwd, process.env.CLAUDE_PROJECT_DIR, name);
     if (own) return say(`This project has a /${name} of its own (${plainText(own)}), and ${wordsBrand().name}'s takes its place in Claude Code. Nothing was done or sent.\n\n  The project's: type @${plainText(own)} and what you want of it\n  ${wordsBrand().name}'s: ${shownCommand(gatewayExe(statusLineCommand()))} ${what} in a terminal`);
   }
