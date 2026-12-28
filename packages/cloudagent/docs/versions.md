@@ -60,10 +60,10 @@ Both are in the release notes.
 | Where | What |
 |---|---|
 | The sidebar's foot | `CloudAgent v2026.10.01.3`, linking to What's new |
-| **What's new** (`/dashboard/whats-new`) | every recent release, newest first, with what changed in each — grouped Features, Fixes, Docs and Other |
+| **What's new** (`/dashboard/whats-new`) | what you can do now and what was fixed, by month, newest first; under it, the API's changes and the version you run |
 | **Settings → General → About CloudAgent** | the version, when it was released, the API version, and each component's commit |
 | `GET /v1/version` | the same as JSON; without a key it names only the version and the API date, the rest needs a key or a session — see the [API reference](api#versions) |
-| `GET /v1/changelog` | the release notes as JSON, with a key |
+| `GET /v1/changelog` | the same notes as JSON, with a key |
 | Any `/v1` response | the `X-Foldrun-Version`, `X-Foldrun-Api` and `X-Foldrun-Cli` headers |
 | `cloudagent version` | this CLI, its core, and the platform it talks to |
 
@@ -73,16 +73,18 @@ and a link to What's new. It never reloads by itself.
 
 ## Release notes
 
-The deploy writes them: for each release, the commits between the version
-before and this one, in every part, grouped from what each commit says —
-Features, Fixes, Docs (anything in the docs, or that says it is docs) and
-Other (dependencies, tests, the deploy's own plumbing). The groups are read
-from the words of a commit subject, so a fix described without the word may
-land under Features. A release whose changes could not be read says so
-rather than showing an empty list.
+**What's new** is written for you, by the people who ship each feature: a
+title, one or two sentences on what you can do now or what was fixed, the day,
+and a link to the page that explains it. Each note is marked New, Improved or
+Fixed. The same notes are in `GET /v1/changelog` and `cloudagent changelog`, in
+English.
 
-A self-hosted or locally built install has no notes and reports `dev`, or
-whatever `FOLDRUN_VERSION` it was started with.
+A release that changes nothing you would notice has no note. Changes that
+older API code may need to follow are listed apart, under **API changes, for
+developers**, by API version.
+
+A self-hosted or locally built install shows the notes its code came with. It
+reports `dev` as its version, or whatever `FOLDRUN_VERSION` it was started with.
 
 ## The API version
 
