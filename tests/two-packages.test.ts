@@ -53,6 +53,38 @@ test("the cloudagent package is this one with its own name, commands and words; 
   assert.doesNotMatch([pkg.description, ...(pkg.keywords ?? []), fs.readFileSync(path.join(ROOT, "README.md"), "utf8")].join(" "), /koder|cloudagent/i);
 });
 
+test("npm has no `cloudagent` of ours: a copy with no record of its site updates from cloudagent.ir, and nothing names that package to npm", unix, () => {
+  const home = tmp();
+  try {
+    const prefix = path.join(home, "npm"), log = path.join(home, "asked"), net = path.join(home, "net.mjs");
+    const npm = path.join(home, "tools"), modules = path.join(prefix, "lib", "node_modules");
+    fs.mkdirSync(npm);
+    fs.writeFileSync(path.join(npm, "npm"), `#!/bin/sh\necho "npm $*" >> "${log}"\n[ "$1 $2" = "root -g" ] && echo "${modules}"\nexit 0\n`, { mode: 0o755 });
+    fs.writeFileSync(net, `import fs from "node:fs"; globalThis.fetch = async (u) => { fs.appendFileSync(${JSON.stringify(log)}, "GET " + u + "\\n"); return Response.json(String(u).endsWith("/cloudagent.json") ? { version: "999.0.0", file: "cloudagent-999.0.0.tgz", sha256: "${"a".repeat(64)}" } : { packages: { cli: "999.0.0" } }); };`);
+    // As it is installed from a file, and npm's copy under the only kind of name npm would give us.
+    for (const name of ["cloudagent", "@some-scope/cli"]) {
+      const at = path.join(modules, ...name.split("/"));
+      packageAt(at, "cloudagent");
+      if (name !== "cloudagent") toCloudagent(at, ROOT, name);
+      fs.rmSync(log, { force: true });
+      const r = run(path.join(at, "bin/cloudagent.mjs"), ["update", "--check"], home, { PATH: `${npm}:${process.env.PATH}`, NODE_OPTIONS: `--import=${net}`, FOLDRUN_NO_AUTO_UPDATE: "", FOLDRUN_URL: "http://127.0.0.1:1" });
+      const asked = fs.readFileSync(log, "utf8");
+      assert.match(asked, /GET https:\/\/cloudagent\.ir\/cli\/cloudagent\.json/, name + r.out);
+      assert.doesNotMatch(asked, /npm (?!root -g)/, name);
+      assert.match(r.out, /cloudagent 999\.0\.0/, name);
+      assert.doesNotMatch(r.out, /npm|foldrun/i, name);
+    }
+    assert.throws(() => cloudagentManifest(pkg, "cloudagent-cli; rm"), /scoped name/);
+    assert.equal(cloudagentManifest(pkg).foldrunPackage, undefined);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+  const told = ["README.md", ...fs.readdirSync(path.join(ROOT, "packages/cloudagent/docs")).map((f) => `docs/${f}`)].map((f) => fs.readFileSync(path.join(ROOT, "packages/cloudagent", f), "utf8")).join("\n");
+  assert.doesNotMatch(told, /np[mx] [^\n`]*\bcloudagent\b/);
+  const release = fs.readFileSync(path.join(ROOT, ".github/workflows/release.yml"), "utf8").split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  assert.doesNotMatch(release, /cloudagent@|PUBLISH_CLOUDAGENT|dist-tag (?:ls|add --) "?cloudagent/);
+});
+
 test("each package shows its own command and brand; an old koder command is the same program as cloudagent", unix, () => {
   const home = tmp();
   try {

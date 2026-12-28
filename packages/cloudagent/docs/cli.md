@@ -825,8 +825,7 @@ stops accepting that version, run the deploy again to review a fresh preview.
 sign-in and settings, and your computer gets it with its daily update. Where
 `koder` was installed it still starts `cloudagent`, so your scripts go on working,
 and `KODER_TOKEN` and `KODER_URL` are still read when `CLOUDAGENT_TOKEN` and
-`CLOUDAGENT_URL` are not set. If you put it in with `npm i -g cloudagent`, start
-`cloudagent` once: from then on `koder` starts it too.
+`CLOUDAGENT_URL` are not set.
 
 `cloudagent` has its own page: [cloudagent: the coding agent](code).
 What used to be here is there:

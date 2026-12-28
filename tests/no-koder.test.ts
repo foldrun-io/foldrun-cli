@@ -159,7 +159,7 @@ test("the READMEs, installers, skills and packaged docs", () => {
   assert.ok(pages.length > 20, `${pages.length} pages`);
   for (const f of pages) {
     assert.doesNotMatch(f, /koder/);
-    const t = text(f).replace(/`koder_sessions_at_once`|koder\.log(?:\.1)?/g, "").replace(f.startsWith("packages/") ? /\*\*If you know the command as `koder`:\*\*[\s\S]*?starts it too\./ : /$^/, "");
+    const t = text(f).replace(/`koder_sessions_at_once`|koder\.log(?:\.1)?/g, "").replace(f.startsWith("packages/") ? /\*\*If you know the command as `koder`:\*\*[\s\S]*?not set\./ : /$^/, "");
     assert.deepEqual(t.split("\n").filter((l) => /koder/i.test(l)).map((l) => l.slice(0, 200)), [], f);
   }
 });

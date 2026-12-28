@@ -35,11 +35,11 @@ name: release
 # failure, because the alternative is a token nobody remembers renewing.
 #
 # TWO PACKAGES, ONE VERSION (owner, 28 Dec 2026): `foldrun`, and `cloudagent`, which
-# scripts/brand-package.mjs writes from the same tree. npm lets a trusted publisher be
-# set only on a package that exists, so the owner publishes the first `cloudagent` by
-# hand; until the repository variable PUBLISH_CLOUDAGENT is `true`, this publishes
-# `foldrun` alone. cloudagent.ir's own copy (cloudagent-<v>.tgz on the GitHub release)
-# does not wait for it.
+# scripts/brand-package.mjs writes from the same tree and people install from cloudagent.ir
+# (cloudagent-<v>.tgz on the GitHub release, always made). npm refuses the name `cloudagent`
+# ("too similar to cloud-agent"), so npm has no copy: it gets one only when the repository
+# variable CLOUDAGENT_NPM_NAME holds a scoped name (@scope/name) whose first version was
+# published by hand (npm sets a trusted publisher only on a package that exists).
 on:
   push:
     branches: [main]
@@ -83,17 +83,17 @@ jobs:
         env:
           V: ${{ inputs.version }}
           T: ${{ inputs.tag }}
-          CLOUDAGENT: ${{ vars.PUBLISH_CLOUDAGENT }}
+          CLOUDAGENT: ${{ vars.CLOUDAGENT_NPM_NAME }}
         run: |
           echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "bad version: $V"; exit 1; }
           echo "$T" | grep -Eq '^[A-Za-z][0-9A-Za-z.-]*$' || { echo "bad tag: $T"; exit 1; }
           npm view "foldrun@$V" version
           npm dist-tag add -- "foldrun@$V" "$T"
           npm dist-tag ls foldrun
-          # cloudagent moves with it, when npm has that version (a release from before the split has none).
-          if [ "$CLOUDAGENT" = "true" ] && npm view "cloudagent@$V" version; then
-            npm dist-tag add -- "cloudagent@$V" "$T"
-            npm dist-tag ls cloudagent
+          # npm's copy of cloudagent, if there is one, moves with it when npm has that version (a release from before the split has none).
+          if [ -n "$CLOUDAGENT" ] && npm view "$CLOUDAGENT@$V" version; then
+            npm dist-tag add -- "$CLOUDAGENT@$V" "$T"
+            npm dist-tag ls "$CLOUDAGENT"
           fi
       - name: GitHub's latest release follows npm's latest (the site's installers read it)
         if: inputs.tag == 'latest'
@@ -239,19 +239,20 @@ jobs:
 
       # The same tree as CloudAgent's package (header). After foldrun's, and also when a run finds foldrun's version
       # on npm already, so a cloudagent that failed last time is published before the tag ends the chance.
-      - name: publish cloudagent
-        if: steps.what.outputs.go == 'true' && vars.PUBLISH_CLOUDAGENT == 'true'
+      - name: publish cloudagent's npm copy
+        if: steps.what.outputs.go == 'true' && vars.CLOUDAGENT_NPM_NAME != ''
         env:
           V: ${{ steps.what.outputs.version }}
           TAGSHA: ${{ steps.what.outputs.tagsha }}
           DIST_TAG: ${{ vars.NPM_DIST_TAG }}
+          NAME: ${{ vars.CLOUDAGENT_NPM_NAME }}
         run: |
           at="${TAGSHA:-HEAD}"
           if ! git cat-file -e "$at:scripts/brand-package.mjs" 2>/dev/null; then echo "$at predates the cloudagent package"; exit 0; fi
-          if npm view "cloudagent@$V" version --prefer-online >/dev/null 2>&1; then echo "cloudagent@$V is already on npm"; exit 0; fi
+          if npm view "$NAME@$V" version --prefer-online >/dev/null 2>&1; then echo "$NAME@$V is already on npm"; exit 0; fi
           npm install -g npm@latest
           git worktree add --detach "$RUNNER_TEMP/at-cloudagent" "$at"
-          node scripts/brand-package.mjs --from "$RUNNER_TEMP/at-cloudagent" --out "$RUNNER_TEMP/cloudagent"
+          node scripts/brand-package.mjs --from "$RUNNER_TEMP/at-cloudagent" --out "$RUNNER_TEMP/cloudagent" --npm-name "$NAME"
           tag=${DIST_TAG:-latest}
           case "$V" in *-*) tag=next ;; esac
           cd "$RUNNER_TEMP/cloudagent/package"

@@ -4,14 +4,12 @@ CloudAgent's command line. `cloudagent` alone opens a coding agent in your
 terminal; `cloudagent <verb>` is the rest of the platform: write agents and
 flows as folders of markdown, check them, run them, deploy them.
 
-The site's own installer needs no npm registry:
+Install it from cloudagent.ir (Node.js 22 or newer; no npm registry needed):
 
 ```sh
 curl -fsSL https://cloudagent.ir/install.sh | sh      # macOS, Linux
 irm https://cloudagent.ir/install.ps1 | iex           # Windows PowerShell
 ```
-
-From npm: `npm install -g cloudagent`. Node.js 22 or newer.
 
 ```sh
 cloudagent login          # approve this computer in the browser, once

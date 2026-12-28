@@ -4,7 +4,7 @@
 // program called koder exists (a Python coding CLI on PyPI); on a machine with both, the first on PATH wins.
 // The checks say which one that is, and how to fix it. "koder" in the names below is whichever command it is.
 import { keepLiteral } from "./brand-words.mjs";
-import { CLOUDAGENT_COMMAND as CMD, IS_CLOUDAGENT, PACKAGE } from "./package.mjs";
+import { CLOUDAGENT_COMMAND as CMD, IS_CLOUDAGENT, PACKAGE, commandPackage, oursAt } from "./package.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -58,6 +58,7 @@ function isOurs(/** @type {string} */ p, /** @type {string} */ platform, /** @ty
   if (real(p) === real(own)) return true;
   if (platform !== "win32") return isFoldrunKoder(real(p)) || launcherOf(p);
   try {
+    if (commandPackage(p) === PACKAGE) return true;
     // A wrapper is small: a 4 KB cap keeps a large file that merely names the path from counting (foldrun-bc).
     if (fs.statSync(p).size > 4096) return false;
     return new RegExp(`[\\\\/]${PACKAGE}[\\\\/]bin[\\\\/]${CMD}\\.mjs`).test(fs.readFileSync(p, "utf8"));
@@ -97,11 +98,7 @@ function launcherTarget(/** @type {string} */ p, mjs = MJS) {
 /** This package's command from another install (a global one beside a checkout): bin/<command>.mjs in a package of this name. */
 function isFoldrunKoder(/** @type {string} */ file) {
   if (path.basename(file) !== MJS || path.basename(path.dirname(file)) !== "bin") return false;
-  try {
-    return JSON.parse(fs.readFileSync(path.join(path.dirname(file), "..", "package.json"), "utf8")).name === PACKAGE;
-  } catch {
-    return false;
-  }
+  return oursAt(path.join(path.dirname(file), "..")) === PACKAGE;
 }
 
 /** One line for a check: ok, and what to print. */
@@ -208,7 +205,7 @@ function koderTakesVerbs(/** @type {string} */ file) {
   for (const f of candidates) {
     try {
       const j = JSON.parse(fs.readFileSync(f, "utf8"));
-      if (j.name !== PACKAGE) continue;
+      if (oursAt(path.dirname(f)) !== PACKAGE) continue;
       const [a, b] = String(j.version ?? "").split(".").map(Number);
       return a > 49 || (a === 49 && b >= 2);
     } catch {}

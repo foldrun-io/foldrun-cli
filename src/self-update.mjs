@@ -152,7 +152,7 @@ export function keyLine(pem) {
 
 // ------------------------------------------------------------- where releases come from
 //
-// npm's registry (`<this package>@latest`, foldrun or cloudagent: src/package.mjs), unless this copy was installed from a site's own package
+// npm's registry (`foldrun@latest`), unless this is the cloudagent package or was installed from a site's own package
 // (cloudagent.ir/install.sh, owner 6 Dec 2026: npm is unreliable from Iran, and its package name is
 // foldrun's): the installer writes install.json in the config folder, { source, prefix }, and the
 // daily check then follows that same source — its koder.json names the version, the file and its
@@ -185,9 +185,14 @@ export function bundleInstall(env = process.env, pkgRoot = PKG_ROOT) {
   return { source, prefix };
 }
 
+/** The site this copy's releases come from, or null for npm's registry: the one that installed it, and cloudagent.ir
+ *  for every other cloudagent copy. That name is never asked of the registry: npm refused it to us (28 Dec 2026), and
+ *  whoever is given it one day would be handed our people's computers. */
+const releaseSite = (env = process.env, pkgRoot = PKG_ROOT) => bundleInstall(env, pkgRoot) ?? (packageAt(pkgRoot) === "cloudagent" ? { source: cliSource(env) } : null);
+
 /** Where release notes and errors say a version comes from: the source's host, or npm. */
 export const sourceName = (env = process.env) => {
-  const b = bundleInstall(env);
+  const b = releaseSite(env);
   return b ? new URL(b.source).host : "npm";
 };
 
@@ -273,7 +278,7 @@ export function bundleManifest(/** @type {string} */ source, env = process.env, 
   }
 }
 
-/** Where the cloudagent package comes from for a CloudAgent install from before the split (src/move.mjs). */
+/** Where the cloudagent package comes from: for an install from before the split (src/move.mjs), and for a copy with no record of its site. */
 export function cliSource(env = process.env) {
   const test = env.FOLDRUN_TEST_UPDATE_SOURCE?.replace(/\/+$/, "");
   return test && LOOPBACK_SOURCE.test(test) ? test : "https://cloudagent.ir/cli";
@@ -456,12 +461,12 @@ export const failedFix = (/** @type {string} */ error, /** @type {string} */ run
   // Never "install it by hand": npm only warns about engines, and would put the release refused in place (Codex).
   if (String(error).includes(LAUNCHER_RANGE)) {
     // The way it was installed, so a site's copy keeps its site (Codex r8).
-    const b = bundleInstall(env, pkgRoot);
+    const b = releaseSite(env, pkgRoot);
     return b ? `the installer at ${new URL(b.source).origin}/install.sh, on a Node that meets it, installs it by hand` : "npm i -g foldrun@latest, on a Node that meets it, installs it by hand";
   }
   if (String(error).includes(NEEDS_NODE)) return "switch to a Node that meets it, then foldrun update takes it";
   // A copy the site installed is put right by the site's installer, never npm's (that would replace it, Codex).
-  const b = bundleInstall(env, pkgRoot);
+  const b = releaseSite(env, pkgRoot);
   return b ? `the installer at ${new URL(b.source).origin}/install.sh installs it by hand` : "npm i -g foldrun@latest installs it by hand";
 };
 
@@ -862,7 +867,9 @@ export function isGlobalInstall(pkgRoot = PKG_ROOT, env = process.env) {
   if (bundleInstall(env, pkgRoot)) return true;
   const root = npm(["root", "-g"], 20_000, env);
   if (!root.ok || !root.out) return false;
-  return copyId(path.join((root.out.split("\n").pop() ?? "").trim(), packageAt(pkgRoot))) === copyId(pkgRoot);
+  // Under its own name there, or npm's copy of cloudagent under a scoped one.
+  const under = path.relative(copyId((root.out.split("\n").pop() ?? "").trim()), copyId(pkgRoot));
+  return under === packageAt(pkgRoot) || /^@[^\\/]+[\\/][^\\/]+$/.test(under);
 }
 
 /**
@@ -1067,7 +1074,7 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
     let downloaded = null;
     try {
       fs.mkdirSync(tmp, { mode: 0o700 });
-      const b = bundleInstall(env, pkgRoot);
+      const b = releaseSite(env, pkgRoot);
       let spec = `${pkg}@${version}`;
       if (b) {
         // The site's own package: koder.json again (the version asked for, its file and sha256), the file
@@ -1161,7 +1168,7 @@ function checkAndUpdateLocked({ current, install, major, background, env, pkgRoo
     const now = new Date().toISOString();
     const prev = readState(env, pkgRoot);
     const save = (/** @type {Record<string, any>} */ s) => writeState(s, env, pkgRoot);
-    const b = bundleInstall(env, pkgRoot);
+    const b = releaseSite(env, pkgRoot);
     const pkg = packageAt(pkgRoot);
     const m = b ? bundleManifest(b.source, env, RELEASE_KEYS, bundleName(pkg)) : null;
     const view = m ? ("error" in m ? { ok: false, out: "", err: m.error } : { ok: true, out: m.version, err: "" }) : npm(["view", `${pkg}@latest`, "version"], 30_000, env);

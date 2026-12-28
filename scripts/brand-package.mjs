@@ -10,10 +10,12 @@
 //
 // Same version, dependencies, engines and `repository` (npm's provenance checks that one against this repo).
 //
-//   node scripts/brand-package.mjs --out <dir> [--from <checkout>] [--pack]
+//   node scripts/brand-package.mjs --out <dir> [--from <checkout>] [--npm-name @scope/name] [--pack]
 //
 // Writes the package folder to <dir>/package; with --pack also <dir>/cloudagent-<version>.tgz.
-// release.yml publishes the folder; scripts/bundle.mjs puts the dependencies inside for cloudagent.ir.
+// scripts/bundle.mjs puts the dependencies inside for cloudagent.ir, where people install it from. npm refuses the
+// name `cloudagent` ("too similar to cloud-agent", 28 Dec 2026): --npm-name is the name of the copy release.yml puts on
+// npm, once there is one (the repository variable CLOUDAGENT_NPM_NAME). Its commands and words are the same.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -27,11 +29,14 @@ function npm(a, cwd) {
   if (r.status !== 0) throw new Error(`npm ${a.join(" ")} failed (${r.status})`);
 }
 
-/** What the cloudagent package's package.json says, given foldrun's. @param {any} pkg */
-export function cloudagentManifest(pkg) {
+/** What the cloudagent package's package.json says, given foldrun's. @param {any} pkg @param {string} [npmName] npm's copy's name */
+export function cloudagentManifest(pkg, npmName) {
+  if (npmName !== undefined && !/^@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(npmName)) throw new Error(`--npm-name is a scoped name, @scope/name: ${npmName}`);
   return {
     ...pkg,
-    name: "cloudagent",
+    name: npmName ?? "cloudagent",
+    // How such a copy knows whose it is (src/package.mjs).
+    ...(npmName ? { foldrunPackage: "cloudagent" } : {}),
     description: "CloudAgent's command line: a coding agent in your terminal, and your agents and flows on the platform.",
     bin: { cloudagent: "bin/cloudagent.mjs" },
     homepage: "https://cloudagent.ir",
@@ -44,10 +49,10 @@ export function cloudagentManifest(pkg) {
 }
 
 /** Turn an unpacked foldrun package (`dir`), from the checkout `root`, into cloudagent's, in place. */
-export function toCloudagent(/** @type {string} */ dir, /** @type {string} */ root) {
+export function toCloudagent(/** @type {string} */ dir, /** @type {string} */ root, /** @type {string | undefined} */ npmName = undefined) {
   const file = path.join(dir, "package.json");
   const own = path.join(root, "packages", "cloudagent");
-  fs.writeFileSync(file, JSON.stringify(cloudagentManifest(JSON.parse(fs.readFileSync(file, "utf8"))), null, 2) + "\n");
+  fs.writeFileSync(file, JSON.stringify(cloudagentManifest(JSON.parse(fs.readFileSync(file, "utf8")), npmName), null, 2) + "\n");
   fs.copyFileSync(path.join(own, "README.md"), path.join(dir, "README.md"));
   fs.copyFileSync(path.join(root, "bin", "cloudagent.mjs"), path.join(dir, "bin", "cloudagent.mjs"));
   fs.chmodSync(path.join(dir, "bin", "cloudagent.mjs"), 0o755);
@@ -74,7 +79,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "cloudagent-package-"));
   try {
     const dir = unpacked(root, work);
-    toCloudagent(dir, root);
+    toCloudagent(dir, root, value("--npm-name"));
     fs.rmSync(path.join(out, "package"), { recursive: true, force: true });
     fs.mkdirSync(out, { recursive: true });
     fs.cpSync(dir, path.join(out, "package"), { recursive: true });

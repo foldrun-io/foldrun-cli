@@ -13,7 +13,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The two package names, which are also their folders under node_modules. */
+/** The two package names, which are also their folders under node_modules. npm refuses the plain name `cloudagent`
+ *  ("too similar to cloud-agent", 28 Dec 2026), so ours comes from cloudagent.ir as a file; a copy on npm would have
+ *  another name and say `"foldrunPackage": "cloudagent"` (scripts/brand-package.mjs --npm-name). */
 export const PACKAGES = Object.freeze(/** @type {const} */ (["foldrun", "cloudagent"]));
 /** @typedef {typeof PACKAGES[number]} PackageName */
 
@@ -26,8 +28,14 @@ const manifest = (/** @type {string} */ root) => {
   }
 };
 
+/** Whose package a package.json is: "" for neither. @param {any} j @returns {PackageName | ""} */
+const nameOf = (j) => (j?.name === "cloudagent" || j?.foldrunPackage === "cloudagent" ? "cloudagent" : j?.name === "foldrun" ? "foldrun" : "");
+
+/** Which of ours is installed at `root`, "" for any other package or none. */
+export const oursAt = (/** @type {string} */ root) => nameOf(manifest(root));
+
 /** The package installed at `root`; anything that is not cloudagent's reads as foldrun's (as before there were two). @returns {PackageName} */
-export const packageAt = (/** @type {string} */ root) => (manifest(root).name === "cloudagent" ? "cloudagent" : "foldrun");
+export const packageAt = (/** @type {string} */ root) => oursAt(root) || "foldrun";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** This copy's package. */
@@ -66,13 +74,12 @@ export function commandPackage(/** @type {string} */ file) {
     if (fs.lstatSync(file).isSymbolicLink()) to = path.resolve(dir, fs.readlinkSync(file));
     else {
       if (fs.statSync(file).size > 4096) return "";
-      const m = /(?:%~?dp0%?|\$\{?basedir\}?)[\\/]+(node_modules[\\/](?:foldrun|cloudagent)[\\/]bin[\\/][a-z]+\.mjs)/.exec(fs.readFileSync(file, "utf8"));
+      const m = /(?:%~?dp0%?|\$\{?basedir\}?)[\\/]+(node_modules[\\/](?:@[\w.-]+[\\/])?[\w.-]+[\\/]bin[\\/][a-z]+\.mjs)/.exec(fs.readFileSync(file, "utf8"));
       if (!m) return "";
       to = path.join(dir, ...m[1].split(/[\\/]/));
     }
     if (!/^(?:foldrun|cloudagent|koder)\.mjs$/.test(path.basename(to)) || path.basename(path.dirname(to)) !== "bin" || !fs.statSync(to).isFile()) return "";
-    const name = JSON.parse(fs.readFileSync(path.join(path.dirname(path.dirname(to)), "package.json"), "utf8")).name;
-    return name === "foldrun" || name === "cloudagent" ? name : "";
+    return oursAt(path.dirname(path.dirname(to)));
   } catch {
     return "";
   }
