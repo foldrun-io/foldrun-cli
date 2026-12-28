@@ -13763,6 +13763,8 @@ function printWallet(body, state, plan) {
   if (claude) console.log(`    ${c.dim(claude)}`);
 }
 
+const BALANCE_HIDDEN = "not shown to a key limited to some projects";
+
 async function billingCmd(flags) {
   const url = platformFor(flags, "billing");
   const body = await remoteCall(url, flags, "/v1/billing");
@@ -13774,10 +13776,13 @@ async function billingCmd(flags) {
   const usd = (/** @type {unknown} */ n) => (rate ? moneyAt(Number(n ?? 0), rate) : fmtUsd(Number(n ?? 0), 2));
 
   const credits = typeof body.paysFrom?.creditsUsd === "number" ? body.paysFrom.creditsUsd : balance;
+  // A key limited to some projects is not shown what is left (28 Dec 2026): never print that as zero.
+  const hidden = body.enabled === true && body.balanceUsd == null;
   // One wallet (24 Dec 2026): one balance, its parts and who pays now, as the platform sends them.
   const state = walletStateOf(body.walletState);
   const account = body.enabled ? await remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null) : null;
   if (state) printWallet(body, state, account?.plan);
+  else if (hidden) console.log(`\n  ${c.bold("credits")} ${c.dim(BALANCE_HIDDEN)}`);
   else {
     console.log(`\n  ${credits > 0 ? c.green("✓") : c.red("✗")} credits ${c.bold(usd(credits))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
     const ends = endsSaid(body.topUps);
@@ -40501,7 +40506,7 @@ async function billingVerbCmd(positional, flags) {
         const per = w.creditsPerUsd > 0 ? w.creditsPerUsd : Number(prices?.creditUsd) > 0 ? 1 / Number(prices.creditUsd) : null;
         usd = (n) => moneyAt(Number(n ?? 0), per);
       } else {
-        console.log(`\n  ${c.bold("credits")}  ${usd(s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
+        console.log(`\n  ${c.bold("credits")}  ${s.balanceUsd == null ? c.dim(BALANCE_HIDDEN) : usd(s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
         const ends = endsSaid(w.topUps);
         for (const line of ends.length ? ends : welcomeCreditLines(s.welcomeCredits, w.creditsPerUsd)) console.log(`  ${line}`);
       }
@@ -42988,7 +42993,7 @@ async function billingPlansCmd(verb, arg, flags) {
     const total = sub.balanceUsd ?? sub.wallet?.totalUsd;
     const e = sub.entitlement;
     // An exempt account is not charged: it is not told the wallet pays (Codex).
-    console.log(`\n  ${c.bold("pay as you go")}  ${c.dim(e?.kind === "exempt" ? `credits ${usd(total)}` : `every model, tool and run is paid from credits (${usd(total)})`)}`);
+    console.log(`\n  ${c.bold("pay as you go")}  ${c.dim(e?.kind === "exempt" ? `credits ${total == null ? BALANCE_HIDDEN : usd(total)}` : `every model, tool and run is paid from credits${total == null ? "" : ` (${usd(total)})`}`)}`);
     const x = sub.extraUsage;
     if (e?.kind === "active") {
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held this month`)}` : "";
@@ -43024,7 +43029,7 @@ async function billingPlansCmd(verb, arg, flags) {
       for (const p of terms) console.log(`  ${mine?.plan === p.id ? c.green("●") : c.dim("○")} ${c.bold(pad(name(p.id), 8))} ${pad(`${usd(p.priceUsd).replace(/\.00$/, "")}/30 days`, 15)} ${c.dim(planInCredits(p))}`);
       console.log(`  ${c.dim("past a plan's limit, top-ups pay at the standard price")}`);
     } else {
-    console.log(`\n  ${c.bold("subscription")}  ${c.dim(`subscription credit for Claude on /v1/messages · credits ${usd(sub.balanceUsd)}`)}`);
+    console.log(`\n  ${c.bold("subscription")}  ${c.dim(`subscription credit for Claude on /v1/messages${sub.balanceUsd == null ? "" : ` · credits ${usd(sub.balanceUsd)}`}`)}`);
     for (const id of SIZES) {
       // A platform from before Starter reports no price for it: not listed.
       if (!(id in (sub.prices ?? {}))) continue;
@@ -43050,7 +43055,7 @@ async function billingPlansCmd(verb, arg, flags) {
       // it lacks, or nobody yet.
       const r = sub.renewal;
       if (sold && mine.renew && r) {
-        console.log(`  ${pad("renewal", 14)} ${r.walletCovers ? `${usd(r.priceUsd)} from your wallet` : r.cardBackup ? `${usd(r.priceUsd)}: your wallet holds ${usd(sub.balanceUsd)}, your saved card pays the rest` : c.amber(`${usd(r.priceUsd)}, but your wallet holds ${usd(sub.balanceUsd)} and no card pays the rest — \`foldrun billing top-up <usd>\` before then`)}`);
+        console.log(`  ${pad("renewal", 14)} ${r.walletCovers ? `${usd(r.priceUsd)} from your wallet` : r.cardBackup ? `${usd(r.priceUsd)}: ${sub.balanceUsd == null ? "your wallet does not cover it" : `your wallet holds ${usd(sub.balanceUsd)}`}, your saved card pays the rest` : c.amber(`${usd(r.priceUsd)}, but your wallet ${sub.balanceUsd == null ? "does not cover it" : `holds ${usd(sub.balanceUsd)}`} and no card pays the rest — \`foldrun billing top-up <usd>\` before then`)}`);
       }
       // One wallet's own lines are above; these are the old terms' (subscription credit and its caps).
       const pc = state ? null : sub.allowance?.credit;
