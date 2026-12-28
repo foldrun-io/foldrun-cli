@@ -61,7 +61,7 @@ function statusLineCommand() {
   return dirs.some((d) => names.some((n) => fs.existsSync(path.join(d, n)))) ? OLD_STATUS_LINE_COMMAND : STATUS_LINE_COMMAND;
 }
 /** The status line's command as printed: foldrun's, when chosen, passes CloudAgent's words as written (Codex). */
-const shownCommand = (/** @type {string} */ cmd) => (cmd.startsWith("foldrun ") ? keepLiteral(cmd, wordsBrand()) : cmd);
+const shownCommand = (/** @type {string} */ cmd) => (cmd.startsWith("foldrun ") && wordsBrand().id !== "foldrun" ? keepLiteral(cmd, wordsBrand()) : cmd);
 const shownStatusLine = () => shownCommand(statusLineCommand());
 import { CLOUDAGENT_COMMAND, IS_CLOUDAGENT, PACKAGE, agentName, typedAsKoder } from "./package.mjs";
 import { createRequire } from "node:module";

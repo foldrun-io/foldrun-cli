@@ -16,7 +16,7 @@ import { foldrunDirs } from "./dirs.mjs";
 import { IS_CLOUDAGENT, packageAt, typedAsKoder } from "./package.mjs";
 import { modulesOf, stagingName } from "./place.mjs";
 import { readSavedSite } from "./site.mjs";
-import { legacySite } from "./credentials.mjs";
+import { keepCloudagentsAccount, legacySite } from "./credentials.mjs";
 
 /** What `koder` of the foldrun package at `root` hands over to: the cloudagent package's program beside it, or null. */
 export const forwardTo = (/** @type {string} */ root) => (IS_CLOUDAGENT || !typedAsKoder() ? null : cloudagentBeside(root));
@@ -53,6 +53,19 @@ export function movedNote(/** @type {string} */ root, env = process.env) {
   } catch {
     return null;
   }
+}
+
+/**
+ * At every start of either package (`root`: the installed copy). CloudAgent's account is its own from the first start
+ * with its package here, before this command can change the shared one (src/credentials.mjs); the new name is said
+ * once. Returns what this command hands over to, or null.
+ */
+export function moveAtStart(/** @type {string} */ root, { say = false } = {}) {
+  if (IS_CLOUDAGENT || cloudagentBeside(root)) keepCloudagentsAccount();
+  const to = forwardTo(root);
+  const note = say && (to || cameFromKoder(root)) ? movedNote(root) : null;
+  if (note) process.stderr.write(`  ${note}\n`);
+  return to;
 }
 
 /** npm's global prefix of an installation, when it has npm's own shape; null: Bun's, pnpm's, a checkout. */
