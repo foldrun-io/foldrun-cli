@@ -271,12 +271,17 @@ for with topped-up money, never with welcome credits or a plan's own credits.
 |---|---|---|
 | **Used** | first | when the plan's credits cannot pay |
 | **Claude costs** | Anthropic's list price, divided by your plan's number | the standard price |
-| **Everything else costs** | the standard price | the standard price |
+| **Everything else costs** | the standard price times your plan's rate | the standard price |
 | **Weekly limit** | yes | no |
 | **They end** | with the 30 days | 12 months after you buy them |
 
-For example, on a plan that divides by 15, a Claude call with a list price of
-150 credits costs 10 plan credits.
+For example, on a plan that divides by 10, a Claude call with a list price of
+150 credits costs 15 plan credits. With a rate of 1.8 for everything else, a
+web search with a standard price of 1 credit costs 1.8 plan credits. The Rates
+tab in Usage shows both prices of everything, for your plan and for top-ups.
+
+A bigger plan gives more credits for each dollar. What a call costs in credits
+is the same on every plan.
 
 - **The weekly limit** is the most plan credits one week may use. A week is
   seven days, counted from the day your 30 days began. A renewal starts a
@@ -293,11 +298,6 @@ For example, on a plan that divides by 15, a Claude call with a list price of
   top-ups you get `503 supply_busy` and can try again shortly.
 - **Top-ups bought when they were sold without an end date never end.**
   `cloudagent billing` lists what ends and when.
-
-**A subscription bought on the earlier terms** keeps them until it renews: a
-separate subscription credit that pays only for Claude on `/v1/messages`, and
-a smaller number of credits for the rest. The renewal moves it to the terms
-above. `cloudagent billing` shows the day and what changes.
 
 Top-ups have no monthly limit unless you set one. A **monthly spending limit**
 runs with the plan period: set it in Billing → Plans or with `cloudagent billing limit <usd>`. Clear it with
@@ -842,7 +842,9 @@ card top-up here — it does not buy a plan. Billing → Balance (and
 organization filled in, wherever cloudagent.ir is selling.
 
 1. On cloudagent.ir the customer types the organization's sign-in email (any
-   member's) or its organization id, and an amount in dollars ($5–$500).
+   member's) or its organization id, and an amount in dollars. The
+   least and the most are the same as in the dashboard, and one payment is never
+   more than the gateway takes (100,000,000 Toman).
    cloudagent.ir shows the organization masked (`o•••r@a•••e.co · ac••`) and the
    price in Toman at today's rate.
 2. Confirming opens an order here with that Toman figure locked for 30
