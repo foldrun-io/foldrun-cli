@@ -350,6 +350,26 @@ test("place: another installer's folder is left alone; one an hour old goes, and
   }
 });
 
+test("install-site.ps1 takes its folder away by node: Windows PowerShell leaves one whose paths pass 260 characters", unix, () => {
+  const text = fs.readFileSync(path.join(ROOT, "scripts/install-site.ps1"), "utf8");
+  assert.doesNotMatch(text, /Remove-Item[^\n]*\$staged/);
+  const js = /& node -e '([^']+)' "\$staged"/.exec(text)?.[1];
+  assert.ok(js);
+  assert.doesNotMatch(js, /["\s]/, "Windows PowerShell passes neither on as written");
+  const home = tmp();
+  try {
+    const staged = path.join(home, ".cloudagent-new-1"), deep = path.join(staged, ...Array(6).fill("a".repeat(60)));
+    fs.mkdirSync(deep, { recursive: true });
+    fs.writeFileSync(path.join(deep, "f"), "");
+    for (const again of [false, true]) {
+      const r = spawnSync(process.execPath, ["-e", js, staged], { encoding: "utf8" });
+      assert.deepEqual([r.status, r.stdout + r.stderr, fs.readdirSync(home)], [0, "", []], String(again));
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("recordInstall: the site and the install record are both written, or both as they were", unix, async () => {
   const home = tmp();
   try {

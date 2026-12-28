@@ -145,6 +145,24 @@ test("a line a command prints says our name through the brand's words: `cloudage
   }
 });
 
+test("the browser server's instructions name the person's folders as they are, in the brand's words around them", () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "own-paths-")));
+  try {
+    for (const site of ["cloudagent.ir", "foldrun.io"]) {
+      const at = path.join(home, site, "my foldrun code", "koder");
+      fs.mkdirSync(at, { recursive: true });
+      fs.writeFileSync(path.join(at, "site.json"), JSON.stringify({ site }));
+      const r = spawnSync(process.execPath, [path.join(ROOT, "bin", "foldrun.mjs"), "browser", "mcp"], { encoding: "utf8", input: JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} }) + "\n", env: { PATH: process.env.PATH, HOME: home, FOLDRUN_HOME: at, FOLDRUN_NO_AUTO_UPDATE: "1" } });
+      const said = JSON.parse(r.stdout.trim().split("\n")[0]!).result.instructions as string;
+      for (const d of ["uploads", "outputs"]) assert.ok(said.includes(` ${path.join(at, "browser", "work", d)}/`), site + said);
+      assert.doesNotMatch(said, /[\u0001\u0002]/);
+      if (site === "cloudagent.ir") assert.doesNotMatch(said.replaceAll(at, ""), /foldrun/i);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 /** What a person reads that is not code: the packages' own pages, the installers' output, the docs that ship. */
 test("the READMEs, installers, skills and packaged docs", () => {
   const text = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");

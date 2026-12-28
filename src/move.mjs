@@ -147,7 +147,11 @@ export async function moveToCloudagent({ root, current, env = process.env }) {
   } catch (e) {
     return { did: "failed", error: String(/** @type {Error} */ (e).message ?? e).slice(0, 300) };
   } finally {
-    fs.rmSync(staged, { recursive: true, force: true });
+    try {
+      fs.rmSync(staged, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+    } catch {
+      /* a file still held on Windows: sweepStaged takes it later */
+    }
     release();
   }
 }

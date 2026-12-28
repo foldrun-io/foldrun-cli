@@ -117,6 +117,8 @@ process.exit(ok ? 0 : 1);
 }
 finally {
   Remove-Item -Recurse -Force -Path $work -ErrorAction SilentlyContinue
-  if ($staged) { Remove-Item -Recurse -Force -LiteralPath $staged -ErrorAction SilentlyContinue }
+  # By node, once the package's program has ended: Windows PowerShell's own Remove-Item leaves a folder whose paths pass
+  # 260 characters (a refused package's do), and says nothing. Tried again while a scanner holds a file.
+  if ($staged) { & node -e 'require(`fs`).promises.rm(process.argv[1],{recursive:true,force:true,maxRetries:8,retryDelay:250}).catch(Boolean)' "$staged" }
 }
 }
