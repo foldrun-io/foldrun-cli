@@ -91,9 +91,14 @@ export function dropOurs(/** @type {string} */ dir, /** @type {string} */ name) 
 /** Still there as koder put it (its skill, and its hook where it has one), or the person's own in its place: one a
  *  person took out is not. */
 export function stillThere(/** @type {any} */ settings, /** @type {string} */ dir, /** @type {ClaudeCommand} */ c) {
-  const event = settings?.hooks?.UserPromptExpansion;
   const w = whose(dir, c.name);
-  return w === "theirs" || w === "ours" && (!c.run || (Array.isArray(event) && event.some((g) => g?.matcher === c.name && Array.isArray(g.hooks) && g.hooks.some(ourHook))));
+  return w === "theirs" || w === "ours" && (!c.run || hookedBy(settings, c));
+}
+
+/** Whether the settings still have our hook for the command's short name. */
+function hookedBy(/** @type {any} */ settings, /** @type {ClaudeCommand} */ c) {
+  const event = settings?.hooks?.UserPromptExpansion;
+  return Array.isArray(event) && event.some((g) => g?.matcher === c.name && Array.isArray(g.hooks) && g.hooks.some(ourHook));
 }
 
 /** The skill in this `.claude` folder that answers to the name, by its folder or its own `name:`; not one koder wrote. */
@@ -239,6 +244,49 @@ function putHooks(/** @type {any} */ settings, /** @type {any} */ hooks, /** @ty
 // holds tool servers, which our setup writes. Its hooks are its own, since a hook in the settings does not hear
 // `cloudagent:feedback` (all measured on Windows, 25 Dec 2026).
 
+/**
+ * The plugin's hooks module: it answers a typed command before Claude Code makes a prompt of it, so our text shows as
+ * the command's own output. The command hooks below can only "block" a prompt, and Claude Code titles their answer
+ * "operation blocked by hook", which people took for an error (28 Dec 2026). They stay for a Claude Code that loads no
+ * modules, and for what the module lets through. The program and what it reads are the same (`<exe> <run> --hook`).
+ * No answer: one that only reads goes on to the hook; one that acts may have acted, so it is not run a second time.
+ * An older program answers in a hook's shape: its words are shown, and it is not run again either.
+ * `bare`: the commands that also answer to their short name, those still in the settings as our setup put them.
+ * On Windows npm's program is a .cmd, which only cmd.exe starts: by its full path, and never one from the open folder.
+ */
+export function moduleText(/** @type {readonly ClaudeCommand[]} */ list, /** @type {string} */ exe, /** @type {string} */ name, /** @type {readonly ClaudeCommand[]} */ bare = list, platform = process.platform, env = process.env) {
+  const cmdExe = path.win32.join(env.SystemRoot || env.windir || "C:\\Windows", "System32", "cmd.exe");
+  const start = platform === "win32" ? [cmdExe, "/d", "/c"] : [];
+  const rows = [...new Map(list.flatMap((c) => {
+    if (!c.run) return [];
+    const row = { argv: [...start, ...exe.split(" "), c.run, "--hook"], ms: (c.timeout ?? 15) * 1000, reads: Boolean(c.reads) };
+    return /** @type {[string, typeof row][]} */ ([...(bare.includes(c) ? [[c.name, row]] : []), ...(c.app ? [[`${name}:${typeof c.app === "string" ? c.app : c.name}`, row]] : [])]);
+  }))];
+  return `// Written by the CLI: its setup replaces this file.
+const COMMANDS = ${JSON.stringify(rows, null, 2)};
+
+export const register = (on) => {
+  for (const [command, c] of COMMANDS) {
+    on("command.run", { command }, async ($, e, next) => {
+      let answer;
+      try {
+        const env = { ...(await $.process.hookEnv()), NoDefaultCurrentDirectoryInExePath: "1" };
+        const stdin = JSON.stringify({ hook_event_name: "command.run", command_name: e.command, command_args: e.args, cwd: await $.session.cwd() });
+        const r = await $.process.run(c.argv, { stdin, env, timeoutMs: c.ms });
+        if (r.exitCode !== 0) throw new Error(r.stderr);
+        const said = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+        answer = said.text ?? (said.decision === "block" ? String(said.reason).replace(/^\\("blocked" is only[^\\n]*\\n+/, "") : "");
+      } catch {
+        if (c.reads) return next(e);
+        return { text: \`/\${e.command} gave no answer, so it is not known whether it was done. Try again in a minute.\`, isTextDisplayOnly: true };
+      }
+      return typeof answer === "string" && answer ? { text: answer, isTextDisplayOnly: true } : next(e);
+    });
+  }
+};
+`;
+}
+
 /** The plugin's name, and its source's. foldrun's own is the installed /talk plugin's, and of two with one name only one loads. */
 export const pluginName = (/** @type {string} */ brand) => { const slug = brand.toLowerCase().replace(/[^a-z0-9]+/g, "-"); return slug === "foldrun" ? "foldrun-commands" : slug; };
 const sourceDir = (/** @type {string} */ dir) => path.join(dir, "koder-plugin");
@@ -270,7 +318,8 @@ export function putPlugin(/** @type {any} */ settings, /** @type {string} */ dir
   const files = [
     // Said by name only: Claude has the skill of the same name to use by itself.
     ...mine.map((c) => /** @type {[string, string]} */ ([path.join(plugin, "skills", c.name, "SKILL.md"), skillText({ ...c, when: undefined }, exe, brand, true)])),
-    [path.join(plugin, "hooks", "hooks.json"), json({ hooks: { UserPromptExpansion: mine.flatMap((c) => (c.run ? [hookOf(c, exe, `${name}:${c.name}`, shell)] : [])) } })],
+    [path.join(plugin, "hooks", "hooks.json"), json({ hooks: { UserPromptExpansion: mine.flatMap((c) => (c.run ? [hookOf(c, exe, `${name}:${c.name}`, shell)] : [])) }, modules: ["./commands.mjs"] })],
+    [path.join(plugin, "hooks", "commands.mjs"), moduleText(list, exe, name, list.filter((c) => hookedBy(settings, c)))],
     [path.join(plugin, ".claude-plugin", "plugin.json"), json({ name, description })],
     [path.join(root, ".claude-plugin", "marketplace.json"), json({ name, owner: { name: brand }, plugins: [{ name, source: `./${name}`, description }] })],
   ];
