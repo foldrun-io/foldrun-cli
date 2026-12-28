@@ -891,7 +891,7 @@ test("gateway usage: Claude Code's hook gets the answer in place of the prompt; 
   const said = JSON.parse(h.out);
   assert.equal(said.decision, "block");
   assert.deepEqual(said.hookSpecificOutput, { hookEventName: "UserPromptExpansion", suppressOriginalPrompt: true });
-  assert.match(said.reason, /^CloudAgent · Pro plan\n/);
+  assert.match(said.reason, /^\("blocked" is only Claude Code's title for an answer given without using Claude\)\n\nCloudAgent · Pro plan\n/, "the title over it is explained first");
   assert.equal(g.seen[0].url, "/v1/usage");
   assert.equal(g.seen[0].headers.authorization, "Bearer fr_api_u");
   assert.match((await ask("")).out, /^CloudAgent · Pro plan\n/);
