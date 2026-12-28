@@ -943,7 +943,7 @@ test("a Windows home seen from WSL is refused, with its settings, and a project 
     import fs from "node:fs";
     fs.realpathSync = Object.assign((p) => p, { native: (p) => p });
     const { folderRefusal } = await import(${JSON.stringify(new URL("../src/folder-repo.mjs", import.meta.url).href)});
-    if (!["/home", "/home/b"].every((d) => folderRefusal(d, { home: "/root", own: [] }))) throw new Error("another person's home");
+    if (!["/home", "/home/b", "/home/b/.config/x", "/Users/b/Library/Keychains"].every((d) => folderRefusal(d, { home: "/root", own: [] }))) throw new Error("another person's home");
     console.log(["", "/AppData", "/AppData/Local/x", "/.config/y", "/work/site"].map((d) => Boolean(folderRefusal("/mnt/c/Users/a" + d, { home: "/home/a", own: [] }))).join());
   `], { encoding: "utf8" });
   assert.equal(said.trim(), "true,true,true,true,false");

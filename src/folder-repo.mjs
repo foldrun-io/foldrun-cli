@@ -70,22 +70,19 @@ export function folderRefusal(dir, { home, own }) {
   const why = (reason) => `${dir}: ${reason} — go into the folder of one project first (cd), then try again`;
   // A drive on a Mac, and a Windows drive or home seen from WSL, are folders like any other to the system.
   if (path.dirname(dir) === dir || /^(?:\/Volumes\/[^/]+|\/mnt\/[a-z])$/i.test(dir)) return why("this is the root of the drive");
-  if (/^(?:\/mnt\/[a-z]\/Users|\/home|\/Users)(?:\/[^/]+)?$/i.test(dir) && !same(dir, home)) return why("this looks like a home folder");
-  if (/^\/mnt\/[a-z]\/Users\/[^/]+\/(?:AppData|\.[^/]+)(?:\/|$)/i.test(dir)) return why("this is where programs keep settings and keys");
   if (same(dir, home)) return why("this is your home folder, with everything of yours in it");
   if ([...parents(home)].some((p) => same(p, dir))) return why("this folder holds your home folder");
-  // Not for /root: beside it are /srv, /app and the like.
-  if (path.dirname(path.dirname(home)) !== path.dirname(home) && same(path.dirname(dir), path.dirname(home))) return why("this looks like a home folder");
+  // Anybody's home folder, not only this person's. Beside /root are /srv, /app and the like, which are none.
+  const homes = (/** @type {string} */ d) => /^(?:\/mnt\/[a-z]\/Users|\/home|\/Users)$/i.test(d) || (path.dirname(path.dirname(home)) !== path.dirname(home) && same(d, path.dirname(home)));
+  const isHome = (/** @type {string} */ d) => same(d, home) || (path.dirname(d) !== d && homes(path.dirname(d)));
+  if (homes(dir) || isHome(dir)) return why("this looks like a home folder");
   for (const p of parents(dir)) {
     // The exclude list names these from above; started inside one, its files have plain names.
     if (KEY_FOLDERS.some((d) => path.basename(p).toLowerCase() === d || same(p, path.join(home, d)))) return why(`${p} holds keys`);
     if (own.some((d) => same(p, d))) return why("this is in foldrun's own folders");
-    if (path.basename(p).startsWith(".") && same(path.dirname(p), home)) return why(`${p} can hold settings and keys`);
+    // Keychains, browser profiles. Two folders under ~/Library are the person's own files: iCloud Drive and the like.
+    if (/^(?:\.|AppData$|Library$)/i.test(path.basename(p)) && isHome(path.dirname(p)) && !/^Library[\\/](?:Mobile Documents|CloudStorage)[\\/]./i.test(path.relative(path.dirname(p), dir))) return why(`${p} can hold settings and keys`);
   }
-  // Keychains, browser profiles. Two folders under ~/Library are the person's own files: iCloud Drive and the like.
-  const up = [...parents(dir)];
-  const under = (/** @type {string} */ d) => up.some((p) => same(p, path.join(home, d)));
-  if (under("AppData") || (under("Library") && !["Library/Mobile Documents", "Library/CloudStorage"].some((d) => under(d) && !same(dir, path.join(home, d))))) return why("this is where programs keep settings and keys");
   // The sign-in may be reached through a link, even when its last folder is yet to be made.
   if (own.length) {
     const creds = [...parents(path.resolve(own[0]))];
