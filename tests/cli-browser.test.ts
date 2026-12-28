@@ -15,6 +15,9 @@ import { spawn } from "node:child_process";
 import { serve, cli } from "./fake-platform.ts";
 import { findChrome, playwrightVersion, callEnv, koderBadge, clientBadge, humanise, shapeOutput, TOOLS, browserPaths, windowOpen, callTool, MAX_SHOT_BYTES } from "../src/browser.mjs";
 
+// Which brand's words are printed comes from this computer's saved site: a folder of its own, never the developer's.
+process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "cli-browser-home-"));
+
 test("Chrome is found where each system installs it, and nowhere else", () => {
   const only = (want: string) => (p: string) => p === want;
   assert.equal(findChrome("darwin", {}, only("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
