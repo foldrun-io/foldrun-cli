@@ -20,6 +20,283 @@ edited by a person.
 
 <!-- releases -->
 
+## [87.0.0] — 2026-12-28
+
+### Breaking changes
+
+- cloud code tool calls POST /v1/code_execution (retire code_run) (#1000) [skip ci] (cb2d64d)
+- the CLI now runs on @foldrun/core 100.1.0, a new major. (6468e62)
+- a script that passes a flag its command never read fails (da214c2)
+- the CLI now runs on @foldrun/core 99.0.0, a new major. (8946a4e)
+- the CLI now runs on @foldrun/core 98.0.0, a new major. (166dcd6)
+- the CLI now runs on @foldrun/core 97.0.0, a new major. (d8dab5b)
+- the CLI now runs on @foldrun/core 96.0.0, a new major. (366835e)
+- deploy stops, or asks at a terminal, when it would replace files changed on the platform since this folder's last deploy or pull; scripts need `foldrun pull` first, or --yes. pull inside a --flat folder is refused. (b9df70e)
+- pull inside a --flat folder is refused; it used to write ../projects/<name>. (25113c1)
+- the CLI now runs on @foldrun/core 95.0.0, a new major. (0cefa40)
+
+### New in the public API
+
+- `foldrun support`
+- `foldrun support open`
+- `foldrun support show`
+- `foldrun support file`
+- `foldrun snapshot list`
+- `foldrun snapshot rm`
+- `foldrun projects folders`
+- `foldrun gateway usage`
+- `foldrun gateway status`
+- `foldrun gateway upgrade`
+- `foldrun gateway limits`
+- `foldrun gateway privacy`
+- `foldrun gateway feedback`
+- `foldrun gateway login`
+- `foldrun gateway logout`
+- `foldrun gateway cloud start`
+- `foldrun gateway cloud review`
+- `foldrun gateway cloud motion`
+- `foldrun gateway cloud schedule`
+- `foldrun gateway cloud projects`
+- the `--category` flag
+- the `--severity` flag
+- the `--solved` flag
+- the `--prompt` flag
+- the `--replace` flag
+
+- fix(routes): dev's CloudAgent dashboard names dev's API ([11c2f4c](https://github.com/foldrun-io/foldrun-cli/commit/11c2f4c))
+- fix(web): generate works against the real service ([d22bd35](https://github.com/foldrun-io/foldrun-cli/commit/d22bd35))
+- fix(web): generate/extract review fixes (#1004) [skip ci] ([10c5e6c](https://github.com/foldrun-io/foldrun-cli/commit/10c5e6c))
+- fix(web): say up front that the cloud browser has no get or extract step [skip ci] ([729f7e5](https://github.com/foldrun-io/foldrun-cli/commit/729f7e5))
+- feat(mcp): code_execution in koder mcp --web for Claude Code (#999) [skip ci] ([5e9d671](https://github.com/foldrun-io/foldrun-cli/commit/5e9d671))
+- fix(code): a file made in foldrun's own folder in the same instant as the last look is refused on Linux too ([cd516a6](https://github.com/foldrun-io/foldrun-cli/commit/cd516a6))
+- One wallet's pages are published only once production sells on it ([7ebe141](https://github.com/foldrun-io/foldrun-cli/commit/7ebe141))
+- [skip ci] The pre-push temp folder by its real name ([98a6fed](https://github.com/foldrun-io/foldrun-cli/commit/98a6fed))
+- [skip ci] Merge main; docs copy ([cdddc5e](https://github.com/foldrun-io/foldrun-cli/commit/cdddc5e))
+- [skip ci] The local checks clean up their own temporary files ([c851712](https://github.com/foldrun-io/foldrun-cli/commit/c851712))
+- [skip ci] The browser on this computer takes the page's environment, or refuses by name ([d4c4c94](https://github.com/foldrun-io/foldrun-cli/commit/d4c4c94))
+- [skip ci] docs copy: the inbox's answer ids ([a631f5a](https://github.com/foldrun-io/foldrun-cli/commit/a631f5a))
+- [skip ci] The CLI starts lighter: the browser's person-turn code loads when it is asked for ([d86a4ab](https://github.com/foldrun-io/foldrun-cli/commit/d86a4ab))
+- [skip ci] docs copy: CloudAgent's codes go through Melipayamak (FOL-531) ([c1292ba](https://github.com/foldrun-io/foldrun-cli/commit/c1292ba))
+- [skip ci] docs copy: auto mode through the gateway ([95dcf33](https://github.com/foldrun-io/foldrun-cli/commit/95dcf33))
+- [skip ci] The CLI is published only when production runs the platform it needs ([1589b50](https://github.com/foldrun-io/foldrun-cli/commit/1589b50))
+- docs and the flag list follow main ([7cc0f5e](https://github.com/foldrun-io/foldrun-cli/commit/7cc0f5e))
+- docs and the flag list follow the joined branches ([ed11fa1](https://github.com/foldrun-io/foldrun-cli/commit/ed11fa1))
+- /motion asks for the memory a render needs, and a failed cloud job says why ([28d3603](https://github.com/foldrun-io/foldrun-cli/commit/28d3603))
+- snapshot list and snapshot rm ([a2cdf0b](https://github.com/foldrun-io/foldrun-cli/commit/a2cdf0b))
+- koder registers its session again until it is, and no longer guesses where another session is open (FOL-611) ([bf823cb](https://github.com/foldrun-io/foldrun-cli/commit/bf823cb))
+- approve, approvals, run: a start an agent.before hook holds (FOL-794) ([f159cd6](https://github.com/foldrun-io/foldrun-cli/commit/f159cd6))
+- Bundled docs follow foldrun-docs ([94371b5](https://github.com/foldrun-io/foldrun-cli/commit/94371b5))
+- Skills in step with the gallery ([7414405](https://github.com/foldrun-io/foldrun-cli/commit/7414405))
+- The review's findings: files stay in their folder, the price first, a busy engine waited for, exact numbers ([7417840](https://github.com/foldrun-io/foldrun-cli/commit/7417840))
+- Docs and skills as of the engine ([7dcefbf](https://github.com/foldrun-io/foldrun-cli/commit/7dcefbf))
+- /slides, /design and /whiteboard in Claude Code, from the gallery's own skills ([10e1932](https://github.com/foldrun-io/foldrun-cli/commit/10e1932))
+- /schedule reads its times through core's public door; docs in sync ([888f752](https://github.com/foldrun-io/foldrun-cli/commit/888f752))
+- Claude Code's commands: a person's own skill keeps its command when its name is in its own header ([99b5ce8](https://github.com/foldrun-io/foldrun-cli/commit/99b5ce8))
+- Claude Code's commands: a project's own is found wherever Claude has moved to; a sign-in's failure is told once and truly ([46f95c5](https://github.com/foldrun-io/foldrun-cli/commit/46f95c5))
+- Claude Code's commands: a project's own is never acted on, links kept, the refresh runs by itself ([d680c87](https://github.com/foldrun-io/foldrun-cli/commit/d680c87))
+- Claude Code's /model lists what the key can call now; /login proven end to end ([7436d99](https://github.com/foldrun-io/foldrun-cli/commit/7436d99))
+- Claude Code's account commands answered by our platform: /status, /upgrade, /usage-credits, /feedback, /bug, /login, /logout, and every model in /model ([c99b103](https://github.com/foldrun-io/foldrun-cli/commit/c99b103))
+- Bundled docs follow docs/first-result-with-cli ([715dc43](https://github.com/foldrun-io/foldrun-cli/commit/715dc43))
+- Bundled docs follow main's docs ([a3ff6e9](https://github.com/foldrun-io/foldrun-cli/commit/a3ff6e9))
+- The coding-agent prompt clears only the example files a new folder came with ([aa4040a](https://github.com/foldrun-io/foldrun-cli/commit/aa4040a))
+- Bundled docs follow main's docs ([8e7445f](https://github.com/foldrun-io/foldrun-cli/commit/8e7445f))
+- The coding-agent prompt asks for the timezone and names every example to replace ([423d918](https://github.com/foldrun-io/foldrun-cli/commit/423d918))
+- deploy asks unless git proves the platform's version is already here ([b9df70e](https://github.com/foldrun-io/foldrun-cli/commit/b9df70e))
+- pull never loses memory, state or browser edits ([25113c1](https://github.com/foldrun-io/foldrun-cli/commit/25113c1))
+- One text box for Ask AI and your own coding agent; a deploy asks before it replaces browser edits ([02ab69f](https://github.com/foldrun-io/foldrun-cli/commit/02ab69f))
+- First deploy of a fresh init folder asks before it replaces an existing project ([9ab7c0f](https://github.com/foldrun-io/foldrun-cli/commit/9ab7c0f))
+- /usage in Claude Code shows the plan, limits and credits of the key it uses ([38f5bc7](https://github.com/foldrun-io/foldrun-cli/commit/38f5bc7))
+
+### /cloud
+
+- apply from the repository's top, leave out what git hides, PowerShell, a job's answer marked ([a917e2b](https://github.com/foldrun-io/foldrun-cli/commit/a917e2b))
+
+### /motion
+
+- its help, its place in the setup's list and the surfaces snapshot ([9a4b160](https://github.com/foldrun-io/foldrun-cli/commit/9a4b160))
+
+### /motion in Claude Code
+
+- a video made in the cloud and brought into the folder ([50517dc](https://github.com/foldrun-io/foldrun-cli/commit/50517dc))
+
+### Assistant
+
+- finish-setup card, test run, News to Telegram starter ([194be44](https://github.com/foldrun-io/foldrun-cli/commit/194be44))
+
+### backups
+
+- say how the hosted platform is backed up, not a nightly archive ([0ee956a](https://github.com/foldrun-io/foldrun-cli/commit/0ee956a))
+
+### Billing
+
+- a dated top-up shows its end on the older terms too; the wallet's own credit rate; docs ([d7d82fa](https://github.com/foldrun-io/foldrun-cli/commit/d7d82fa))
+
+### browser first
+
+- the browser Claude uses first, asked once, said once, saved from the app too ([19519f9](https://github.com/foldrun-io/foldrun-cli/commit/19519f9))
+
+### Claude Code
+
+- the review's findings on /ultrareview and /rate-limit-options fixed ([0fcc821](https://github.com/foldrun-io/foldrun-cli/commit/0fcc821))
+- /ultrareview, /rate-limit-options, /privacy-settings and /install-github-app on our platform ([831f111](https://github.com/foldrun-io/foldrun-cli/commit/831f111))
+- /autofix-pr, /remote-env and /web-setup on our platform ([96328f2](https://github.com/foldrun-io/foldrun-cli/commit/96328f2))
+- /schedule runs a task in the cloud at set times ([04742fd](https://github.com/foldrun-io/foldrun-cli/commit/04742fd))
+- /cloud and /teleport run on our platform ([9c5c282](https://github.com/foldrun-io/foldrun-cli/commit/9c5c282))
+
+### Claude Code cloud commands
+
+- nine reviewed findings fixed ([c3791b6](https://github.com/foldrun-io/foldrun-cli/commit/c3791b6))
+- only a job id and a project, and the commands they print can be typed ([482cc66](https://github.com/foldrun-io/foldrun-cli/commit/482cc66))
+
+### cli
+
+- a flag a command does not take stops it before anything runs ([da214c2](https://github.com/foldrun-io/foldrun-cli/commit/da214c2))
+
+### deps
+
+- @foldrun/core 100.4.0 ([4a8c70d](https://github.com/foldrun-io/foldrun-cli/commit/4a8c70d))
+- @foldrun/core 100.3.0 ([8d92aee](https://github.com/foldrun-io/foldrun-cli/commit/8d92aee))
+- @foldrun/core 100.2.0 ([681d6fb](https://github.com/foldrun-io/foldrun-cli/commit/681d6fb))
+- @foldrun/core 100.1.0 ([6468e62](https://github.com/foldrun-io/foldrun-cli/commit/6468e62))
+- @foldrun/core 99.3.4 ([ced76b6](https://github.com/foldrun-io/foldrun-cli/commit/ced76b6))
+- @foldrun/core 99.3.3 ([2b85df1](https://github.com/foldrun-io/foldrun-cli/commit/2b85df1))
+- @foldrun/core 99.3.2 ([c8c4429](https://github.com/foldrun-io/foldrun-cli/commit/c8c4429))
+- @foldrun/core 99.3.1 ([7cdf3d8](https://github.com/foldrun-io/foldrun-cli/commit/7cdf3d8))
+- @foldrun/core 99.3.0 ([1ae1d6f](https://github.com/foldrun-io/foldrun-cli/commit/1ae1d6f))
+- @foldrun/core 99.2.0 ([3a9fc9a](https://github.com/foldrun-io/foldrun-cli/commit/3a9fc9a))
+- @foldrun/core 99.1.0 ([5365d8f](https://github.com/foldrun-io/foldrun-cli/commit/5365d8f))
+- @foldrun/core 99.0.0 ([8946a4e](https://github.com/foldrun-io/foldrun-cli/commit/8946a4e))
+- @foldrun/core 98.1.0 ([1c005a1](https://github.com/foldrun-io/foldrun-cli/commit/1c005a1))
+- @foldrun/core 98.0.0 ([166dcd6](https://github.com/foldrun-io/foldrun-cli/commit/166dcd6))
+- @foldrun/core 97.0.0 ([d8dab5b](https://github.com/foldrun-io/foldrun-cli/commit/d8dab5b))
+- @foldrun/core 96.2.0 ([c381c6e](https://github.com/foldrun-io/foldrun-cli/commit/c381c6e))
+- @foldrun/core 96.1.0 ([c103fa5](https://github.com/foldrun-io/foldrun-cli/commit/c103fa5))
+- @foldrun/core 96.0.0 ([366835e](https://github.com/foldrun-io/foldrun-cli/commit/366835e))
+- @foldrun/core 95.0.0 ([0cefa40](https://github.com/foldrun-io/foldrun-cli/commit/0cefa40))
+- @foldrun/core 94.1.2 ([033926d](https://github.com/foldrun-io/foldrun-cli/commit/033926d))
+- @foldrun/core 94.1.1 ([c254c95](https://github.com/foldrun-io/foldrun-cli/commit/c254c95))
+
+### docs
+
+- sync bundled tools.md (provider: browse key) (#994) [skip ci] ([23f8750](https://github.com/foldrun-io/foldrun-cli/commit/23f8750))
+- sync bundled tools.md (own/local browser providers + window) (#993) [skip ci] ([1292213](https://github.com/foldrun-io/foldrun-cli/commit/1292213))
+- the copy follows foldrun-docs [skip ci] ([8321fd4](https://github.com/foldrun-io/foldrun-cli/commit/8321fd4))
+- the copy follows foldrun-docs [skip ci] ([e68b97b](https://github.com/foldrun-io/foldrun-cli/commit/e68b97b))
+- the copy follows foldrun-docs [skip ci] ([8ce1a8e](https://github.com/foldrun-io/foldrun-cli/commit/8ce1a8e))
+- the copy follows the held docs branch; the flag list with it ([531a772](https://github.com/foldrun-io/foldrun-cli/commit/531a772))
+- the bundled copy, from foldrun-docs main [skip ci] ([956c549](https://github.com/foldrun-io/foldrun-cli/commit/956c549))
+- the bundled copy, from foldrun-docs main [skip ci] ([ffcd641](https://github.com/foldrun-io/foldrun-cli/commit/ffcd641))
+- the bundled copy, from foldrun-docs main [skip ci] ([2ab861a](https://github.com/foldrun-io/foldrun-cli/commit/2ab861a))
+- sync the batch limits ([293e864](https://github.com/foldrun-io/foldrun-cli/commit/293e864))
+- sync hooks.md (FOL-794) ([522121d](https://github.com/foldrun-io/foldrun-cli/commit/522121d))
+- sync api-usage and api from foldrun-docs (FOL-506, FOL-509, FOL-510) ([0d454c7](https://github.com/foldrun-io/foldrun-cli/commit/0d454c7))
+- bundled copy synced with foldrun-docs ([e4bda73](https://github.com/foldrun-io/foldrun-cli/commit/e4bda73))
+
+### Docs
+
+- a weekly deck ([4d0ef78](https://github.com/foldrun-io/foldrun-cli/commit/4d0ef78))
+- synced with foldrun-docs ([bbd8506](https://github.com/foldrun-io/foldrun-cli/commit/bbd8506))
+
+### feat
+
+- an account skill for Claude Code (#1003) [skip ci] ([361090f](https://github.com/foldrun-io/foldrun-cli/commit/361090f))
+- generate, extract, docs as web MCP tools (#1002) [skip ci] ([fb0b93b](https://github.com/foldrun-io/foldrun-cli/commit/fb0b93b))
+- cloud code tool calls POST /v1/code_execution (retire code_run) (#1000) [skip ci] ([cb2d64d](https://github.com/foldrun-io/foldrun-cli/commit/cb2d64d))
+- our commands under their own names in Claude Desktop ([e8d29c6](https://github.com/foldrun-io/foldrun-cli/commit/e8d29c6))
+- session_send says who a message waits for and until when, and lists the project's sessions (FOL-611, FOL-437, FOL-529) ([812c943](https://github.com/foldrun-io/foldrun-cli/commit/812c943))
+
+### First agent
+
+- fixes from the independent review ([0ec55cd](https://github.com/foldrun-io/foldrun-cli/commit/0ec55cd))
+
+### First result
+
+- review fixes; News to Telegram keeps stories whole and checks the bot first ([3fa2c58](https://github.com/foldrun-io/foldrun-cli/commit/3fa2c58))
+- what do you want done, preview, prompt for your own coding agent, browser walk ([591bc13](https://github.com/foldrun-io/foldrun-cli/commit/591bc13))
+
+### fix
+
+- PowerShell's output is read as UTF-8, and a stopped goal check always ends (#1014) [skip ci] ([19e2f9f](https://github.com/foldrun-io/foldrun-cli/commit/19e2f9f))
+- the project folders code loads only when it is used [skip ci] ([c476cd7](https://github.com/foldrun-io/foldrun-cli/commit/c476cd7))
+- /login on a CloudAgent computer opens CloudAgent's sign-in page on the Iran front too ([da5211f](https://github.com/foldrun-io/foldrun-cli/commit/da5211f))
+- the site's Windows installer is plain ASCII, so a saved copy runs too [skip ci] ([251b522](https://github.com/foldrun-io/foldrun-cli/commit/251b522))
+- /logout takes our plugin out of Claude Code's own lists too ([2e35146](https://github.com/foldrun-io/foldrun-cli/commit/2e35146))
+- Claude Desktop loads our commands: a plugin source in the settings, not a folder in skills ([168ff41](https://github.com/foldrun-io/foldrun-cli/commit/168ff41))
+- browser_wait_for_person without a reason is refused, so the person never reads an empty bar ([e72a592](https://github.com/foldrun-io/foldrun-cli/commit/e72a592))
+- what Claude Desktop on Windows showed us (25 Dec) ([addbc13](https://github.com/foldrun-io/foldrun-cli/commit/addbc13))
+- hook tests say project; runs --limit without a number is refused plainly ([69b58c6](https://github.com/foldrun-io/foldrun-cli/commit/69b58c6))
+- what a real test of the CLI on dev found: wrong answers, exit codes and links ([81cb553](https://github.com/foldrun-io/foldrun-cli/commit/81cb553))
+- /cloud on Windows: line endings, no git, a project without a coder, the sign-in's name ([a7ca00f](https://github.com/foldrun-io/foldrun-cli/commit/a7ca00f))
+- /autofix-pr reads the comments on lines of code ([8ea6a92](https://github.com/foldrun-io/foldrun-cli/commit/8ea6a92))
+
+### generate --here
+
+- the file saved in this folder, on Claude Code's key ([ab14bde](https://github.com/foldrun-io/foldrun-cli/commit/ab14bde))
+
+### One wallet in credits
+
+- billing, usage, plans, koder's box and notices ([2d8449a](https://github.com/foldrun-io/foldrun-cli/commit/2d8449a))
+
+### plan move-up
+
+- show and bind the fresh-cycle due (one-wallet slice 10) [skip ci] ([2bc24b3](https://github.com/foldrun-io/foldrun-cli/commit/2bc24b3))
+
+### projects folders
+
+- a folder for each project, to open in Claude Desktop (#1010) [skip ci] ([3dd5464](https://github.com/foldrun-io/foldrun-cli/commit/3dd5464))
+
+### Secrets
+
+- a plain text-or-link type, new flows wait for their secrets, failures mail the owner ([e2a5892](https://github.com/foldrun-io/foldrun-cli/commit/e2a5892))
+
+### Snapshots
+
+- fixes from the second review (locks, dates, one parameter) ([d60c9a1](https://github.com/foldrun-io/foldrun-cli/commit/d60c9a1))
+- a delete never takes code that is becoming the shared session's (review) ([7d0ee6a](https://github.com/foldrun-io/foldrun-cli/commit/7d0ee6a))
+
+### support
+
+- a --file with no value is asked for, by the switch rule ([7e1c964](https://github.com/foldrun-io/foldrun-cli/commit/7e1c964))
+
+### Support cases
+
+- the mail names the organization, no direction marks in the terminal ([e50062f](https://github.com/foldrun-io/foldrun-cli/commit/e50062f))
+- fixes from the review ([7b6d365](https://github.com/foldrun-io/foldrun-cli/commit/7b6d365))
+- customers write, operators answer ([0137680](https://github.com/foldrun-io/foldrun-cli/commit/0137680))
+
+### test
+
+- a turn loads core's host-env too; docs synced [skip ci] ([588be73](https://github.com/foldrun-io/foldrun-cli/commit/588be73))
+- remove the folders the docs tests make (#1013) [skip ci] ([a19c413](https://github.com/foldrun-io/foldrun-cli/commit/a19c413))
+- the live control test's wait is on the steady clock ([449a715](https://github.com/foldrun-io/foldrun-cli/commit/449a715))
+- node's own folder is not a word koder chose ([8b614f2](https://github.com/foldrun-io/foldrun-cli/commit/8b614f2))
+- a clock set back a little does not fail a wait ([a89d8ca](https://github.com/foldrun-io/foldrun-cli/commit/a89d8ca))
+- the Ctrl-C test holds git until the key press was sent ([d7a5c68](https://github.com/foldrun-io/foldrun-cli/commit/d7a5c68))
+- a wait is measured on the steady clock ([cd633bc](https://github.com/foldrun-io/foldrun-cli/commit/cd633bc))
+- the swapped-file test waits for the file clock to move (Linux) ([f9ed9f5](https://github.com/foldrun-io/foldrun-cli/commit/f9ed9f5))
+- the wallet's own small file is part of the CLI's start ([f3178a0](https://github.com/foldrun-io/foldrun-cli/commit/f3178a0))
+
+### Test
+
+- a key is refused as a source ([52af224](https://github.com/foldrun-io/foldrun-cli/commit/52af224))
+
+### Tests
+
+- src holds the skills' folder too ([c9ace8f](https://github.com/foldrun-io/foldrun-cli/commit/c9ace8f))
+- the help and tool refusal say the wallet's new words ([4b2c94b](https://github.com/foldrun-io/foldrun-cli/commit/4b2c94b))
+
+### The CLI for the next release
+
+- cloud commands, first result, held starts, lost work [skip ci] ([dbdce51](https://github.com/foldrun-io/foldrun-cli/commit/dbdce51))
+
+### The one-wallet check
+
+- types ([fc5cc04](https://github.com/foldrun-io/foldrun-cli/commit/fc5cc04))
+
+### words
+
+- CloudAgent's MCP server is named cloudagent, as the setup names it (#1011) [skip ci] ([1323db2](https://github.com/foldrun-io/foldrun-cli/commit/1323db2))
+
 ## [86.4.0] — 2026-12-23
 
 ### New in the public API
