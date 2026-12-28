@@ -1247,6 +1247,7 @@ test("status line after an update: new commands and models come by themselves; /
   assert.equal(fs.existsSync(tried), false, "nothing newer: nothing started");
   fs.writeFileSync(rec, JSON.stringify({ ...JSON.parse(was), commands: "1.0.0", modelsAt: 0 }));
   await desktop("claude-code");
+  await desktop("claude-desktop-helper");
   assert.equal(fs.existsSync(tried), false, "another app's server starts nothing");
   await desktop();
   for (const end = Date.now() + 20_000; JSON.parse(fs.readFileSync(rec, "utf8")).commands === "1.0.0"; await new Promise((f) => setTimeout(f, 50))) assert.ok(Date.now() < end, "refreshed from Desktop");

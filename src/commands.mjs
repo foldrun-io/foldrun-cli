@@ -9472,7 +9472,7 @@ function startClaudeRefresh(by = "") {
  * Never in the way of the app.
  */
 function keepDesktopCurrent(/** @type {unknown} */ app) {
-  if (typeof app !== "string" || !app.startsWith("claude-desktop")) return;
+  if (app !== "claude-desktop-3p" && app !== "claude-desktop") return;
   try {
     const dir = credentialsDir();
     const file = claudeSettingsPath(process.env);
