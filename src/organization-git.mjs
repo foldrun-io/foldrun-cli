@@ -30,11 +30,11 @@ export function credential(operation, input) {
 }
 
 const helper = (brand) => "!" + (brand === "cloudagent" ? "koder" : "foldrun") + " project repo credential";
-// For the Organization's address only: an empty helper first, or the computer's own (the macOS Keychain, Git Credential
+// For this repository's address only: an empty helper first, or the computer's own (the macOS Keychain, Git Credential
 // Manager) is asked before ours and is handed the key to keep. Another remote in the folder keeps the computer's.
 /** @returns {[string, string][]} */
 const credentialConfig = (/** @type {string} */ url, /** @type {string | undefined} */ brand) => {
-  const at = "credential." + new URL(url).origin;
+  const at = "credential." + url;
   return [[at + ".useHttpPath", "true"], [at + ".helper", ""], [at + ".helper", helper(brand)]];
 };
 function git(cwd, args) {
