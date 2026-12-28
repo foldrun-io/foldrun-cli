@@ -68,7 +68,9 @@ test("signed-in flat init sets the Organization origin and helper without adding
   await initOrganizationGit(dir, ["AGENTS.md"], { account: "flat", url: "https://api.cloudagent.ir", brand: "cloudagent", token: "fixture-only" }, { flat: true, request: async () => new Response() });
   const config = fs.readFileSync(path.join(dir, ".git/config"), "utf8");
   assert.match(config, /https:\/\/api\.cloudagent\.ir\/v1\/git\/flat\.git/);
-  // Ours alone: the empty one first drops the computer's own helpers, which would keep the key.
+  // Ours alone at this address: the empty one first drops the computer's own helpers, which would keep the key.
+  assert.match(config, /\[credential "https:\/\/api\.cloudagent\.ir"\]/);
+  assert.doesNotMatch(config, /\[credential\]/);
   assert.match(config, /helper = *\n\s*helper = !koder project repo credential/);
   assert.doesNotMatch(config, /fixture-only/);
 });
