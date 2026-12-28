@@ -69,7 +69,7 @@ export function folderRefusal(dir, { home, own }) {
   try { home = real(home); } catch { home = path.resolve(home); }
   const why = (reason) => `${dir}: ${reason} — go into the folder of one project first (cd), then try again`;
   // A drive on a Mac, and a Windows drive or home seen from WSL, are folders like any other to the system.
-  if (path.dirname(dir) === dir || /^(?:\/Volumes\/[^/]+|\/mnt\/[a-z])$/i.test(dir)) return why("this is the root of the drive");
+  if (path.dirname(dir) === dir || /^(?:\/Volumes(?:\/[^/]+)?|\/mnt(?:\/[a-z])?|(?:\/run)?\/media(?:\/[^/]+){0,2})$/i.test(dir)) return why("this is the root of a drive, or holds drives");
   if (same(dir, home)) return why("this is your home folder, with everything of yours in it");
   if ([...parents(home)].some((p) => same(p, dir))) return why("this folder holds your home folder");
   // Anybody's home folder, not only this person's. Beside /root are /srv, /app and the like, which are none.
