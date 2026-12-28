@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { serve, at, cli, failing, raw, signIn } from "./fake-platform.ts";
-import { changeSaid, firstTime, oneWalletOf, topUpNoticeOf, topUpPays, walletField, walletRows, whoPays } from "../src/one-wallet.mjs";
+import { claudePriceSaid, changeSaid, firstTime, oneWalletOf, topUpNoticeOf, topUpPays, walletField, walletRows, whoPays } from "../src/one-wallet.mjs";
 import { planField } from "../src/code-statusline.mjs";
 import { billingRefusalHint, usageBlock } from "../src/commands.mjs";
 import { startRelay } from "../src/model-relay.mjs";
@@ -207,6 +207,10 @@ test("the sentences: who pays, a debt, the change; nothing for what is missing",
   assert.equal(whoPays({ ...at1, paidFrom: "top_up" }, { subscriber: true }), "This week's plan credits are used. Top-ups pay at the standard price until 2026-12-27 10:00 UTC.");
   assert.match(walletRows(oneWalletOf({ ...PAYG, leftCredits: 0, topUp: { leftCredits: -12, nextEndsAt: null, nextEndsCredits: null } })!)[0][1], /you owe 12 credits/);
   assert.equal(changeSaid(undefined), "");
+  assert.equal(whoPays({ ...at1, debtStops: true }, { subscriber: true }), "The wallet is in debt, so new work cannot start. Top up to start again.");
+  assert.doesNotMatch(claudePriceSaid(oneWalletOf(WALLET)), /Everything else/);
+  assert.match(claudePriceSaid(oneWalletOf({ ...WALLET, claudeDiscount: 10, otherRate: 1.8 })), /divided by 10 .*Everything else costs 1\.8 times the standard price from the plan's credits\.$/);
+  assert.equal(claudePriceSaid(oneWalletOf({ ...WALLET, claudeDiscount: null, otherRate: 1.8 })), "Everything else costs 1.8 times the standard price from the plan's credits.");
   for (const bad of [undefined, null, {}, { leftCredits: "5" }, { leftCredits: 5 }]) assert.equal(oneWalletOf(bad), null);
 });
 

@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 /** @typedef {{ leftCredits: number, subscription: { leftCredits: number, ofCredits: number, endsAt: string } | null, topUp: { leftCredits: number, nextEndsAt: string | null, nextEndsCredits: number | null }, week: { leftCredits: number, ofCredits: number, resetsAt: string } | null, claudeDiscount: number | null, paidFrom: "subscription" | "top_up" | "none", limitReached: null | "week" | "period" }} OneWallet */
-/** @typedef {{ paidFrom: string, limitReached: null | "week" | "period", resetsAt: string | null, biggerPlan?: boolean }} WalletState */
+/** @typedef {{ paidFrom: string, limitReached: null | "week" | "period", resetsAt: string | null, biggerPlan?: boolean, debtStops?: boolean }} WalletState */
 
 const num = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
 
@@ -75,6 +75,8 @@ export function endsSaid(topUps) {
  * @param {WalletState} s @param {{ subscriber: boolean }} o
  */
 export function whoPays(s, o) {
+  // The platform's own judgement (28 Dec 2026): not even a new week's credits open the work again.
+  if (s.debtStops) return "The wallet is in debt, so new work cannot start. Top up to start again.";
   if (s.paidFrom === "subscription") return "The plan's credits are used first, then top-ups.";
   const full = s.limitReached === "week" ? "This week's plan credits are used." : s.limitReached === "period" ? "This period's plan credits are used." : "";
   if (s.paidFrom === "top_up") {
@@ -85,15 +87,22 @@ export function whoPays(s, o) {
   return `${full} There are no top-ups. New work starts again ${s.resetsAt ? `${at(s.resetsAt)}. To go on now, top up${s.biggerPlan ? " or choose a bigger plan" : ""}` : "when you top up"}.`;
 }
 
+/** What everything but Claude costs from the plan's credits, where that is not the standard price (28 Dec 2026).
+ *  @param {any} rate */
+const otherSaid = (rate) => (num(rate) && rate !== 1 ? ` Everything else costs ${rate} times the standard price from the plan's credits.` : "");
+
 /** What Claude costs from the plan, or "" where no plan pays. @param {OneWallet | null} w */
-export const claudePriceSaid = (w) =>
-  w?.subscription && w.claudeDiscount !== null && w.claudeDiscount > 1 ? `Claude costs Anthropic's list price divided by ${w.claudeDiscount} from the plan's credits, the standard price from top-ups.` : "";
+export function claudePriceSaid(w) {
+  if (!w?.subscription) return "";
+  const claude = w.claudeDiscount !== null && w.claudeDiscount > 1 ? `Claude costs Anthropic's list price divided by ${w.claudeDiscount} from the plan's credits, the standard price from top-ups.` : "";
+  return `${claude}${otherSaid(/** @type {any} */ (w).otherRate)}`.trim();
+}
 
 /** An organization still on its old plan terms, with one wallet on sale: what its renewal changes. "" otherwise.
  *  @param {any} x `walletChange` */
 export function changeSaid(x) {
   if (!x || typeof x !== "object" || !num(x.credits) || !num(x.week) || !num(x.claudeDiscount) || typeof x.at !== "string") return "";
-  return `From ${day(x.at)}, your ${x.name} plan gives ${creditsSaid(x.credits)} a month that pay for everything, up to ${figure(x.week)} a week. Claude will cost Anthropic's list price divided by ${x.claudeDiscount}. Until then nothing changes.`;
+  return `From ${day(x.at)}, your ${x.name} plan gives ${creditsSaid(x.credits)} a month that pay for everything, up to ${figure(x.week)} a week. Claude will cost Anthropic's list price divided by ${x.claudeDiscount}.${otherSaid(x.otherRate)} Until then nothing changes.`;
 }
 
 /** The session box's one field, in the words of the gateway's own status line: "Pro · 2,140 credits left ·

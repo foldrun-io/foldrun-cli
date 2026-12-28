@@ -13800,7 +13800,7 @@ function printWallet(body, state, plan) {
     for (const [k, v] of rows) console.log(`    ${pad(k, width)}  ${v}`);
   }
   // A full limit, or nothing left, is in the platform's notices on GET /v1/billing: said once, not twice.
-  const told = (Array.isArray(body.notices) ? body.notices : []).some((/** @type {any} */ n) => /subscription credits are used|no credits left/.test(String(n)));
+  const told = (Array.isArray(body.notices) ? body.notices : []).some((/** @type {any} */ n) => /subscription credits are used|no credits left|wallet is in debt/.test(String(n)));
   if (!told) console.log(`    ${c.dim(whoPays(state, { subscriber: Boolean(live || w?.subscription) }))}`);
   const claude = claudePriceSaid(w);
   if (claude) console.log(`    ${c.dim(claude)}`);
@@ -24421,7 +24421,7 @@ export function usageBlock(/** @type {any} */ u) {
     if (plan && cr.plan?.status) lines.push(row("plan", plan));
     lines.push(row("credits", `${creditsSaid(one.leftCredits)} left`));
     for (const [k, v] of walletRows(one, { ...(plan ? { plan } : {}) })) lines.push(row(k, v));
-    lines.push(row("", whoPays({ paidFrom: one.paidFrom, limitReached: one.limitReached, resetsAt: one.limitReached === "week" ? one.week?.resetsAt ?? null : one.limitReached === "period" && cr.plan?.resetsAt ? one.subscription?.endsAt ?? null : null }, { subscriber: one.subscription !== null })));
+    lines.push(row("", whoPays({ paidFrom: one.paidFrom, limitReached: one.limitReached, resetsAt: one.limitReached === "week" ? one.week?.resetsAt ?? null : one.limitReached === "period" && cr.plan?.resetsAt ? one.subscription?.endsAt ?? null : null, ...(cr.walletState?.debtStops ? { debtStops: true } : {}) }, { subscriber: one.subscription !== null })));
     const claude = claudePriceSaid(one);
     if (claude) lines.push(row("", claude));
   }
@@ -28746,7 +28746,7 @@ function walletOfPlanRead(/** @type {any} */ got) {
   const w = got?.wallet;
   // An account billing does not charge (exempt) has no credits to count (Codex).
   if (got?.entitlement?.kind === "exempt") return null;
-  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, lowCredits: w.lowCredits === true, creditsPerUsd: w.creditsPerUsd, one: oneWalletOf(w), plan: planTitle(got?.plan?.plan).slice(0, 20), renews: got?.plan?.renew === true } : null;
+  return w && typeof w === "object" && typeof w.totalUsd === "number" ? { totalUsd: w.totalUsd, payg: w.payg === true, lowCredits: w.lowCredits === true, creditsPerUsd: w.creditsPerUsd, one: oneWalletOf(w), debtStops: (got.walletState ?? w.walletState)?.debtStops === true, plan: planTitle(got?.plan?.plan).slice(0, 20), renews: got?.plan?.renew === true } : null;
 }
 
 /**
@@ -28877,9 +28877,11 @@ async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ t
     if ((await codingPlanOf(s, true)) === undefined) return true;
     const one = s.planWallet?.one;
     if (one?.paidFrom === "none") {
-      const freeAt = !one.limitReached ? null : one.limitReached === "week" ? one.week?.resetsAt ?? null : s.planWallet.renews ? one.subscription?.endsAt ?? null : null;
+      const debtStops = s.planWallet?.debtStops === true;
+      // A debt is not waited out: no new week opens the work, so nothing is kept to send again then (Codex, 28 Dec 2026).
+      const freeAt = debtStops || !one.limitReached ? null : one.limitReached === "week" ? one.week?.resetsAt ?? null : s.planWallet.renews ? one.subscription?.endsAt ?? null : null;
       if (freeAt && s.codingPlan?.freeAt && s.idleCompacting !== true) s.allowanceStop = { sent: false };
-      console.log(`  ${c.red("✗")} ${c.white(whoPays({ paidFrom: "none", limitReached: one.limitReached, resetsAt: freeAt }, { subscriber: one.subscription !== null }))} ${c.cyan(`${String(appFor(s.url)).replace(/\/+$/, "")}/dashboard/billing`)}\n`);
+      console.log(`  ${c.red("✗")} ${c.white(whoPays({ paidFrom: "none", limitReached: one.limitReached, resetsAt: freeAt, ...(debtStops ? { debtStops } : {}) }, { subscriber: one.subscription !== null }))} ${c.cyan(`${String(appFor(s.url)).replace(/\/+$/, "")}/dashboard/billing`)}\n`);
       return false;
     }
     if (one) return true;
@@ -40393,7 +40395,7 @@ async function usageCallCostsCmd(flags) {
  * Usage page's Rates tab; GET /v1/organization/usage/rates).
  */
 /** What a plan sold on one wallet gives (GET /v1/pricing's subscriptions). @param {any} p */
-const planInCredits = (p) => `${creditsSaid(p.creditsPerMonth)}${typeof p.creditsPerWeek === "number" ? `, up to ${figureOf(p.creditsPerWeek)} a week` : ""}${typeof p.claudeDiscount === "number" && p.claudeDiscount > 1 ? ` · Claude at list price ÷ ${p.claudeDiscount}` : ""}`;
+const planInCredits = (p) => `${creditsSaid(p.creditsPerMonth)}${typeof p.creditsPerWeek === "number" ? `, up to ${figureOf(p.creditsPerWeek)} a week` : ""}${typeof p.claudeDiscount === "number" && p.claudeDiscount > 1 ? ` · Claude at list price ÷ ${p.claudeDiscount}` : ""}${typeof p.otherRate === "number" && p.otherRate !== 1 ? `, everything else at ${p.otherRate}× the standard price` : ""}`;
 
 async function usageRatesCmd(flags) {
   const url = platformFor(flags, "usage rates");
