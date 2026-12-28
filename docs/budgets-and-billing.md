@@ -232,10 +232,10 @@ organizations by rank (`rank="1"` … `"5"`) and never by name.
 
 ## Welcome credits
 
-When the organization owner verifies their email, the organization gets **500 welcome
-credits ($5)** by default. Each person gets one gift. Creating another organization,
+When the organization owner verifies their email, the organization gets **100 welcome
+credits ($1)** by default. Each person gets one gift. Creating another organization,
 changing your email or verifying the same address again won’t renew it. You can run
-your first flow without topping up.
+a small first flow without topping up.
 
 Welcome credits pay for models, compute, tools, storage and network traffic.
 They end **30 days after the grant**, and the credits that end soonest are
