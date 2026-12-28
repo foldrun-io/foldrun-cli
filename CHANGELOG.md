@@ -20,6 +20,87 @@ edited by a person.
 
 <!-- releases -->
 
+## [88.0.0] — 2026-12-28
+
+### Breaking changes
+
+- the foldrun npm package no longer installs the `koder` command; cloudagent is its own program, from cloudagent.ir. An installed `koder` keeps working (4ab086d)
+
+- docs copy after today's foldrun-docs main ([60c1440](https://github.com/foldrun-io/foldrun-cli/commit/60c1440))
+- fix(cloud): a home folder this person may not read does not stop /cloud with an error ([1d64149](https://github.com/foldrun-io/foldrun-cli/commit/1d64149))
+- test(billing): the brand is not read from the developer's own saved site ([30fba2c](https://github.com/foldrun-io/foldrun-cli/commit/30fba2c))
+- test(browser): the brand is not read from the developer's own saved site ([6d70ea3](https://github.com/foldrun-io/foldrun-cli/commit/6d70ea3))
+- install.ps1 leaves no folder behind; the browser's instructions keep a person's folder names ([d5ef051](https://github.com/foldrun-io/foldrun-cli/commit/d5ef051))
+- cloudagent comes from cloudagent.ir, never the npm registry; npm's copy only under a scoped name ([f476525](https://github.com/foldrun-io/foldrun-cli/commit/f476525))
+- CloudAgent's words in every line and MCP answer; Codex's findings on the split ([d57589b](https://github.com/foldrun-io/foldrun-cli/commit/d57589b))
+- fix(claude): the answer to /usage and the like says that "blocked" is only Claude Code's title (FOL-824) ([b1712ef](https://github.com/foldrun-io/foldrun-cli/commit/b1712ef))
+- docs copy and help snapshot after today's main ([7018f91](https://github.com/foldrun-io/foldrun-cli/commit/7018f91))
+- fix(claude): Desktop's own names, exactly (FOL-824) ([c5c1593](https://github.com/foldrun-io/foldrun-cli/commit/c5c1593))
+- fix(claude): Desktop is known by the name it gives itself (FOL-824) ([140b9e0](https://github.com/foldrun-io/foldrun-cli/commit/140b9e0))
+- fix(update): a check that cannot start never ends an app's server (FOL-824) ([ec2d852](https://github.com/foldrun-io/foldrun-cli/commit/ec2d852))
+- fix(claude): Desktop's refresh keeps its own clock and is handed no key (FOL-824) ([ca8de3e](https://github.com/foldrun-io/foldrun-cli/commit/ca8de3e))
+- fix(claude): only a session Desktop started updates, and its try never holds back the model rows (FOL-824) ([101c9f3](https://github.com/foldrun-io/foldrun-cli/commit/101c9f3))
+- fix(claude): a new version and its commands reach people who use only Claude Desktop (FOL-824) ([ace166e](https://github.com/foldrun-io/foldrun-cli/commit/ace166e))
+- changelog prints the notes written for customers ([eb0e432](https://github.com/foldrun-io/foldrun-cli/commit/eb0e432))
+- fix(browser): the opened address is named as typed ([360ee26](https://github.com/foldrun-io/foldrun-cli/commit/360ee26))
+- fix(update): only a newer version is said to be on its way ([42cc3b0](https://github.com/foldrun-io/foldrun-cli/commit/42cc3b0))
+- fix(browser): koder browser names koder, not foldrun, for CloudAgent ([c606417](https://github.com/foldrun-io/foldrun-cli/commit/c606417))
+- fix(update): never a ready version past what the service supports ([2b65ca2](https://github.com/foldrun-io/foldrun-cli/commit/2b65ca2))
+- fix(update): a version that is ready is said before a held one ([f0de98f](https://github.com/foldrun-io/foldrun-cli/commit/f0de98f))
+- fix(cli): a held update and /status speak in the customer's words (FOL-824) ([dcda434](https://github.com/foldrun-io/foldrun-cli/commit/dcda434))
+- fix(claude): /design works in Claude Desktop, and a schedule's times are on its own clock (FOL-824) ([313cad8](https://github.com/foldrun-io/foldrun-cli/commit/313cad8))
+- fix(cloud): the folders that hold drives are refused too (FOL-824) ([c7c7d42](https://github.com/foldrun-io/foldrun-cli/commit/c7c7d42))
+- fix(cloud): settings in anybody's home stay out, and /teleport names the folder it applies to (FOL-824) ([48f01fe](https://github.com/foldrun-io/foldrun-cli/commit/48f01fe))
+- fix(cloud): other people's homes, linked key folders and Terraform state stay out (FOL-824) ([38650ed](https://github.com/foldrun-io/foldrun-cli/commit/38650ed))
+- fix(cloud): PuTTY and DER keys, and a Windows home's settings seen from WSL, stay out (FOL-824) ([9a47cde](https://github.com/foldrun-io/foldrun-cli/commit/9a47cde))
+- test(gateway): the PowerShell hook test does not depend on this computer's git (FOL-824) ([af5ebb5](https://github.com/foldrun-io/foldrun-cli/commit/af5ebb5))
+- fix(cloud): keys of any case and settings folders stay out; Windows hooks name PowerShell without Git Bash (FOL-824) ([349c434](https://github.com/foldrun-io/foldrun-cli/commit/349c434))
+- fix(cloud): a plain folder's mixed line endings go as they are, and gpg keys stay out (FOL-824) ([78df28b](https://github.com/foldrun-io/foldrun-cli/commit/78df28b))
+- feat(cloud): /cloud works in a folder that is not a git repository (FOL-824) ([a7f33f9](https://github.com/foldrun-io/foldrun-cli/commit/a7f33f9))
+
+### billing
+
+- say the balance is not shown to a key limited to some projects [skip ci] ([f8c5e36](https://github.com/foldrun-io/foldrun-cli/commit/f8c5e36))
+
+### cli
+
+- an install that took over a dead lock leaves no file of it ([f1c590d](https://github.com/foldrun-io/foldrun-cli/commit/f1c590d))
+- what the move needs at a start is one call; foldrun's own command carries no marks ([ec6c411](https://github.com/foldrun-io/foldrun-cli/commit/ec6c411))
+- the second review of the two packages: whose account, one install at a time, koder's version ([f0d4ca7](https://github.com/foldrun-io/foldrun-cli/commit/f0d4ca7))
+- the review's findings on the two packages ([80a2a59](https://github.com/foldrun-io/foldrun-cli/commit/80a2a59))
+- a new folder and check's findings say the package's own command ([bb2da26](https://github.com/foldrun-io/foldrun-cli/commit/bb2da26))
+- two packages, foldrun and cloudagent, from one source ([4ab086d](https://github.com/foldrun-io/foldrun-cli/commit/4ab086d))
+
+### deps
+
+- @foldrun/core 100.5.0; the terminal tests and the Windows check know the new names ([01d0bf1](https://github.com/foldrun-io/foldrun-cli/commit/01d0bf1))
+
+### docs copy
+
+- What's new, Ask AI, deleting a project [skip ci] ([a2dd7d0](https://github.com/foldrun-io/foldrun-cli/commit/a2dd7d0))
+- the welcome gift is 100 credits [skip ci] ([90542c5](https://github.com/foldrun-io/foldrun-cli/commit/90542c5))
+
+### Help snapshot
+
+- changelog's new line [skip ci] ([e914d7f](https://github.com/foldrun-io/foldrun-cli/commit/e914d7f))
+
+### old-package
+
+- settings that cannot be read may still start it, so it stays ([31d797c](https://github.com/foldrun-io/foldrun-cli/commit/31d797c))
+- npm and process lines as Windows writes them ([2221389](https://github.com/foldrun-io/foldrun-cli/commit/2221389))
+
+### test
+
+- the sandbox's temp folder is FOLDRUN_SANDBOX_TMP outside it ([4a621f6](https://github.com/foldrun-io/foldrun-cli/commit/4a621f6))
+
+### The name koder is retired
+
+- the command is cloudagent, foldrun's stays foldrun code ([db9e1e1](https://github.com/foldrun-io/foldrun-cli/commit/db9e1e1))
+
+### The old koder package stays
+
+- src/old-package.mjs taken out ([9fadb8d](https://github.com/foldrun-io/foldrun-cli/commit/9fadb8d))
+
 ## [87.0.1] — 2026-12-28
 
 - fix(git): only this repository's address ([63efedf](https://github.com/foldrun-io/foldrun-cli/commit/63efedf))
