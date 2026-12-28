@@ -854,3 +854,59 @@ test("a name a person chose is printed as it is in foldrun's words too: an accou
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("the setup's last step takes the old koder package out by npm, once nothing needs it; the word koder goes on; anything in doubt stays", unix, async () => {
+  const home = tmp();
+  const prefix = path.join(home, "npm"), old = inPrefix(prefix, "foldrun"), bin = path.join(prefix, "bin"), H = path.join(home, "home");
+  try {
+    const root = packageAt(inPrefix(prefix, "cloudagent"), "cloudagent");
+    link(prefix, "cloudagent", CA_BINS);
+    const put = (bundle = true) => {
+      fs.rmSync(old, { recursive: true, force: true });
+      packageAt(old, "foldrun", "87.0.1", { foldrun: "bin/foldrun.mjs", koder: "bin/koder.mjs" });
+      if (bundle) fs.writeFileSync(path.join(old, "koder-bundle.json"), JSON.stringify({ bundle: true, version: "87.0.1" }));
+      for (const c of ["foldrun", "koder"]) fs.rmSync(path.join(bin, c), { force: true });
+      link(prefix, "foldrun", { foldrun: "bin/foldrun.mjs" });
+      link(prefix, "cloudagent", { koder: "bin/koder.mjs" }); // as place() leaves it
+    };
+    fs.mkdirSync(path.join(H, ".foldrun"), { recursive: true });
+    fs.mkdirSync(path.join(H, ".claude"));
+    const site = path.join(H, ".foldrun", "site.cloudagent.json");
+    const saved = JSON.stringify({ site: "cloudagent.ir", by: "installer" });
+    fs.writeFileSync(site, saved);
+    const mine = { ".claude/CLAUDE.md": "mine", ".foldrun/credentials.json": "{}", ".koder/a": "mine", ".cloudagent/a": "mine", ".npmrc": `prefix=${prefix}\n` };
+    for (const [f, t] of Object.entries(mine)) { fs.mkdirSync(path.dirname(path.join(H, f)), { recursive: true }); fs.writeFileSync(path.join(H, f), t); }
+    const env = { PATH: `${bin}:${process.env.PATH}`, HOME: H, FOLDRUN_HOME: path.join(H, ".foldrun"), TMPDIR: home, NO_COLOR: "1", npm_config_cache: path.join(home, "cache") };
+    const step = () => { const r = spawnSync(process.execPath, [path.join(root, "src/old-package.mjs")], { encoding: "utf8", env, cwd: home }); assert.equal(r.status, 0, r.stderr); return (r.stdout + r.stderr).trim(); };
+    const stays = (why: RegExp) => { const o = step(); assert.match(o, why); assert.doesNotMatch(o, /Removed/); assert.ok(fs.existsSync(path.join(old, "package.json"))); assert.ok(fs.existsSync(path.join(bin, "foldrun"))); };
+
+    // npm's own foldrun is foldrun.io's; a computer that is not CloudAgent's is not looked at.
+    put(false); assert.equal(step(), ""); assert.ok(fs.existsSync(old));
+    put(); fs.rmSync(site); assert.equal(step(), ""); assert.ok(fs.existsSync(old)); fs.writeFileSync(site, saved);
+    // Settings that start it: its path, or the foldrun command that goes with it (a person's own entry is not renamed).
+    const servers = path.join(H, ".claude.json");
+    for (const s of [{ command: "node", args: [path.join(old, "bin/foldrun.mjs"), "mcp"] }, { command: "foldrun", args: ["mcp", "--mine"] }, { command: "cmd", args: ["/c", "foldrun", "mcp", "--mine"] }]) {
+      fs.writeFileSync(servers, JSON.stringify({ mcpServers: { mine: s } }));
+      stays(/was left where it is \(.*\): .*\.claude\.json still starts it/);
+    }
+    // One of ours is given its new name first, and does not hold it.
+    fs.writeFileSync(servers, JSON.stringify({ projects: { "/x/foldrun": {} }, mcpServers: { koder: { command: process.execPath, args: [path.join(old, "bin/koder.mjs"), "mcp"] } } }));
+    // A session that runs from it is not stopped.
+    const open = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(old, "bin/koder.mjs")], { stdio: "ignore" });
+    await once(open, "spawn");
+    try { stays(/still open\. Close it and run this setup again/); assert.equal(open.exitCode, null); } finally { open.kill("SIGKILL"); await once(open, "exit"); }
+    // cloudagent has to answer.
+    const main = path.join(root, "bin/cloudagent.mjs"), was = fs.readFileSync(main);
+    fs.writeFileSync(main, "process.exit(1)"); stays(/cloudagent does not answer/); fs.writeFileSync(main, was);
+
+    assert.match(step(), /^Removed the old koder package 87\.0\.1 \(.*\/node_modules\/foldrun\)\. The word koder still starts cloudagent\.$/);
+    assert.ok(!fs.existsSync(old));
+    assert.throws(() => fs.lstatSync(path.join(bin, "foldrun")));
+    for (const c of ["cloudagent", "koder"]) assert.equal(spawnSync(path.join(bin, c), ["--version"], { encoding: "utf8", env: { ...env, FOLDRUN_NO_AUTO_UPDATE: "1" } }).stdout.trim(), `cloudagent ${pkg.version}`, c);
+    assert.match(fs.readFileSync(servers, "utf8"), /cloudagent\/bin\/cloudagent\.mjs/);
+    for (const [f, t] of Object.entries(mine)) assert.equal(fs.readFileSync(path.join(H, f), "utf8"), t, f);
+    assert.equal(step(), "", "again: nothing more");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
