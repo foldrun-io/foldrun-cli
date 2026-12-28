@@ -36145,7 +36145,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (verb === "check" || !(r.did === "updated" || (r.did === "current" && ready?.ready))) {
           const said = {
             busy: "an update is already running — try again in a minute",
-            blocked: bundleHeldBack(CLI_VERSION, r.latest),
+            blocked: ready?.ready ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : bundleHeldBack(CLI_VERSION, r.latest),
             unreachable: `${sayData(sourceName())} could not be asked for the latest foldrun: ${sayData(String(r.error ?? ""))}`,
             current: ready?.ready ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : r.staged ? notOnBun(r) : `foldrun ${r.running ?? CLI_VERSION} is the latest`,
             available: `foldrun ${r.latest} is out (this is ${CLI_VERSION})${r.major ? " — a major version" : ""}: /update now takes it`,
