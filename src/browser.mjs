@@ -28,6 +28,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { tryFileLock } from "./credentials.mjs";
 import { otherListeners } from "./code-trace.mjs";
+import { keepStreamLiteral } from "./brand-words.mjs";
 
 /** When browse.mjs names no version (an older gallery), the runner image's. */
 export const PLAYWRIGHT_FALLBACK = "1.63.0";
@@ -1553,7 +1554,7 @@ export async function browserCmd(positional, flags, deps) {
       if (arg !== undefined && !/^https?:\/\//i.test(arg)) throw new Error("`foldrun browser open [https://…]` — a web address, or none for an empty window");
       const r = await runBrowse(ctx, ["--live", "true", ...(arg ? ["--url", arg] : []), "--mode", "meta"]);
       if (r.code !== 0) { console.error(shapeOutput(r)); return 1; }
-      console.log(`\n  ${c.green("✓")} the foldrun Chrome window is open${arg ? ` on ${arg}` : ""}`);
+      console.log(`\n  ${c.green("✓")} the foldrun Chrome window is open${arg ? ` on ${keepStreamLiteral(arg)}` : ""}`);
       console.log(`  ${c.dim("sign in to the sites you want Claude to use — the logins stay in its profile; close the window when you are done, or leave it")}\n`);
       return 0;
     }

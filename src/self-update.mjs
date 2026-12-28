@@ -416,8 +416,10 @@ export const notOnBun = (r) =>
     ? `foldrun ${r.running} runs here; ${r.staged} is staged but ${NEEDS_NODE} ${r.needsNode} (this computer runs ${process.version}) — switch to a Node that meets it`
     : `foldrun ${r.running} runs here; ${r.staged} is staged but does not run on Bun (npm's latest: ${r.latest}) — ${bunInstall(String(r.running))}`;
 
-/** @param {string | undefined} offered @param {string | undefined} platform */
-export const bundleHeldBack = (offered, platform) => `the site's bundle (${offered}) is held back by the platform's CLI version (${platform})`;
+/** The site offers a release the service does not support yet: held on purpose (18 Dec 2026, a CLI ahead of its service
+ *  did not start). To the person that is no fault of theirs, and nothing for them to do.
+ *  @param {string} running @param {string | undefined} offered */
+export const bundleHeldBack = (running, offered) => `foldrun ${running} is the newest version for your account now, so there is nothing to do${!offered || !semverNewer(offered, running) ? "" : ` (${offered} comes when the service is ready for it)`}`;
 
 /** stage()'s reason when a release does not say it runs on Bun: the messages then name one that does (bunInstall). */
 export const NOT_ON_BUN = "does not run on Bun";

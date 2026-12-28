@@ -287,7 +287,7 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
   const r = checkAndUpdate({ current, install: !check, major: true });
   const say = {
     busy: "an update is already running — try again in a minute",
-    blocked: bundleHeldBack(r.latest, r.platform),
+    blocked: bundleHeldBack(current, r.latest),
     unreachable: `${sourceName()} could not be asked for the latest foldrun: ${r.error ?? ""}`,
     current: r.staged ? notOnBun(/** @type {any} */ (r)) : r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; ${sourceName()}'s latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
     available: `foldrun ${r.latest} is out (this is ${current})${r.major ? " — a major version" : ""}: foldrun update takes it`,

@@ -177,7 +177,7 @@ test("the cap probe requires HTTPS off loopback and resolves the saved dashboard
   }
 });
 
-test("update --check reports a site bundle held back by the platform's CLI version", unix, (t) => {
+test("update --check says plainly that a held site bundle leaves nothing to do", unix, (t) => {
   const preload = versionPreload(t);
   const root = path.dirname(preload);
   const source = "https://cloudagent.ir/koder";
@@ -199,8 +199,8 @@ test("update --check reports a site bundle held back by the platform's CLI versi
   for (const args of [["update", "--check"], ["update"]]) {
     const r = spawnSync(process.execPath, [path.join(installed, "bin", "foldrun.mjs"), ...args], { env, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /the site's bundle \(27\.3\.0\) is held back by the platform's CLI version \(27\.2\.0\)/);
-    assert.doesNotMatch(r.stdout, /latest/);
+    assert.match(r.stdout, /27\.1\.0 is the newest version for your account now, so there is nothing to do \(27\.3\.0 comes when the service is ready for it\)/);
+    assert.doesNotMatch(r.stdout, /latest|platform|bundle/);
   }
   assert.deepEqual(n.calls(), []);
   assert.equal(activeBin("27.1.0", env, installed), null);
