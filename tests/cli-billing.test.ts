@@ -31,6 +31,19 @@ test("billing leads with the balance and the ledger under it", async () => {
   assert.doesNotMatch(r.out, /wallet is empty/);
 });
 
+test("a key limited to some projects is told the balance is not shown, never zero (28 Dec 2026)", async () => {
+  const notices = ["the wallet is empty — new runs are refused until it is topped up"];
+  const s = await serve({ "/v1/billing": () => ({ enabled: true, creditsPerUsd: 100, entries: [], notices }), "/v1/billing/wallet": () => ({ enabled: true, summary: { warnBelowUsd: 5, daysLeft: null, emptyOn: null } }) });
+  const r = await at(s.url, "billing");
+  const w = await at(s.url, "billing", "wallet");
+  s.close();
+  for (const x of [r, w]) {
+    assert.equal(x.code, 0, x.out);
+    assert.match(x.out, /credits\s+not shown to a key limited to some projects/);
+  }
+  assert.match(r.out, /new runs are refused/);
+});
+
 test("what the platform says the account should hear is printed, in its words", async () => {
   const notices = ["the wallet is empty — new runs are refused until it is topped up", "models, compute are waived for this account — those parts of each charge are $0"];
   const s = await serve({ "/v1/billing": () => ({ enabled: true, balanceUsd: -376.886539, entries, notices }) });
