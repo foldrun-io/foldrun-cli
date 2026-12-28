@@ -68,7 +68,7 @@
 //   foldrun a2a   <verb>    ls / publish / unpublish / card / call / status / cancel — flows served to outside agents (A2A 1.0)
 //   foldrun library <verb>  ls / cat / put / new / rm — the account's shared shelf on the platform
 //   foldrun find  <words>   search the account the way the dashboard's ⌘K does
-//   foldrun changelog       what each release of the platform changed
+//   foldrun changelog       what is new on the platform
 //   foldrun preferences     your own settings on the platform — the theme
 //
 // `check` is the one to run in CI: it catches the mistakes that otherwise only
@@ -298,7 +298,7 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
   const r = checkAndUpdate({ current, install: !check, major: true });
   const say = {
     busy: "an update is already running — try again in a minute",
-    blocked: bundleHeldBack(r.latest, r.platform),
+    blocked: bundleHeldBack(current, r.latest),
     unreachable: `${sourceName()} could not be asked for the latest foldrun: ${r.error ?? ""}`,
     current: r.staged ? notOnBun(/** @type {any} */ (r)) : r.running && r.running !== r.latest ? `foldrun ${r.running} runs here; ${sourceName()}'s latest is ${r.latest}, not newer` : `foldrun ${r.running ?? current} is the latest`,
     available: `foldrun ${r.latest} is out (this is ${current})${r.major ? " — a major version" : ""}: foldrun update takes it`,
@@ -575,7 +575,7 @@ const HELP = `foldrun — agents are just folders
   foldrun open [page]       the dashboard for this project, in the browser
   foldrun api spec          the platform's OpenAPI 3.1 document (GET /v1/openapi.json) — stdout, or --out <file>; --asyncapi: every webhook it sends, as AsyncAPI 3.0 (GET /v1/asyncapi.json)
   foldrun api version       the API version this organization's requests get, the versions served, the rate limits, your last 30 days by version and any deprecated route you still call — also pin <YYYY-MM-DD>, unpin (admin; --json)
-  foldrun changelog         the platform's release notes, newest first: features, fixes, docs — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
+  foldrun changelog         what is new on the platform and what was fixed, newest first — and the API's versions, breaking changes and deprecations (--limit <n>, --json)
   foldrun version           this CLI's version, its core's, and the platform's: release, API version, component shas — warns when the platform ships a newer CLI (--json)
 
 Signing in

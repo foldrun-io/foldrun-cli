@@ -705,16 +705,17 @@ test("preferences shows and sets the theme", async () => {
   assert.deepEqual(writes(s).map((w) => w.body), [{ theme: "dark" }]);
 });
 
-test("changelog prints each release's notes; find prints ranked hits", async () => {
+test("changelog prints the notes written for customers, never a commit subject; find prints ranked hits", async () => {
   const s = await serve({
-    "/v1/changelog": (_b, q) => ({ version: "v2026.10.02.1", limit: q.get("limit"), releases: [{ version: "v2026.10.02.1", released_at: "2026-10-02T00:00:00Z", previous: null, components: {}, notes: { features: [{ subject: "canvas paste" }], fixes: ["a fix"], docs: [], other: [] } }] }),
+    "/v1/changelog": (_b, q) => ({ version: "v2026.10.02.1", limit: q.get("limit"), notes: [{ id: "2026-10-02-paste", date: "2026-10-02", kind: "new", title: "Copy and paste steps", text: "Copy a step in one flow and paste it in another.", link: "flows" }], releases: [{ version: "v2026.10.02.1", released_at: "2026-10-02T00:00:00Z", previous: null, components: {}, notes: { features: [{ subject: "canvas paste" }], fixes: ["a fix"], docs: [], other: [] } }] }),
     "/v1/organization/search": (_b, q) => ({ hits: q.get("q") === "digest" ? [{ kind: "flow", title: "digest", subtitle: "schedule · 0 9 * * 1", workspace: "blog-desk", href: "/x" }, { kind: "run", title: "run-9", subtitle: "digest — good", workspace: "blog-desk", status: "completed", href: "/y" }] : [] }),
   });
   const cl = await at(s.url, "changelog", "--limit", "3");
   const f = await at(s.url, "find", "digest");
   const none = await at(s.url, "find", "zzz");
   s.close();
-  assert.match(cl.out, /v2026\.10\.02\.1\s+← running[\s\S]*features[\s\S]*canvas paste[\s\S]*fixes[\s\S]*a fix/);
+  assert.match(cl.out, /Copy and paste steps\s+new · 2026-10-02\n\s+Copy a step in one flow and paste it in another\.[\s\S]*runs v2026\.10\.02\.1/);
+  assert.doesNotMatch(cl.out, /canvas paste|a fix/, "a release's lines were commit subjects on older platforms");
   assert.equal(s.seen.find((x) => x.url === "/v1/changelog")!.query.get("limit"), "3");
   assert.match(f.out, /flow\s+digest\s+blog-desk · schedule/);
   assert.match(f.out, /run\s+run-9 completed/);
@@ -730,7 +731,7 @@ test("find on a platform from before FOL-518: /v1/organization/search answers 40
   assert.deepEqual(s.seen.map((x) => x.url), ["/v1/organization/search", "/v1/version", "/v1/search"]);
 });
 
-test("changelog leads with the API: its version, breaking changes by version, deprecations; quiet when none", async () => {
+test("changelog says the API's version, breaking changes by version, deprecations; quiet when none", async () => {
   const api = {
     current: "2027-01-15",
     supportMonths: 12,
@@ -745,7 +746,7 @@ test("changelog leads with the API: its version, breaking changes by version, de
   const quiet = await serve({ "/v1/changelog": () => ({ version: "v1", api: { current: "2026-10-01", supportMonths: 12, versions: [{ version: "2026-10-01", changes: [] }], deprecations: [] }, releases: [] }) });
   const q = await at(quiet.url, "changelog");
   quiet.close();
-  assert.match(q.out, /API 2026-10-01[\s\S]*nothing existing code would break on, and nothing deprecated/);
+  assert.match(q.out, /nothing new to show yet[\s\S]*API 2026-10-01[\s\S]*nothing existing code would break on, and nothing deprecated/);
 });
 
 test("projects demo POSTs { demo: true }", async () => {

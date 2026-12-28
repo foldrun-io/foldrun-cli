@@ -5,7 +5,8 @@ foldrun works, or describe what you want built. It writes agents, flows,
 tools and skills for a project and shows each one as a diff, checked, for
 you to save.
 
-Open it with **Ask AI** at the bottom right. **Draft with AI** on the Flows
+Open it with **Ask AI**: at the bottom right on a large screen, in the top bar
+on a tablet, at the bottom on a phone. **Draft with AI** on the Flows
 page opens it too, with "Draft a flow that" ready to finish.
 
 Inside a project it works in that project. Anywhere else, such as the

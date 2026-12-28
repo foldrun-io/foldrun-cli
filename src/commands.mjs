@@ -9462,15 +9462,36 @@ function claudeRefresh(now = Date.now()) {
   return { dir, file, r, newer, stale, runs };
 }
 
-/** From the status line: the refresh runs by itself, since Claude Code shows the line only once this program has ended. */
-function startClaudeRefresh() {
+/** From the status line, or Desktop's MCP server: the refresh runs by itself, since Claude Code shows the line only once this program has ended. */
+function startClaudeRefresh(by = "") {
   try {
     const due = claudeRefresh();
-    if (!due || !refreshDue(due.dir, CLI_VERSION)) return;
-    const child = spawn(process.execPath, [process.argv[1], "gateway", "status-line"], { detached: true, windowsHide: true, stdio: "ignore", env: { ...process.env, FOLDRUN_GATEWAY_JOB: "refresh" } });
+    // `by`: Desktop's server keeps its own clock and hands no key over, so the model rows stay the status line's (Codex).
+    if (!due || !refreshDue(due.dir, CLI_VERSION, Date.now(), by)) return;
+    const child = spawn(process.execPath, [process.argv[1], "gateway", "status-line"], { detached: true, windowsHide: true, stdio: "ignore", env: { ...process.env, ...(by ? { ANTHROPIC_AUTH_TOKEN: "" } : {}), FOLDRUN_GATEWAY_JOB: "refresh" } });
     child.on("error", () => {});
     child.unref();
   } catch { /* a later draw tries again */ }
+}
+
+/**
+ * From the MCP server Claude Desktop starts as it opens: Desktop draws no status line and has no terminal, so a
+ * person who uses only Desktop got neither a new version nor its commands (28 Dec 2026, FOL-824). Known by the name
+ * it gives itself ("claude-desktop-3p" with our setup; it hands over no variable of its own): another app's or a
+ * script's server updates nothing (Codex). Only where our setup wrote Claude Code's settings and they are still
+ * ours. The model rows need the key Claude Code hands the status line, so a day's age alone starts nothing here.
+ * Never in the way of the app.
+ */
+function keepDesktopCurrent(/** @type {unknown} */ app) {
+  if (app !== "claude-desktop-3p" && app !== "claude-desktop") return;
+  try {
+    const dir = credentialsDir();
+    const file = claudeSettingsPath(process.env);
+    const r = readOwnership(dir);
+    if (!r || r.settings !== path.resolve(file) || !ownedBy(dir, file, JSON.parse(fs.readFileSync(file, "utf8")))) return;
+    if (r.commands !== CLI_VERSION) startClaudeRefresh("desktop");
+    sessionCheck(CLI_VERSION, { tty: true });
+  } catch { /* the next start tries again */ }
 }
 
 /** In the record of what koder put in Claude Code, beside the commands' names. */
@@ -13774,6 +13795,8 @@ function printWallet(body, state, plan) {
   if (claude) console.log(`    ${c.dim(claude)}`);
 }
 
+const BALANCE_HIDDEN = "not shown to a key limited to some projects";
+
 async function billingCmd(flags) {
   const url = platformFor(flags, "billing");
   const body = await remoteCall(url, flags, "/v1/billing");
@@ -13785,10 +13808,13 @@ async function billingCmd(flags) {
   const usd = (/** @type {unknown} */ n) => (rate ? moneyAt(Number(n ?? 0), rate) : fmtUsd(Number(n ?? 0), 2));
 
   const credits = typeof body.paysFrom?.creditsUsd === "number" ? body.paysFrom.creditsUsd : balance;
+  // A key limited to some projects is not shown what is left (28 Dec 2026): never print that as zero.
+  const hidden = body.enabled === true && body.balanceUsd == null;
   // One wallet (24 Dec 2026): one balance, its parts and who pays now, as the platform sends them.
   const state = walletStateOf(body.walletState);
   const account = body.enabled ? await remoteCall(url, flags, "/v1/billing/coding-plan").catch(() => null) : null;
   if (state) printWallet(body, state, account?.plan);
+  else if (hidden) console.log(`\n  ${c.bold("credits")} ${c.dim(BALANCE_HIDDEN)}`);
   else {
     console.log(`\n  ${credits > 0 ? c.green("✓") : c.red("✗")} credits ${c.bold(usd(credits))}  ${c.dim(body.enabled ? "billing on" : "billing off — nothing is charged on this install")}`);
     const ends = endsSaid(body.topUps);
@@ -16574,6 +16600,7 @@ async function mcpCmd(positional, flags) {
     }
     const id = msg && typeof msg === "object" && !Array.isArray(msg) ? msg.id : undefined;
     const isRequest = id !== undefined && typeof msg?.method === "string";
+    if (isRequest && msg.method === "initialize") keepDesktopCurrent(msg.params?.clientInfo?.name);
     if (webTools) {
       if (Array.isArray(msg)) return fail(null, -32600, "one JSON-RPC message per line, not a batch");
       if (msg?.method === "notifications/cancelled") return browsing.get(msg.params?.requestId)?.abort();
@@ -36170,7 +36197,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         if (verb === "check" || !(r.did === "updated" || (r.did === "current" && ready?.ready))) {
           const said = {
             busy: "an update is already running — try again in a minute",
-            blocked: bundleHeldBack(r.latest, r.platform),
+            blocked: ready?.ready && !(r.platform && semverNewer(ready.version, r.platform)) ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : bundleHeldBack(CLI_VERSION, r.latest),
             unreachable: `${sayData(sourceName())} could not be asked for the latest foldrun: ${sayData(String(r.error ?? ""))}`,
             current: ready?.ready ? `foldrun ${ready.version} is installed and ready — /update restart uses it` : r.staged ? notOnBun(r) : `foldrun ${r.running ?? CLI_VERSION} is the latest`,
             available: `foldrun ${r.latest} is out (this is ${CLI_VERSION})${r.major ? " — a major version" : ""}: /update now takes it`,
@@ -40526,7 +40553,7 @@ async function billingVerbCmd(positional, flags) {
         const per = w.creditsPerUsd > 0 ? w.creditsPerUsd : Number(prices?.creditUsd) > 0 ? 1 / Number(prices.creditUsd) : null;
         usd = (n) => moneyAt(Number(n ?? 0), per);
       } else {
-        console.log(`\n  ${c.bold("credits")}  ${usd(s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
+        console.log(`\n  ${c.bold("credits")}  ${s.balanceUsd == null ? c.dim(BALANCE_HIDDEN) : usd(s.balanceUsd)}  ${c.dim(w.enabled ? "billing on" : "billing off")}`);
         const ends = endsSaid(w.topUps);
         for (const line of ends.length ? ends : welcomeCreditLines(s.welcomeCredits, w.creditsPerUsd)) console.log(`  ${line}`);
       }
@@ -43013,7 +43040,7 @@ async function billingPlansCmd(verb, arg, flags) {
     const total = sub.balanceUsd ?? sub.wallet?.totalUsd;
     const e = sub.entitlement;
     // An exempt account is not charged: it is not told the wallet pays (Codex).
-    console.log(`\n  ${c.bold("pay as you go")}  ${c.dim(e?.kind === "exempt" ? `credits ${usd(total)}` : `every model, tool and run is paid from credits (${usd(total)})`)}`);
+    console.log(`\n  ${c.bold("pay as you go")}  ${c.dim(e?.kind === "exempt" ? `credits ${total == null ? BALANCE_HIDDEN : usd(total)}` : `every model, tool and run is paid from credits${total == null ? "" : ` (${usd(total)})`}`)}`);
     const x = sub.extraUsage;
     if (e?.kind === "active") {
       const sums = x && typeof x.spentUsd === "number" ? ` ${c.dim(`· ${usd(x.spentUsd)} spent, ${usd(x.heldUsd ?? 0)} held this month`)}` : "";
@@ -43049,7 +43076,7 @@ async function billingPlansCmd(verb, arg, flags) {
       for (const p of terms) console.log(`  ${mine?.plan === p.id ? c.green("●") : c.dim("○")} ${c.bold(pad(name(p.id), 8))} ${pad(`${usd(p.priceUsd).replace(/\.00$/, "")}/30 days`, 15)} ${c.dim(planInCredits(p))}`);
       console.log(`  ${c.dim("past a plan's limit, top-ups pay at the standard price")}`);
     } else {
-    console.log(`\n  ${c.bold("subscription")}  ${c.dim(`subscription credit for Claude on /v1/messages · credits ${usd(sub.balanceUsd)}`)}`);
+    console.log(`\n  ${c.bold("subscription")}  ${c.dim(`subscription credit for Claude on /v1/messages${sub.balanceUsd == null ? "" : ` · credits ${usd(sub.balanceUsd)}`}`)}`);
     for (const id of SIZES) {
       // A platform from before Starter reports no price for it: not listed.
       if (!(id in (sub.prices ?? {}))) continue;
@@ -43075,7 +43102,7 @@ async function billingPlansCmd(verb, arg, flags) {
       // it lacks, or nobody yet.
       const r = sub.renewal;
       if (sold && mine.renew && r) {
-        console.log(`  ${pad("renewal", 14)} ${r.walletCovers ? `${usd(r.priceUsd)} from your wallet` : r.cardBackup ? `${usd(r.priceUsd)}: your wallet holds ${usd(sub.balanceUsd)}, your saved card pays the rest` : c.amber(`${usd(r.priceUsd)}, but your wallet holds ${usd(sub.balanceUsd)} and no card pays the rest — \`foldrun billing top-up <usd>\` before then`)}`);
+        console.log(`  ${pad("renewal", 14)} ${r.walletCovers ? `${usd(r.priceUsd)} from your wallet` : r.cardBackup ? `${usd(r.priceUsd)}: ${sub.balanceUsd == null ? "your wallet does not cover it" : `your wallet holds ${usd(sub.balanceUsd)}`}, your saved card pays the rest` : c.amber(`${usd(r.priceUsd)}, but your wallet ${sub.balanceUsd == null ? "does not cover it" : `holds ${usd(sub.balanceUsd)}`} and no card pays the rest — \`foldrun billing top-up <usd>\` before then`)}`);
       }
       // One wallet's own lines are above; these are the old terms' (subscription credit and its caps).
       const pc = state ? null : sub.allowance?.credit;
@@ -43476,36 +43503,27 @@ async function customersTracked(url, rest, flags) {
   return 0;
 }
 
-/** `foldrun changelog [--limit n]` — What's new: the API's versions, what each
- *  broke and what is deprecated, then each release and what it changed. */
+/** `foldrun changelog [--limit n]` — What's new: the notes written for
+ *  customers, newest first, then the API's versions, what each broke and what
+ *  is deprecated. A platform that sends no notes (before 28 Dec 2026) has only
+ *  its commit subjects under `releases`: they are never printed. */
 async function changelogCmd(flags) {
   const url = platformFor(flags, "changelog");
-  const limit = Number(flags.limit) > 0 ? Math.min(50, Math.floor(Number(flags.limit))) : 5;
+  const limit = Number(flags.limit) > 0 ? Math.min(50, Math.floor(Number(flags.limit))) : 10;
   const r = await remoteCall(url, flags, `/v1/changelog?limit=${limit}`);
   if (flags.json === true) {
     console.log(JSON.stringify(r, null, 2));
     return 0;
   }
+  const p = printable;
+  const notes = Array.isArray(r.notes) ? r.notes : [];
+  if (!notes.length) console.log(`\n  ${c.dim("nothing new to show yet")}`);
+  for (const n of notes) {
+    console.log(`\n  ${c.bold(p(n.title))}  ${c.dim(`${p(n.kind)} · ${p(n.date)}`)}`);
+    console.log(`    ${p(n.text)}`);
+  }
   if (r.api) apiChangelogLines(r.api);
-  const releases = r.releases ?? [];
-  if (!releases.length) {
-    console.log(`\n  ${c.dim(`no release notes on this install (it runs ${r.version ?? "an unreleased build"})`)}\n`);
-    return 0;
-  }
-  for (const rel of releases) {
-    console.log(`\n  ${c.bold(rel.version)}${rel.version === r.version ? c.green("  ← running") : ""}  ${c.dim(rel.released_at ? when(rel.released_at) : "")}`);
-    if (!rel.notes) {
-      console.log(`    ${c.dim("no notes for this one")}`);
-      continue;
-    }
-    for (const [title, key] of [["features", "features"], ["fixes", "fixes"], ["docs", "docs"], ["other", "other"]]) {
-      const lines = rel.notes[key] ?? [];
-      if (!lines.length) continue;
-      console.log(`    ${c.dim(title)}`);
-      for (const n of lines) console.log(`    · ${firstLine(typeof n === "string" ? n : n.subject ?? n.text ?? JSON.stringify(n), 110)}`);
-    }
-  }
-  console.log(`\n  ${c.dim("--limit <n> for more (up to 50) · --json for the document")}\n`);
+  console.log(`\n  ${c.dim(`the platform runs ${p(r.version ?? "an unreleased build")} · --limit <n> for more (up to 50) · --json for the document`)}\n`);
   return 0;
 }
 

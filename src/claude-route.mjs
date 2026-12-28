@@ -303,8 +303,8 @@ export const dropOwnership = (/** @type {string} */ dir) => { fs.rmSync(recordFi
 
 /** Whether to look for new commands and model rows now: noted before anything is asked, so one that is cut off, or
  *  settings that are no longer ours, are not tried again at every draw. */
-export function refreshDue(/** @type {string} */ dir, /** @type {string} */ version, now = Date.now()) {
-  const file = path.join(dir, "claude-code-refresh.json");
+export function refreshDue(/** @type {string} */ dir, /** @type {string} */ version, now = Date.now(), by = "") {
+  const file = path.join(dir, `claude-code-refresh${by && `-${by}`}.json`);
   const was = readJson(file);
   if (was?.version === version && now >= was.at && now - was.at < 900_000) return false;
   try { writePrivateJson(file, { version, at: now }); } catch { return false; }
