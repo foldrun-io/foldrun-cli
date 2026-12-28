@@ -36,6 +36,7 @@
 //   - a turn started by a script (-p) runs the hooks you said yes to; one
 //     still waiting is not run, and the script is told on stderr.
 
+import { agentName } from "./package.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -59,7 +60,7 @@ const SETTINGS_MAX = 1024 * 1024;
 /** How many times in a row a Stop hook may send the agent on before the reply stands. */
 export const STOP_ROUNDS = 3;
 /** The session's own keys: never handed to a hook (the same names code-mcp.mjs keeps back). */
-const OWN_KEYS = /^(ANTHROPIC_|CLAUDE_CODE_)|^FOLDRUN_.*(KEY|TOKEN|SECRET)/;
+const OWN_KEYS = /^(ANTHROPIC_|CLAUDE_CODE_)|^(FOLDRUN|KODER|CLOUDAGENT)_.*(KEY|TOKEN|SECRET)/;
 
 const sha = (/** @type {string | Buffer} */ x) => crypto.createHash("sha256").update(x).digest("hex");
 
@@ -230,15 +231,15 @@ function unwrap(/** @type {string[]} */ w) {
     else if (spec.arg.includes(x)) w.splice(0, 2);
     else if (spec.flag.includes(x)) w.shift();
     else if (!x.startsWith("--") && spec.arg.some((a) => a.length === 2 && x.startsWith(a))) w.shift(); // -oL, -n5, -sKILL
-    else return `it runs ${name} ${x}, an option koder cannot read, so it cannot tell which file runs`;
+    else return `it runs ${name} ${x}, an option ${agentName()} cannot read, so it cannot tell which file runs`;
   }
   if (spec.duration) {
-    if (!/^\d+(?:\.\d+)?[smhd]?$/.test(w[0] ?? "")) return `it runs ${name} without a time koder can read, so it cannot tell which file runs`;
+    if (!/^\d+(?:\.\d+)?[smhd]?$/.test(w[0] ?? "")) return `it runs ${name} without a time ${agentName()} can read, so it cannot tell which file runs`;
     w.shift();
   }
   if (!w.length) return `it runs ${name} with nothing after it`;
   // Refused whatever follows: a nested shell or a second wrapper would look its own programs up on that PATH (Codex r13).
-  if (clears) return `it clears PATH with env (-i, -u PATH), so koder cannot tell which file runs; drop that option`;
+  if (clears) return `it clears PATH with env (-i, -u PATH), so ${agentName()} cannot tell which file runs; drop that option`;
   return null;
 }
 
@@ -282,10 +283,10 @@ function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /**
   /** A part before changed folder (cd, pushd): a relative path after it is read from where no one can tell here. */
   // A nested shell after a cd starts where that cd left it, which no one can tell here (Codex r9).
   let moved = movedBefore;
-  if (runsInsideQuotes(command)) return { problem: "it runs a command inside double quotes ($( … ) or a backtick), so koder cannot tell which file runs; call the helper as a part of its own" };
+  if (runsInsideQuotes(command)) return { problem: `it runs a command inside double quotes ($( … ) or a backtick), so ${agentName()} cannot tell which file runs; call the helper as a part of its own` };
   for (const raw of commandParts(command.replace(/\$\{?CLAUDE_PROJECT_DIR\}?|\$\{?FOLDRUN_PROJECT_DIR\}?/g, dir))) {
     // A PATH set in the command changes which file a bare name runs, which the lookup here cannot follow (Codex r8).
-    if (setsPath(raw)) return { problem: "it sets PATH, which changes which program runs, so koder cannot tell which file runs; name the program by its full path" };
+    if (setsPath(raw)) return { problem: `it sets PATH, which changes which program runs, so ${agentName()} cannot tell which file runs; name the program by its full path` };
     const w = raw.filter((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x));
     if (!w.length) continue;
     // A shell keyword is not a program: the word after it is (`if ./check.sh; then …`); a loop's or case's own line runs nothing.
@@ -297,7 +298,7 @@ function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /**
     }
     // What the shell runs when the first word hands it on: `env x`, `exec x`, `nohup x`, `command x` run x; `. x` and
     // `source x` read x; `eval` and the like build the command at run time, so no file can be named ahead (Codex).
-    if (/^(?:eval|xargs|sudo|doas|su|watch|parallel)$/.test(path.basename(w[0]))) return { problem: `it runs its command through ${w[0]}, so koder cannot tell which file runs` };
+    if (/^(?:eval|xargs|sudo|doas|su|watch|parallel)$/.test(path.basename(w[0]))) return { problem: `it runs its command through ${w[0]}, so ${agentName()} cannot tell which file runs` };
     while (w.length > 1 && Object.hasOwn(WRAPPERS, path.basename(w[0]))) {
       const left = unwrap(w);
       if (typeof left === "string") return { problem: left };
@@ -327,11 +328,11 @@ function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /**
     // so no file can be fingerprinted for it (Codex).
     const home = String(env.HOME ?? os.homedir());
     const w0 = w00.replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/g, home);
-    if (/[$`]/.test(w0)) return { problem: `it names what runs with ${w0.match(/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$\(|`/)?.[0] ?? "$"}, which the shell fills in when it runs, so koder cannot tell which file runs` };
+    if (/[$`]/.test(w0)) return { problem: `it names what runs with ${w0.match(/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$\(|`/)?.[0] ?? "$"}, which the shell fills in when it runs, so ${agentName()} cannot tell which file runs` };
     const w = w0.startsWith("~/") ? path.join(os.homedir(), w0.slice(2)) : w0;
     // Which file a relative path names after a cd is the shell's to know: such a hook cannot be said yes to (Codex).
     if (after && !path.isAbsolute(w) && (script || w.includes("/"))) {
-      return { problem: `it changes folder (cd) before running ${w0}, so koder cannot tell which file runs; name it by its full path ("$CLAUDE_PROJECT_DIR/…")` };
+      return { problem: `it changes folder (cd) before running ${w0}, so ${agentName()} cannot tell which file runs; name it by its full path ("$CLAUDE_PROJECT_DIR/…")` };
     }
     // A bare program name is looked up on PATH as the hook's shell would: one found in the folder or the Claude settings
     // folder (a PATH entry like ./node_modules/.bin) is fingerprinted, one found elsewhere is the system's (Codex). A
@@ -342,11 +343,11 @@ function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /**
       const pathVar = String(env.PATH ?? process.env.PATH ?? "");
       // After a cd, a relative PATH entry (`./node_modules/.bin`, an empty one) is read from a folder no one can tell here (Codex r8).
       if (after && pathVar.split(path.delimiter).some((e) => !path.isAbsolute(e))) {
-        return { problem: `it changes folder (cd) before running ${w0}, and the PATH has a relative entry, so koder cannot tell which file runs; name it by its full path` };
+        return { problem: `it changes folder (cd) before running ${w0}, and the PATH has a relative entry, so ${agentName()} cannot tell which file runs; name it by its full path` };
       }
       const found = onPath(w, pathVar, dir);
       // Not there now: a file put on the PATH later (./node_modules/.bin) would run under this yes (Codex).
-      if (!found) return { problem: `it runs ${w0}, which is not on the PATH, so koder cannot tell which file runs` };
+      if (!found) return { problem: `it runs ${w0}, which is not on the PATH, so ${agentName()} cannot tell which file runs` };
       let realFound;
       try {
         realFound = fs.realpathSync.native(found);
@@ -366,7 +367,7 @@ function scriptsOf(/** @type {string} */ command, /** @type {string} */ dir, /**
     } catch {
       // A script given to an interpreter that is not there cannot be said yes to: what would run is unknown (Codex).
       // Nor one named by a path: a file made there later would run under this yes (Codex).
-      return { problem: `it runs ${w0}, which is not there, so koder cannot fingerprint it` };
+      return { problem: `it runs ${w0}, which is not there, so ${agentName()} cannot fingerprint it` };
     }
     const top = tops.find((t) => real === t || real.startsWith(t + path.sep));
     if (!top) continue;
@@ -438,12 +439,12 @@ export function readHooks(/** @type {string} */ dir, /** @type {NodeJS.ProcessEn
           const hook = { source, file, event, matcher, command, timeout, n, dir: fs.realpathSync.native(dir) };
           // Where it is, so `off` takes back every yes given to it, older revisions included (Codex).
           hook.place = sha(JSON.stringify([source, fs.realpathSync.native(dir), realFile, event]));
-          if (!HOOK_EVENTS.includes(/** @type {any} */ (event))) hook.problem = KNOWN_NOT_RUN.has(event) ? `koder does not run ${event} hooks yet` : `${event} is not an event koder knows`;
-          else if (h?.type !== "command") hook.problem = `only "command" hooks run in koder (this one is ${JSON.stringify(h?.type ?? null)})`;
+          if (!HOOK_EVENTS.includes(/** @type {any} */ (event))) hook.problem = KNOWN_NOT_RUN.has(event) ? `${agentName()} does not run ${event} hooks yet` : `${event} is not an event ${agentName()} knows`;
+          else if (h?.type !== "command") hook.problem = `only "command" hooks run in ${agentName()} (this one is ${JSON.stringify(h?.type ?? null)})`;
           else if (!command.trim()) hook.problem = "it names no command";
           // A hook limited by Claude Code's `if` or `once` would run on every call here: not run until koder reads them (Codex).
-          else if (h?.if !== undefined || h?.once !== undefined || h?.async === true) hook.problem = `koder does not run hooks with ${h?.if !== undefined ? "`if`" : h?.once !== undefined ? "`once`" : "`async`"} yet`;
-          else if (matcher && matcher !== "*" && !matcherOf(matcher)) hook.problem = `its matcher ${JSON.stringify(matcher)} is not a pattern koder can read`;
+          else if (h?.if !== undefined || h?.once !== undefined || h?.async === true) hook.problem = `${agentName()} does not run hooks with ${h?.if !== undefined ? "`if`" : h?.once !== undefined ? "`once`" : "`async`"} yet`;
+          else if (matcher && matcher !== "*" && !matcherOf(matcher)) hook.problem = `its matcher ${JSON.stringify(matcher)} is not a pattern ${agentName()} can read`;
           if (!hook.problem) {
             const scripts = scriptsOf(command, dir, env);
             if ("problem" in scripts) hook.problem = scripts.problem;
@@ -515,7 +516,7 @@ function changeApprovals(/** @type {(all: Record<string, any>) => void} */ chang
       } catch {
         /* gone already */
       }
-      if (Date.now() > until) throw new Error(`another koder is changing your hook approvals (${lock}); try again`);
+      if (Date.now() > until) throw new Error(`another ${agentName()} is changing your hook approvals (${lock}); try again`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
   }
@@ -765,7 +766,7 @@ export function outcomeOf(/** @type {Hook} */ h, /** @type {Awaited<ReturnType<t
   const o = j.hookSpecificOutput && typeof j.hookSpecificOutput === "object" ? j.hookSpecificOutput : {};
   if (j.decision === "block") res.block = clipText(typeof j.reason === "string" && j.reason ? j.reason : `a ${h.event} hook refused (${nameOf(h)})`);
   // "ask" wants the person asked; koder's hooks run where no one may be there to answer, so it counts as no, said so (Codex).
-  if (o.permissionDecision === "ask") res.block = clipText(`${typeof o.permissionDecisionReason === "string" && o.permissionDecisionReason ? `${o.permissionDecisionReason} — ` : ""}a ${h.event} hook asked for the person's yes (${nameOf(h)}); koder counts "ask" as no`);
+  if (o.permissionDecision === "ask") res.block = clipText(`${typeof o.permissionDecisionReason === "string" && o.permissionDecisionReason ? `${o.permissionDecisionReason} — ` : ""}a ${h.event} hook asked for the person's yes (${nameOf(h)}); ${agentName()} counts "ask" as no`);
   if (o.permissionDecision === "deny") res.block = clipText(typeof o.permissionDecisionReason === "string" && o.permissionDecisionReason ? o.permissionDecisionReason : `a ${h.event} hook refused (${nameOf(h)})`);
   if (h.event === "PreToolUse" && o.updatedInput && typeof o.updatedInput === "object" && !Array.isArray(o.updatedInput)) res.updatedInput = o.updatedInput;
   if (typeof o.additionalContext === "string" && o.additionalContext) res.context = clipText(o.additionalContext);

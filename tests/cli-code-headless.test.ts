@@ -114,7 +114,7 @@ test("-p with --output-format json: one result object on stdout, the person's li
   assert.equal(res.cost_usd, 0.02);
   assert.equal(res.applied, false);
   assert.deepEqual(tasks, ["read hello"], "-p is the task");
-  assert.match(r.err, /koder from foldrun\.io/, "the header went to stderr");
+  assert.match(r.err, /foldrun from foldrun\.io/, "the header went to stderr");
 });
 
 test("--output-format stream-json: init, the agent's calls and words as they happen, then the result — every stdout line is JSON", async () => {
@@ -426,7 +426,7 @@ test("-p on this computer with a key that is not a `foldrun login` sign-in (made
     const r = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", "-p", "hi", "--output-format", "json"]);
     assert.equal(r.code, 1, r.out + r.err);
     assert.equal(lines(r.out)[0].is_error, true);
-    assert.match(r.err, /✗ this key is not a `foldrun login` sign-in, so koder cannot call models with it — `foldrun login` signs this computer in/);
+    assert.match(r.err, /✗ this key is not a `foldrun login` sign-in, so foldrun code cannot call models with it — `foldrun login` signs this computer in/);
     assert.equal(s.seen.filter((x: any) => x.url === "/v1/messages").length, 0, "no model call");
   } finally {
     s.close();
@@ -602,8 +602,8 @@ test("koder in a script, started in the home folder that holds foldrun's sign-in
       child.on("close", (code) => resolve({ out, err, code: code ?? 1 }));
     });
     assert.notEqual(r.code, 0);
-    assert.match(r.err + r.out, /home folder, which holds foldrun's sign-in .*mkdir -p ~\/koder/);
-    assert.equal(fs.existsSync(path.join(d, "koder")), false, "a script is not moved: nothing is made");
+    assert.match(r.err + r.out, /home folder, which holds foldrun's sign-in .*mkdir -p ~\/foldrun/);
+    assert.equal(fs.existsSync(path.join(d, "foldrun")), false, "a script is not moved: nothing is made");
     assert.equal(calls, 0, "no model call");
   } finally {
     s.close();

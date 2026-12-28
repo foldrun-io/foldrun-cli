@@ -2,6 +2,7 @@
 // call through the gateway's POST /v1/browse (FOL-313; /v1/foldrun/browse before FOL-518) — the same door every app uses, with the session's
 // own key, priced per call. Never retried by itself: a call whose outcome is unknown may have run (and cost).
 
+import { agentName } from "./package.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -153,7 +154,7 @@ export async function cloudWeb(o, tool, body, signal) {
       return { text: r.results.map((/** @type {any} */ x, /** @type {number} */ i) => `${i + 1}. ${x.title ?? ""}\n   ${x.url}${x.page_age ? `\n   ${x.page_age}` : ""}${x.snippet ? `\n   ${x.snippet}` : ""}`).join("\n") || "No results.", isError: false };
     }
     if (tool === "fetch" && typeof r?.text === "string") return { text: `${r.url ?? ""}${r.title ? `\n${r.title}` : ""}\n\n${r.text}${r.truncated ? "\n\n(cut here: the page is longer; ask for more with max_chars)" : ""}`, isError: false };
-    return bad(`web_${tool} answered with something this koder cannot read; it was not repeated`);
+    return bad(`web_${tool} answered with something this ${agentName()} cannot read; it was not repeated`);
   } catch (err) {
     if (signal?.aborted) return bad("stopped");
     return bad(`web_${tool}'s answer did not arrive (${err instanceof Error ? err.message : String(err)}); it may have run, and was not repeated`);
@@ -190,7 +191,7 @@ export async function cloudCode(o, input, signal) {
     }
     if (!res.ok || j?.error) return refused(j, `code_execution failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}${res.status >= 500 && !j?.error ? "; it may have run, and was not repeated" : ""}`);
     const r = j?.result;
-    if (!r || typeof r.stdout !== "string") return bad("code_execution answered with something this koder cannot read; it was not repeated");
+    if (!r || typeof r.stdout !== "string") return bad(`code_execution answered with something this ${agentName()} cannot read; it was not repeated`);
     const parts = [`Exit code: ${r.exit_code ?? "null"} · ran ${r.seconds ?? j?.usage?.seconds ?? 0}s in the cloud`];
     parts.push(`stdout:\n${r.stdout || "(empty)"}${r.stdout_truncated ? "\n…(truncated)" : ""}`);
     if (r.stderr) parts.push(`stderr:\n${r.stderr}${r.stderr_truncated ? "\n…(truncated)" : ""}`);
@@ -243,7 +244,7 @@ export async function cloudGenerate(o, input, signal) {
     }
     if (!res.ok || j?.error) return refused(j, `generate failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}`);
     const r = j?.result;
-    if (!r || typeof r !== "object") return bad("generate answered with something this koder cannot read; it was not repeated");
+    if (!r || typeof r !== "object") return bad(`generate answered with something this ${agentName()} cannot read; it was not repeated`);
     const price = await priceWords(doFetch, base, headers, r.usd);
     if (input.quote) return { text: `Quote for ${r.name ?? input.format}: ${price} (from the person's credits). Call generate again without quote to make the file.`, isError: false };
     if (typeof r.base64 !== "string") return bad("generate did not return the file; it was not repeated");
@@ -344,7 +345,7 @@ export async function cloudDocs(o, input, signal) {
     if (!res.ok || j?.error) return refused(j, `docs failed (${j?.error?.code ?? j?.error?.type ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}`);
     const r = j?.result;
     const text = typeof r === "string" ? r : typeof r?.text === "string" ? r.text : typeof r?.content === "string" ? r.content : r ? JSON.stringify(r) : "";
-    if (!text) return bad("docs answered with nothing this koder can read; it was not repeated");
+    if (!text) return bad(`docs answered with nothing this ${agentName()} can read; it was not repeated`);
     return { text, isError: false };
   } catch (err) {
     if (signal?.aborted) return bad("stopped");
@@ -398,7 +399,7 @@ export async function cloudExtract(o, input, signal) {
     if (!res.ok || j?.error) return refused(j, `extract failed (${j?.error?.code ?? j?.error?.status ?? res.status}): ${typeof j?.error?.message === "string" ? j.error.message : `HTTP ${res.status}`}`);
     // The answer spreads the job's result at the top level: the text is `text` (or `markdown`).
     const text = typeof j?.text === "string" ? j.text : typeof j?.markdown === "string" ? j.markdown : typeof j?.result?.text === "string" ? j.result.text : "";
-    if (!text) return bad("extract answered with no text this koder can read; it was not repeated");
+    if (!text) return bad(`extract answered with no text this ${agentName()} can read; it was not repeated`);
     return { text: `${name}:\n\n${text}`, isError: false };
   } catch (err) {
     if (signal?.aborted) return bad("stopped");

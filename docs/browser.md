@@ -36,7 +36,7 @@ the reason. Reconnecting to a live page keeps that browser. See
 ### Who is driving the window
 
 The window carries a small badge in its bottom-right corner that says who
-drives it and what it is doing: `koder · code-1a2b3c4d5e6f7a8b — step 2 of 3:
+drives it and what it is doing: `foldrun code · code-1a2b3c4d5e6f7a8b — step 2 of 3:
 click @e13` while a call runs, then `done — waiting for the next step` (or
 `stopped at step 2 — waiting`). A `foldrun code` session names itself by
 its id, the one `/sessions` shows; an AI app over `foldrun browser mcp` by
@@ -193,7 +193,7 @@ crashed or was closed is started again.
 
 The window is never closed without asking (owner, 4 Dec 2026). When you
 leave a `foldrun code` session and no other session is using the window,
-koder asks whether to close it too (no is the default); otherwise it stays
+foldrun code asks whether to close it too (no is the default); otherwise it stays
 open, and `foldrun browser close` closes it. The sign-ins stay in the profile
 for the next one.
 

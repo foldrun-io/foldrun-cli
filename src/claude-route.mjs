@@ -54,7 +54,9 @@ export const STATUS_LINE_COMMAND = "koder gateway status-line";
  *  STATUS_LINE_COMMAND the next time koder writes Claude Code's settings. */
 export const OLD_STATUS_LINE_COMMAND = "foldrun gateway status-line";
 /** Whether a status line command is the one koder writes, now or before. */
-export const ourStatusLine = (/** @type {unknown} */ command) => command === STATUS_LINE_COMMAND || command === OLD_STATUS_LINE_COMMAND;
+/** The cloudagent package's (28 Dec 2026). */
+export const CLOUDAGENT_STATUS_LINE_COMMAND = "cloudagent gateway status-line";
+export const ourStatusLine = (/** @type {unknown} */ command) => command === STATUS_LINE_COMMAND || command === OLD_STATUS_LINE_COMMAND || command === CLOUDAGENT_STATUS_LINE_COMMAND;
 /** What our commands in Claude Code run (claude-commands.mjs): `koder gateway`, under the status line's own name. */
 export const gatewayExe = (/** @type {string} */ statusLine) => statusLine.replace(/ status-line$/, "");
 /** Seconds between Claude Code's runs of the status line. */
@@ -100,6 +102,12 @@ export function writeOwnership(/** @type {string} */ dir, /** @type {{ file: str
 }
 
 export const readOwnership = (/** @type {string} */ dir) => readJson(recordFile(dir));
+
+/** The commands this CLI put in Claude Code (`file`: its settings) are to be written again at the next refresh, as after an update. */
+export function refreshSoon(/** @type {string} */ dir, /** @type {string} */ file) {
+  const r = readOwnership(dir);
+  if (r?.settings === path.resolve(file)) writePrivateJson(recordFile(dir), { ...r, commands: "" });
+}
 
 /**
  * Is the env block of `settings` ours to move? "record" (the record says

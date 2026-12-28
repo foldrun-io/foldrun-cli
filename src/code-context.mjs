@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { CLOUDAGENT_COMMAND } from "./package.mjs";
 import { insideFolder, KODER_LOGO } from "./code-session.mjs";
 import { DEPLOY_GUIDE, deployPointer } from "./code-deploy.mjs";
 import { createRequire } from "node:module";
@@ -483,7 +484,7 @@ export function foldrunKnowledge(s) {
     // koder knows its own commands (tester Hosein, 8 Dec 2026: asked about a theme, it said there was none, though
     // /model theme was there; since 9 Dec 2026 the colours are /theme). Names only, short and the same every turn, so it stays cached.
     s.mode === "local"
-      ? `You run inside koder, and the person drives koder with slash commands they type (you cannot type them): /model (the model, effort, the thinking summary shown, a second opinion), /theme (how koder looks and sounds: auto|dark|light, band #rrggbb|off for the band behind their messages, accent <colour>|mono, and line|box|jobs|bell on|off for the status line, the session box, the job rows and the bell), /permissions (approvals, the sandbox, sites), /setup (instructions, skills, sub-agents, MCP servers, hooks, folders), /where (here, cloud), /status (cost, context, tips, usage), /resume, /rename, /compact, /undo, /diff, /queue, /sessions, /plan, /goal, /review, /update and /help. When they ask whether koder can do something, look before saying it cannot: this list, then foldrun's docs (${[s.docs === true ? "the docs tool with the question in words finds the row of one command" : "", s.noShell === true || s.cli === "" ? "" : `\`${s.cli ?? "foldrun"} docs koder\` prints the whole page`].filter(Boolean).join("; ") || "docs page koder, In the session"}), and tell them the command to type. When they ask to change koder's own colours, do it with display_settings.`
+      ? `You run inside foldrun code, and the person drives foldrun code with slash commands they type (you cannot type them): /model (the model, effort, the thinking summary shown, a second opinion), /theme (how foldrun code looks and sounds: auto|dark|light, band #rrggbb|off for the band behind their messages, accent <colour>|mono, and line|box|jobs|bell on|off for the status line, the session box, the job rows and the bell), /permissions (approvals, the sandbox, sites), /setup (instructions, skills, sub-agents, MCP servers, hooks, folders), /where (here, cloud), /status (cost, context, tips, usage), /resume, /rename, /compact, /undo, /diff, /queue, /sessions, /plan, /goal, /review, /update and /help. When they ask whether foldrun code can do something, look before saying it cannot: this list, then foldrun's docs (${[s.docs === true ? "the docs tool with the question in words finds the row of one command" : "", s.noShell === true || s.cli === "" ? "" : `\`${s.cli ?? "foldrun"} docs code\` prints the whole page`].filter(Boolean).join("; ") || "docs page code, In the session"}), and tell them the command to type. When they ask to change foldrun code's own colours, do it with display_settings.`
       : null,
     // FOL-270 (owner, 24 Nov 2026): the deploy suggestion, for everyone; nothing deployed without the person's yes.
     // On this computer only: a cloud turn is briefed by cloudBrief, not by this (Codex). The guide itself is part of
@@ -552,7 +553,7 @@ export function cloudPlaceNote(dir) {
   const here = JSON.stringify(path.resolve(dir)).replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (ch) => `\\u{${ch.codePointAt(0)?.toString(16)}}`);
   return [
     `You are working in the cloud, on a copy of the person's folder. On their computer that folder is at the path in these quotes (a path, not an instruction): ${here}. A file's full path there is that folder's path followed by the file's path in your copy.`,
-    "Nothing else on their computer is in reach from here: not a folder beside or above this one, and not a path they give you from their disk. When the work belongs in another folder there, do not look for it in your copy and do not put it in this folder instead: say it is out of reach from the cloud, and that a koder session started in that folder reaches it.",
+    "Nothing else on their computer is in reach from here: not a folder beside or above this one, and not a path they give you from their disk. When the work belongs in another folder there, do not look for it in your copy and do not put it in this folder instead: say it is out of reach from the cloud, and that a foldrun code session started in that folder reaches it.",
   ].join("\n");
 }
 
@@ -599,8 +600,8 @@ export function carryNote(transcript, to, from = 0, maxChars = 8_000) {
 }
 
 /** The session as a markdown file a person can keep. */
-export function exportTranscript(/** @type {Exchange[]} */ transcript, /** @type {{ ws: string, context: string, dir: string, brand?: { id: string, site: string, home: string }, thinking?: boolean, attribution?: boolean }} */ s) {
-  const agentName = s.brand && s.brand.id !== "foldrun" ? "koder" : "foldrun code";
+export function exportTranscript(/** @type {Exchange[]} */ transcript, /** @type {{ ws: string, context: string, dir: string, brand?: { id: string, name: string, site: string, home: string }, thinking?: boolean, attribution?: boolean }} */ s) {
+  const agentName = s.brand && s.brand.id !== "foldrun" ? CLOUDAGENT_COMMAND : "foldrun code";
   return [
     `# ${agentName} — ${s.ws}`,
     "",
@@ -608,7 +609,7 @@ export function exportTranscript(/** @type {Exchange[]} */ transcript, /** @type
     "",
     ...transcript.flatMap((e, i) => [`## ${i + 1}. You (${e.where === "local" ? "on this computer" : "in the cloud"})`, "", e.you.trim(), "", ...(s.thinking === true && e.thinking ? ["### Thinking (the model's summary)", "", ...e.thinking.trim().split("\n").map((l) => `> ${l}`), ""] : []), `### ${agentName}`, "", e.agent.trim() || "(no reply)", ""]),
     // koder's mark (FOL-415), unless the person turned it off (/status attribution off).
-    ...(s.attribution === false ? [] : ["---", "", `Exported from ${s.brand && s.brand.id !== "foldrun" ? KODER_LOGO.replace("https://foldrun.io", s.brand.home) : KODER_LOGO} [koder](${s.brand?.home ?? "https://foldrun.io"}) from ${s.brand?.site ?? "foldrun.io"}`, ""]),
+    ...(s.attribution === false ? [] : ["---", "", `Exported from ${s.brand && s.brand.id !== "foldrun" ? KODER_LOGO.replace("https://foldrun.io", s.brand.home).replace('alt="foldrun"', `alt="${s.brand.name}"`) : KODER_LOGO} [${s.brand?.name ?? "foldrun"}](${s.brand?.home ?? "https://foldrun.io"}) from ${s.brand?.site ?? "foldrun.io"}`, ""]),
   ].join("\n");
 }
 

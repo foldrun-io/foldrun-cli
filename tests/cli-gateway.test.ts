@@ -13,17 +13,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// The status line's command depends on which koder is on PATH (commands.mjs statusLineCommand): this
+// Our commands in Claude Code need the foldrun on PATH to be ours (commands.mjs runsThisCopy): this
 // package's own, first, so the suite does not depend on what this computer has installed (Codex).
 {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "gw-path-"));
-  fs.symlinkSync(path.join(import.meta.dirname, "..", "bin", "koder.mjs"), path.join(bin, "koder"));
+  fs.symlinkSync(path.join(import.meta.dirname, "..", "bin", "foldrun.mjs"), path.join(bin, "foldrun"));
   process.env.PATH = [bin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter);
 }
 
 /** What `/usage` in Claude Code is set to (claude-route.mjs withUsage). */
 const OURS: [string, string][] = [["usage", "usage"], ["status", "status"], ["upgrade", "upgrade"], ["usage-credits", "upgrade"], ["rate-limit-options", "limits"], ["privacy-settings", "privacy"], ["feedback", "feedback"], ["bug", "feedback"], ["login", "login"], ["logout", "logout"], ["cloud", "cloud"], ["teleport", "cloud"], ["schedule", "cloud"], ["autofix-pr", "cloud"], ["remote-env", "cloud"], ["web-setup", "cloud"], ["install-github-app", "cloud"], ["ultrareview", "cloud"], ["motion", "cloud"]];
-const hookOf = ([name, run]: [string, string]) => ({ matcher: name, hooks: [{ type: "command", command: `koder gateway ${run} --hook`, timeout: name === "login" ? 30 : 15 }] });
+const hookOf = ([name, run]: [string, string]) => ({ matcher: name, hooks: [{ type: "command", command: `foldrun gateway ${run} --hook`, timeout: name === "login" ? 30 : 15 }] });
 /** What names our plugin for Claude Desktop in the settings, whose folder sits beside them. */
 const PLUGIN = (dir: string) => ({
   extraKnownMarketplaces: { "foldrun-commands": { source: { source: "directory", path: path.join(dir, "koder-plugin") } } },
@@ -123,9 +123,9 @@ test("keys create --model-access --claude-code writes the URL and key into a new
   assert.equal(record.settings, path.resolve(file));
   assert.equal(record.baseUrl, "https://gateway.example.test");
   assert.doesNotMatch(JSON.stringify(record), /fr_api_cc_secret/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { hooks: USAGE_HOOKS, ...PLUGIN(dir), env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { hooks: USAGE_HOOKS, ...PLUGIN(dir), env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "foldrun gateway status-line", refreshInterval: 60 } });
   assert.match(out, /bind only calls that name an end customer/);
-  assert.match(out, /statusLine: koder gateway status-line/);
+  assert.match(out, /statusLine: foldrun gateway status-line/);
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.match(out, /Claude Code now runs on it/);
   assert.doesNotMatch(out, /export ANTHROPIC_API_KEY/, "no lines to copy when the file was written");
@@ -146,7 +146,7 @@ test("--claude-code keeps every other setting, drops a competing ANTHROPIC_API_K
     permissions: { allow: ["Bash(ls)"] },
     hooks: USAGE_HOOKS, ...PLUGIN(dir),
     env: { FOO: "1", ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" },
-    statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 },
+    statusLine: { type: "command", command: "foldrun gateway status-line", refreshInterval: 60 },
   });
   assert.equal(fs.readFileSync(`${file}.before-foldrun`, "utf8"), before);
   assert.match(r.out, /removed from that env block: ANTHROPIC_API_KEY/);
@@ -210,15 +210,15 @@ test("model key creation warns about spending limits that apply only to customer
   }
 });
 
-test("--claude-code moves the status line written before (foldrun gateway status-line) to koder's, keeping the rest of it", async () => {
+test("--claude-code moves the status line written before (koder gateway status-line) to foldrun's, keeping the rest of it", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-"));
   const file = path.join(dir, "settings.json");
-  fs.writeFileSync(file, JSON.stringify({ statusLine: { type: "command", command: "foldrun gateway status-line", refreshInterval: 30, padding: 1 } }));
+  fs.writeFileSync(file, JSON.stringify({ statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 30, padding: 1 } }));
   const s = await serve(gw());
   const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).statusLine, { type: "command", command: "koder gateway status-line", refreshInterval: 30, padding: 1 });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).statusLine, { type: "command", command: "foldrun gateway status-line", refreshInterval: 30, padding: 1 });
   // Someone else's status line is theirs: untouched.
   fs.writeFileSync(file, JSON.stringify({ statusLine: { type: "command", command: "my-line" } }));
   const s2 = await serve(gw());
@@ -282,7 +282,7 @@ test("--claude-code writes from the file as it is after the key is made, so a ch
   const r = await inDir(s.url, dir, "keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code");
   s.close();
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "sonnet", theme: "dark", hooks: USAGE_HOOKS, ...PLUGIN(dir), env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "koder gateway status-line", refreshInterval: 60 } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { model: "sonnet", theme: "dark", hooks: USAGE_HOOKS, ...PLUGIN(dir), env: { ANTHROPIC_BASE_URL: "https://gateway.example.test", ANTHROPIC_AUTH_TOKEN: "fr_api_cc_secret" }, statusLine: { type: "command", command: "foldrun gateway status-line", refreshInterval: 60 } });
 });
 
 test("--claude-code: a file broken after the key is made is left alone, and the lines to copy are printed", async () => {
@@ -933,15 +933,15 @@ test("--claude-code puts /usage in Claude Code once, beside other hooks; a perso
   }
   const skill = fs.readFileSync(path.join(dir, "skills", "usage", "SKILL.md"), "utf8");
   assert.match(skill, /^---\nname: usage\n/);
-  assert.match(skill, /allowed-tools: Bash\(koder gateway usage\), PowerShell\(koder gateway usage\)/);
-  assert.ok(skill.includes("!`koder gateway usage`"), "hooks turned off: the skill runs the same command");
+  assert.match(skill, /allowed-tools: Bash\(foldrun gateway usage\), PowerShell\(foldrun gateway usage\)/);
+  assert.ok(skill.includes("!`foldrun gateway usage`"), "hooks turned off: the skill runs the same command");
 
   for (const own of [["skills", "usage", "SKILL.md"], ["commands", "usage.md"]]) {
     const d = fresh();
     fs.mkdirSync(path.join(d, ...own.slice(0, -1)), { recursive: true });
     fs.writeFileSync(path.join(d, ...own), "mine");
     const r = await setup(d);
-    assert.match(r.out, /your own \/usage was kept; `koder gateway usage` shows/);
+    assert.match(r.out, /your own \/usage was kept; `foldrun gateway usage` shows/);
     assert.equal(fs.readFileSync(path.join(d, ...own), "utf8"), "mine");
     assert.deepEqual(settings(d).hooks, { UserPromptExpansion: NOT_USAGE }, "the others are still added");
   }
@@ -954,14 +954,14 @@ test("--claude-code puts /usage in Claude Code once, beside other hooks; a perso
   assert.match((await setup(dir)).out, /\/usage in Claude Code shows/);
   assert.match(fs.readFileSync(path.join(dir, "skills", "usage", "SKILL.md"), "utf8"), /name: usage/);
 
-  // Another, older koder first on PATH would not know the command: Claude Code's own /usage stays.
+  // Another, older foldrun first on PATH would not know the command: Claude Code's own /usage stays.
   const old = fresh();
   const pkg = path.join(old, "lib", "node_modules", "foldrun");
   fs.mkdirSync(path.join(pkg, "bin"), { recursive: true });
   fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "foldrun", version: "60.0.0" }));
-  fs.writeFileSync(path.join(pkg, "bin", "koder.mjs"), "#!/usr/bin/env node\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(pkg, "bin", "foldrun.mjs"), "#!/usr/bin/env node\n", { mode: 0o755 });
   fs.mkdirSync(path.join(old, "bin"));
-  fs.symlinkSync(path.join(pkg, "bin", "koder.mjs"), path.join(old, "bin", "koder"));
+  fs.symlinkSync(path.join(pkg, "bin", "foldrun.mjs"), path.join(old, "bin", "foldrun"));
   const was = process.env.PATH;
   process.env.PATH = `${path.join(old, "bin")}${path.delimiter}${was}`;
   const cfg = fresh();
@@ -1004,13 +1004,13 @@ test("--claude-code puts /usage in after a self-update too: PATH names the insta
     copy(path.join(versions, "91.0.0", "node_modules", "foldrun"), "91.0.0");
     fs.writeFileSync(path.join(versions, "active.json"), JSON.stringify({ for: installed, version: "91.0.0" }));
     fs.mkdirSync(path.join(d, "bin"));
-    fs.symlinkSync(path.join(installed, "bin", "koder.mjs"), path.join(d, "bin", "koder"));
+    fs.symlinkSync(path.join(installed, "bin", "foldrun.mjs"), path.join(d, "bin", "foldrun"));
     const cfg = path.join(d, "claude");
     const env: NodeJS.ProcessEnv = { ...process.env, FOLDRUN_HOME: path.join(d, "home"), CLAUDE_CONFIG_DIR: cfg, NO_COLOR: "1", PATH: `${path.join(d, "bin")}${path.delimiter}${process.env.PATH}` };
     delete env.FOLDRUN_NO_AUTO_UPDATE;
-    const koder = (...args: string[]) => promisify(execFile)(process.execPath, [path.join(d, "bin", "koder"), ...args], { env });
-    assert.match((await koder("--version")).stdout, /91\.0\.0/, "the staged copy is what runs");
-    const r = await koder("keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code", "--url", s.url, "--token", "k");
+    const typed = (...args: string[]) => promisify(execFile)(process.execPath, [path.join(d, "bin", "foldrun"), ...args], { env });
+    assert.match((await typed("--version")).stdout, /91\.0\.0/, "the staged copy is what runs");
+    const r = await typed("keys", "create", "laptop", "--model-access", "--cap", "20", "--claude-code", "--url", s.url, "--token", "k");
     assert.match(r.stdout, /\/usage in Claude Code shows your usage and credits/);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cfg, "settings.json"), "utf8")).hooks, USAGE_HOOKS);
   } finally {
@@ -1093,7 +1093,7 @@ test("status text: the account, the key by its first letters only, and what is d
   const said = statusText(o);
   assert.match(statusText({ ...o, brand: "CloudAgent" }), /^ *Version +\S/m);
   assert.doesNotMatch(statusText({ ...o, brand: "CloudAgent" }), /koder/);
-  assert.match(statusText({ ...o, brand: "foldrun" }), /^ *koder +\S/m);
+  assert.match(statusText({ ...o, brand: "foldrun" }), /^ *Version +\S/m);
   assert.match(said, /Account +a@b\.test\n +Organization +acme\n +Plan +Pro\n +Key +fr_api_a1a1a… · working/);
   assert.match(said, /Service +Degraded\n +Email: degraded\n/);
   assert.ok(!said.includes(o.key) && !said.includes("Workers"));

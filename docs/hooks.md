@@ -610,7 +610,7 @@ command that writes into `memory/` is not seen here: guard it with a
 A `compaction.before` hook is asked before a long conversation is shortened
 into a summary, with `trigger` (`auto`, or `manual` when someone asked). It
 watches: its `context` is what the summary must keep, and foldrun's own model
-loop (koder, and agents that run on it) adds it to what the summarising model
+loop (foldrun code, and agents that run on it) adds it to what the summarising model
 is told. An agent on Claude's loop summarises by its own rules; the trail
 says so, and the hook's answer is there to read.
 

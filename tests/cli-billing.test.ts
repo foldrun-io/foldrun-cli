@@ -9,6 +9,9 @@
 //   node --test tests/cli-billing.test.ts
 
 import test from "node:test";
+import path from "node:path";
+import os from "node:os";
+import fs from "node:fs";
 import assert from "node:assert/strict";
 import { serve, at, failing } from "./fake-platform.ts";
 
@@ -17,6 +20,9 @@ const entries = [
   { t: "2026-09-16T02:33:56.938Z", kind: "adjustment", usd: -0.593345, note: "browser foldrun-browser-acme 4944s since 2026-09-16T01:11:33Z" },
   { t: "2026-09-15T09:00:00.000Z", kind: "topup", usd: 50, note: "manual top-up" },
 ];
+
+// Which brand's words are printed comes from this computer's saved site: a folder of its own, never the developer's.
+process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "cli-billing-home-"));
 
 test("billing leads with the balance and the ledger under it", async () => {
   const s = await serve({ "/v1/billing": () => ({ enabled: true, balanceUsd: 42.5, entries: entries.slice(1) }) });

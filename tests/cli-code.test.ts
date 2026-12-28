@@ -248,7 +248,7 @@ test("code: a coder agent written while foldrun code waited is used, not overwri
 });
 
 test("code: the coder carries koder's mark; one still as foldrun code made it before is brought up to date, an edited one is left alone (FOL-415)", async (t) => {
-  const { CODER_AGENT, CODER_AGENTS_BEFORE } = await import("../src/commands.mjs");
+  const { CODER_AGENT, CODER_AGENT_BEFORE_PACKAGES, CODER_AGENTS_BEFORE } = await import("../src/commands.mjs");
   const { KODER_TRAILER, KODER_SIGNATURE } = await import("../src/code-session.mjs");
   assert.ok(CODER_AGENT.includes(KODER_TRAILER) && CODER_AGENT.includes(KODER_SIGNATURE), "the cloud coder is told what the local one is");
   const mark = CODER_AGENT.slice(CODER_AGENT.indexOf("- A commit message you write"), CODER_AGENT.indexOf("- End with a short summary"));
@@ -256,7 +256,7 @@ test("code: the coder carries koder's mark; one still as foldrun code made it be
   assert.doesNotMatch(mark, /claude|anthropic/i, "never another product in koder's mark (CLAUDE.md elsewhere is a file to read)");
   // What released foldrun code wrote, copied from git history (Codex): not derived from the list under test.
   const written = (day: string) => fs.readFileSync(new URL(`./fixtures/coder-agent-${day}.md`, import.meta.url), "utf8");
-  assert.equal(CODER_AGENTS_BEFORE.length, 4);
+  assert.equal(CODER_AGENTS_BEFORE.length, 5);
   // An edited coder on a retired tier word (FOL-753): only its model: line moves, to the family.
   const editedOld = `${written("2026-12-06")}\n- My own rule.\n`;
   // Between the model rename and the organization rename, only the model changed.
@@ -268,6 +268,9 @@ test("code: the coder carries koder's mark; one still as foldrun code made it be
     [beforeOrganization, [CODER_AGENT]],
     [`${beforeOrganization}\n- My own rule.\n`, []],
     [`${CODER_AGENT}\n- My own rule.\n`, []],
+    // As every release until the two packages wrote it (28 Dec 2026): koder's mark becomes foldrun's here.
+    [CODER_AGENT_BEFORE_PACKAGES, [CODER_AGENT]],
+    [`${CODER_AGENT_BEFORE_PACKAGES}\n- My own rule.\n`, []],
     [editedOld, [editedOld.replace("\nmodel: default\n", "\nmodel: sonnet\n")]],
     [editedOld.replace("\nmodel: default\n", "\nmodel: fast#v2\n"), []],
     [editedOld.replace("\nmodel: default\n", "\nmodel: &m default\neffort_note: *m\n"), []],

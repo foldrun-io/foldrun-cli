@@ -406,7 +406,7 @@ export function feedbackSkill(/** @type {string} */ brand, /** @type {string} */
   return `The person wants to send ${brand} a report. What they wrote, if anything: $ARGUMENTS
 
 1. If they did not say what happened, ask. Use their own words; add nothing about this conversation, their files or their project unless they ask for it.
-2. Show them the exact text and say that it goes to ${brand}, with the versions of koder and their system and nothing else. Send it only after a yes. If they typed the whole report themselves and asked to send it, that is the yes.
+2. Show them the exact text and say that it goes to ${brand}, with the versions of ${brand} and their system and nothing else. Send it only after a yes. If they typed the whole report themselves and asked to send it, that is the yes.
 3. Send it:
 
 ${withTask(`${exe} feedback`, win).replaceAll("the task", "the report")}

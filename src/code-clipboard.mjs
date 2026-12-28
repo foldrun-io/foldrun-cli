@@ -8,6 +8,7 @@
 // AppKit's pasteboard, PNG or TIFF made PNG), Wayland wl-paste, X11 xclip, Windows and WSL PowerShell (-STA, WinForms
 // Clipboard.GetImage, PNG to stdout as bytes). Bounded in time and size; nothing of the clipboard is logged.
 
+import { agentName } from "./package.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -84,8 +85,8 @@ export function clipboardReader(platform = process.platform, env = process.env, 
   };
   if (env.WAYLAND_DISPLAY && found("wl-paste")) return { cmd: "wl-paste", args: ["--no-newline", "--type"], list: { cmd: "wl-paste", args: ["--list-types"], pick } };
   if (env.DISPLAY && found("xclip")) return { cmd: "xclip", args: ["-selection", "clipboard", "-o", "-t"], list: { cmd: "xclip", args: ["-selection", "clipboard", "-o", "-t", "TARGETS"], pick } };
-  if (env.WAYLAND_DISPLAY) return { none: "install wl-clipboard (wl-paste) so koder can read an image from the clipboard" };
-  if (env.DISPLAY) return { none: "install xclip so koder can read an image from the clipboard" };
+  if (env.WAYLAND_DISPLAY) return { none: `install wl-clipboard (wl-paste) so ${agentName()} can read an image from the clipboard` };
+  if (env.DISPLAY) return { none: `install xclip so ${agentName()} can read an image from the clipboard` };
   return { none: "no clipboard here (no desktop session): save the image and drop or paste its path instead" };
 }
 
@@ -137,7 +138,7 @@ function run(cmd, args, max, ms, signal) {
       if (size > max) {
         chunks.length = 0;
         try { proc.kill(); } catch { /* gone */ }
-        return end({ error: "the image on the clipboard is larger than koder reads" });
+        return end({ error: `the image on the clipboard is larger than ${agentName()} reads` });
       }
       chunks.push(d);
     });
@@ -171,11 +172,11 @@ export async function pasteClipboardImage(o = {}) {
   const got = await run(reader.cmd, args, reader.decode ? Math.ceil(max / 3) * 4 + 16 : max, ms, o.signal);
   if ("error" in got) return got;
   const bytes = reader.decode ? Buffer.from(got.out.toString("latin1").trim(), "base64") : got.out;
-  if (bytes.length > max) return { error: "the image on the clipboard is larger than koder reads" };
+  if (bytes.length > max) return { error: `the image on the clipboard is larger than ${agentName()} reads` };
   // Exit 0 only: a helper ended by a signal may have written half an image (Codex).
   if (!bytes.length || got.code !== 0) return { error: got.code === 0 || got.code === 3 || got.code === 1 ? "there is no image on the clipboard" : "the clipboard could not be read" };
   const type = imageType(bytes);
-  if (!type) return { error: "what is on the clipboard is not an image koder reads (PNG, JPEG, GIF, WebP)" };
+  if (!type) return { error: `what is on the clipboard is not an image ${agentName()} reads (PNG, JPEG, GIF, WebP)` };
   const ext = type.split("/")[1] === "jpeg" ? "jpg" : type.split("/")[1];
   const dir = o.dir ?? droppedDir();
   const file = path.join(dir, `clipboard-${new Date().toISOString().replace(/[:.]/g, "-")}-${crypto.randomBytes(4).toString("hex")}.${ext}`);

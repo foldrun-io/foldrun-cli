@@ -7,6 +7,7 @@
 // Fields are whole: a row breaks between them, never inside one. At most
 // three rows; what does not fit in three is left off from the end.
 
+import { agentName } from "./package.mjs";
 import { displayWidth, clipCells } from "./code-session.mjs";
 import { PROMPT_MARK } from "./cells.mjs";
 import { walletField } from "./one-wallet.mjs";
@@ -36,7 +37,7 @@ function moneyField(what, x, cost) {
   if (!(x.koderUsd > 0)) return null;
   const est = x.fromPlatform === true ? "" : "≈ ";
   const list = x.claudeUsd > 0 ? ` · ${x.claudeOnly === false ? "list price" : "Claude Code"} ${cost(x.claudeUsd)}${x.unpriced ? " (some unpriced)" : ""}` : "";
-  return `${est}${what}: koder ${cost(x.koderUsd)}${list}`;
+  return `${est}${what}: ${agentName()} ${cost(x.koderUsd)}${list}`;
 }
 
 /**

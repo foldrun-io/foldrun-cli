@@ -1,9 +1,14 @@
 #!/usr/bin/env node
-// koder's self-contained package, for sites that cannot rely on npm's registry (cloudagent.ir: npm is
+// A self-contained package, for sites that cannot rely on npm's registry (cloudagent.ir: npm is
 // unreliable from Iran, and the registry's package name is foldrun's). Owner, 6 Dec 2026;
 // foldrun-infra/docs/cloudagent-koder-plan.md §4, slice D.
 //
-//   node scripts/bundle.mjs [--out <dir>]
+//   node scripts/bundle.mjs [--out <dir>] [--from <checkout>] [--brand cloudagent]
+//
+// Two of them since the split (28 Dec 2026): `--brand cloudagent` is the cloudagent package
+// (cloudagent-<version>.tgz, cloudagent.json), what cloudagent.ir's installers and that package's updates take,
+// served at /cli/. Without it, koder-<version>.tgz: the foldrun package under koder's name with the `koder`
+// command it had, for installs from before the split, whose updater knows only that name (/koder/).
 //
 // Writes, into <dir> (default: dist-koder/):
 //   koder-<version>.tgz  the npm package with every runtime dependency inside it (bundleDependencies),
@@ -25,6 +30,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { toCloudagent, unpacked } from "./brand-package.mjs";
 import { pinnedAt, signFile } from "./release-key.mjs";
 
 const args = process.argv.slice(2);
@@ -32,6 +38,9 @@ const args = process.argv.slice(2);
 const fromAt = args.indexOf("--from");
 const ROOT = path.resolve(fromAt >= 0 && args[fromAt + 1] ? args[fromAt + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
 const outAt = args.indexOf("--out");
+const CLOUDAGENT = args[args.indexOf("--brand") + 1] === "cloudagent" && args.includes("--brand");
+/** What the files are called: src/self-update.mjs bundleName. */
+const NAME = CLOUDAGENT ? "cloudagent" : "koder";
 const OUT = path.resolve(outAt >= 0 && args[outAt + 1] ? args[outAt + 1] : path.join(ROOT, "dist-koder"));
 
 /** npm, failing loudly; its stdout. @param {string[]} a @param {string} cwd */
@@ -51,13 +60,12 @@ function onlyTgz(dir) {
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "koder-bundle-"));
 try {
   // 1. The package exactly as npm publishes it (its `files`, its prepack check).
-  npm(["pack", "--pack-destination", work], ROOT);
-  const packed = onlyTgz(work);
-  const tar = spawnSync("tar", ["-xzf", path.join(work, packed), "-C", work], { stdio: "inherit" });
-  if (tar.status !== 0) throw new Error("could not unpack the package");
-  const pkgDir = path.join(work, "package");
+  const pkgDir = unpacked(ROOT, work);
+  if (CLOUDAGENT) toCloudagent(pkgDir, ROOT);
   const pkgFile = path.join(pkgDir, "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgFile, "utf8"));
+
+  if (!CLOUDAGENT) pkg.bin = { ...pkg.bin, koder: "bin/koder.mjs" };
 
   // 2. Every runtime dependency goes inside, at the versions the checkout's lockfile pins (what the release's
   //    tests ran on, Codex); nothing runs at install (no scripts here or in them).
@@ -74,8 +82,8 @@ try {
   pkg.bundleDependencies = Object.keys(pkg.dependencies ?? {});
   // The mark of this package (src/self-update.mjs bundleInstall): an npm install of the same version over it
   // has none, so its updates go back to npm (Codex).
-  fs.writeFileSync(path.join(pkgDir, "koder-bundle.json"), JSON.stringify({ bundle: true, version: pkg.version }) + "\n");
-  if (Array.isArray(pkg.files)) pkg.files.push("koder-bundle.json");
+  fs.writeFileSync(path.join(pkgDir, `${NAME}-bundle.json`), JSON.stringify({ bundle: true, version: pkg.version }) + "\n");
+  if (Array.isArray(pkg.files)) pkg.files.push(`${NAME}-bundle.json`);
   fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + "\n");
 
   // 3. Packed again, now with node_modules inside, under koder's name.
@@ -84,15 +92,15 @@ try {
   npm(["pack", "--ignore-scripts", "--pack-destination", bundled], pkgDir);
   const again = path.join("bundled", onlyTgz(bundled));
   fs.mkdirSync(OUT, { recursive: true });
-  const file = `koder-${pkg.version}.tgz`;
+  const file = `${NAME}-${pkg.version}.tgz`;
   fs.copyFileSync(path.join(work, again), path.join(OUT, file));
   const bytes = fs.readFileSync(path.join(OUT, file));
   const manifest = { version: pkg.version, file, sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, node: pkg.engines?.node ?? ">=22" };
-  fs.writeFileSync(path.join(OUT, "koder.json"), JSON.stringify(manifest, null, 2) + "\n");
+  fs.writeFileSync(path.join(OUT, `${NAME}.json`), JSON.stringify(manifest, null, 2) + "\n");
   console.log(`${path.join(OUT, file)} (${(bytes.length / 1e6).toFixed(1)} MB) sha256 ${manifest.sha256}`);
   // The keys the packed tree pins, not this checkout's: those are the ones its koder checks.
-  const signed = signFile(path.join(OUT, "koder.json"), { key: process.env.KODER_SIGNING_KEY, pinned: pinnedAt(ROOT) });
-  console.log(signed ? `${signed} written` : "koder.json is not signed (no KODER_SIGNING_KEY, and this release pins no key)");
+  const signed = signFile(path.join(OUT, `${NAME}.json`), { key: process.env.KODER_SIGNING_KEY, pinned: pinnedAt(ROOT) });
+  console.log(signed ? `${signed} written` : `${NAME}.json is not signed (no KODER_SIGNING_KEY, and this release pins no key)`);
 } finally {
   fs.rmSync(work, { recursive: true, force: true });
 }

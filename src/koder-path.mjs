@@ -1,16 +1,18 @@
 // @ts-check
-// Which `koder` a person gets when they type it (FOL-266). `koder` is the
-// short name for `foldrun code`, but another program of that name exists (a
-// Python coding CLI on PyPI); on a machine with both, the first on PATH
-// wins. The checks say which one that is, and how to fix it.
+// Which program a person gets when they type this one's command (FOL-266): `cloudagent` in the cloudagent
+// package, `koder` in a foldrun package that still answers to it (an install from before 28 Dec 2026). Another
+// program called koder exists (a Python coding CLI on PyPI); on a machine with both, the first on PATH wins.
+// The checks say which one that is, and how to fix it. "koder" in the names below is whichever command it is.
 import { keepLiteral } from "./brand-words.mjs";
+import { CLOUDAGENT_COMMAND as CMD, IS_CLOUDAGENT, PACKAGE, commandPackage, oursAt } from "./package.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-/** This package's own koder. */
-export const OWN_KODER = fileURLToPath(new URL("../bin/koder.mjs", import.meta.url));
+const MJS = `${CMD}.mjs`;
+/** This package's own command. */
+export const OWN_KODER = fileURLToPath(new URL(`../bin/${MJS}`, import.meta.url));
 
 const real = (/** @type {string} */ p) => {
   try {
@@ -25,7 +27,7 @@ const real = (/** @type {string} */ p) => {
  * @returns {{ found: null } | { found: string, ours: boolean }}
  */
 export function koderOnPath(env = process.env, platform = process.platform, own = OWN_KODER) {
-  const names = platform === "win32" ? ["koder.cmd", "koder.exe", "koder.ps1", "koder"] : ["koder"];
+  const names = platform === "win32" ? [`${CMD}.cmd`, `${CMD}.exe`, `${CMD}.ps1`, CMD] : [CMD];
   for (const dir of String(env.PATH ?? env.Path ?? "").split(path.delimiter)) {
     if (!dir) continue;
     for (const n of names) {
@@ -56,9 +58,10 @@ function isOurs(/** @type {string} */ p, /** @type {string} */ platform, /** @ty
   if (real(p) === real(own)) return true;
   if (platform !== "win32") return isFoldrunKoder(real(p)) || launcherOf(p);
   try {
+    if (commandPackage(p) === PACKAGE) return true;
     // A wrapper is small: a 4 KB cap keeps a large file that merely names the path from counting (foldrun-bc).
     if (fs.statSync(p).size > 4096) return false;
-    return /[\\/]foldrun[\\/]bin[\\/]koder\.mjs/.test(fs.readFileSync(p, "utf8"));
+    return new RegExp(`[\\\\/]${PACKAGE}[\\\\/]bin[\\\\/]${CMD}\\.mjs`).test(fs.readFileSync(p, "utf8"));
   } catch {
     return false;
   }
@@ -73,13 +76,13 @@ function launcherOf(/** @type {string} */ p) {
   return target ? isFoldrunKoder(real(target)) : false;
 }
 /** The bin/koder.mjs a small shell launcher at `p` starts, if it is one. */
-function launcherTarget(/** @type {string} */ p, mjs = "koder.mjs") {
+function launcherTarget(/** @type {string} */ p, mjs = MJS) {
   try {
     if (fs.statSync(p).size > 4096) return undefined;
     const text = fs.readFileSync(p, "utf8");
     const e = mjs.replace(".", "\\.");
     // npm's Windows shim: the target beside it ("%dp0%\node_modules\foldrun\bin\<mjs>", Codex).
-    const shim = new RegExp(`"%(?:~)?dp0%?\\\\?([^"]*node_modules\\\\foldrun\\\\bin\\\\${e})"`, "i").exec(text);
+    const shim = new RegExp(`"%(?:~)?dp0%?\\\\?([^"]*node_modules\\\\(?:foldrun|cloudagent)\\\\bin\\\\${e})"`, "i").exec(text);
     if (shim) return path.join(path.dirname(p), shim[1]);
     if (!text.startsWith("#!")) return undefined;
     // The target quoted (spaces allowed) or bare (Codex: a path with a space in it).
@@ -92,26 +95,27 @@ function launcherTarget(/** @type {string} */ p, mjs = "koder.mjs") {
   }
 }
 
-/** foldrun's koder from another install (a global one beside a checkout): bin/koder.mjs in a package named foldrun. */
+/** This package's command from another install (a global one beside a checkout): bin/<command>.mjs in a package of this name. */
 function isFoldrunKoder(/** @type {string} */ file) {
-  if (path.basename(file) !== "koder.mjs" || path.basename(path.dirname(file)) !== "bin") return false;
-  try {
-    return JSON.parse(fs.readFileSync(path.join(path.dirname(file), "..", "package.json"), "utf8")).name === "foldrun";
-  } catch {
-    return false;
-  }
+  if (path.basename(file) !== MJS || path.basename(path.dirname(file)) !== "bin") return false;
+  return oursAt(path.join(path.dirname(file), "..")) === PACKAGE;
 }
 
 /** One line for a check: ok, and what to print. */
 export function koderLine(env = process.env, platform = process.platform, own = OWN_KODER) {
   const k = koderOnPath(env, platform, own);
+  if (IS_CLOUDAGENT) {
+    if (k.found === null) return { ok: false, text: `the ${CMD} command is not on PATH — put npm's global folder (\`npm prefix -g\`) on it` };
+    if (k.ours) return { ok: true, text: "the coding agent, and every platform command" };
+    return { ok: false, text: `${keepLiteral(k.found, { id: "other" })} is another program called ${CMD}, found first on PATH — put npm's global folder (\`npm prefix -g\`) ahead of it` };
+  }
   // `foldrun code` is the program to run when koder is missing or another one's: kept as written on CloudAgent (Codex).
   const fallback = keepLiteral("`foldrun code`", { id: "other" });
   if (k.found === null) return { ok: true, text: `not on PATH — ${fallback} works the same` };
   if (k.ours) return { ok: true, text: "the short name for `foldrun code`" };
   return {
     ok: false,
-    text: `${keepLiteral(k.found, { id: "other" })} is another program called koder, found first on PATH — use ${fallback}, or put npm's global folder (\`npm prefix -g\`) ahead of it on PATH`,
+    text: `${keepLiteral(k.found, { id: "other" })} is another program called ${CMD}, found first on PATH — use ${fallback}, or put npm's global folder (\`npm prefix -g\`) ahead of it on PATH`,
   };
 }
 
@@ -185,22 +189,23 @@ export function foldrunRuns() {
   }
   return (foldrunOk = false);
 }
-/** Whether a command to copy must name foldrun rather than koder: koder is not usable here and foldrun runs. */
-export const foldrunNeeded = () => !koderUsable() && foldrunRuns();
+/** Whether a command to copy must name foldrun rather than koder: koder is not usable here and foldrun runs. Never in
+ *  the cloudagent package: foldrun is another package there, with accounts of its own. */
+export const foldrunNeeded = () => !IS_CLOUDAGENT && !koderUsable() && foldrunRuns();
 /** Whether the koder at `file` runs platform verbs (`koder gateway …`): 49.2.0 or newer, as cloudagent.ir's
  *  setup asks (KODER_PLATFORM_MIN); an older one reads `gateway` as a folder (Codex). */
 function koderTakesVerbs(/** @type {string} */ file) {
   // bin/koder.mjs's package; else, for npm's Windows wrapper (koder.cmd) or a launcher in a prefix's bin,
   // the package npm put beside it (Codex).
   const dir = path.dirname(file);
-  const candidates = [path.join(dir, "node_modules", "foldrun", "package.json"), path.join(dir, "..", "lib", "node_modules", "foldrun", "package.json")];
+  const candidates = [path.join(dir, "node_modules", PACKAGE, "package.json"), path.join(dir, "..", "lib", "node_modules", PACKAGE, "package.json")];
   try {
     candidates.unshift(path.join(path.dirname(fs.realpathSync(file)), "..", "package.json"));
   } catch {}
   for (const f of candidates) {
     try {
       const j = JSON.parse(fs.readFileSync(f, "utf8"));
-      if (j.name !== "foldrun") continue;
+      if (oursAt(path.dirname(f)) !== PACKAGE) continue;
       const [a, b] = String(j.version ?? "").split(".").map(Number);
       return a > 49 || (a === 49 && b >= 2);
     } catch {}
@@ -213,13 +218,13 @@ function koderTakesVerbs(/** @type {string} */ file) {
 let copyCmd = /** @type {string | undefined} */ (undefined);
 export function thisCopyCommand() {
   if (copyCmd !== undefined) return copyCmd;
-  return (copyCmd = !koderUsable() && !foldrunRuns() ? thisCopyInvocation() : "");
+  return (copyCmd = !koderUsable() && (IS_CLOUDAGENT || !foldrunRuns()) ? thisCopyInvocation() : "");
 }
 /** This copy's runtime and entry point as a command to paste, shell-quoted (PowerShell: the call operator). */
 export function thisCopyInvocation() {
   const win = process.platform === "win32";
   const q = (/** @type {string} */ v) => (win ? `'${v.replaceAll("'", "''")}'` : `'${v.replaceAll("'", "'\\''")}'`);
-  const cmd = `${q(process.execPath)} ${q(process.argv[1] ?? "bin/koder.mjs")}`;
+  const cmd = `${q(process.execPath)} ${q(process.argv[1] ?? OWN_KODER)}`;
   return win ? `& ${cmd}` : cmd;
 }
 /** Whether the koder on PATH is this very installation (its package folder is `root`: the installation this copy
@@ -228,6 +233,6 @@ export function koderIsThisCopy(root = PKG) {
   const k = koderOnPath();
   if (!k.found) return false;
   // npm's Windows shim and others resolved to their package; unknown counts as this copy (Codex).
-  const p = pkgOf(String(k.found), "koder.mjs");
+  const p = pkgOf(String(k.found), MJS);
   return !p || p === real(root);
 }

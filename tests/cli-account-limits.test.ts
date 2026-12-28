@@ -69,7 +69,7 @@ test("work at once (slice 2): runs, cloud koder sessions and browsers, and that 
   s.close();
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /runs at once\s+1\s+2\s+1\s+2\s+5\s+20/);
-  assert.match(r.out, /cloud koder sessions at once\s+0\s+1\s+1\s+1\s+3\s+10/);
+  assert.match(r.out, /cloud coding sessions at once\s+0\s+1\s+1\s+1\s+3\s+10/);
   assert.match(r.out, /cloud browsers at once\s+1\s+1\s+1\s+1\s+3\s+10/);
   assert.match(r.out, /new work waits for one of yours to finish; it never fails/);
   assert.doesNotMatch(r.out, /over the plan/);

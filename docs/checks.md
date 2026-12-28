@@ -628,15 +628,15 @@ the flow, and the trigger gate refuses its deliveries. See
 ### skill/portability
 
 *info.* A skill written for Claude Code sets a field foldrun does not act on
-in a skill, or acts on only in koder: `model`, `effort`, `context`, `agent`,
+in a skill, or acts on only in foldrun code: `model`, `effort`, `context`, `agent`,
 `background`, `hooks`, `paths`, `shell`, `allowed-tools`, `arguments` or
 `disallowed-tools`. The skill still loads, and the note says what to do
 instead. `model`, `effort`, `hooks` and a forked run (`context`, `agent`,
 `background`) move to the agent (`model:`, `effort:`, `hooks:`,
 `subagents:`). `allowed-tools` never pre-approves a tool: a skill may come
-from anywhere, so an agent's tools stay its `tools:`, and koder's questions
+from anywhere, so an agent's tools stay its `tools:`, and foldrun code's questions
 stay `/permissions`. `arguments` and `disallowed-tools` are used when a
-person starts the skill in koder with `/<skill> …`; an agent reads a skill
+person starts the skill in foldrun code with `/<skill> …`; an agent reads a skill
 itself, with no arguments and no turn of its own to narrow, so for an agent
 they move to `tools:` and `disallowedTools:`. `shell` and `paths` have no
 equivalent: execution of a skill's `!` command blocks is deferred, and foldrun loads

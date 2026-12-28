@@ -19,7 +19,7 @@ const foldrun = (...args: string[]) =>
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], {
     encoding: "utf8",
     cwd: ROOT,
-    env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" },
+    env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: path.join(os.tmpdir(), "foldrun-no-home"), NO_COLOR: "1" },
   });
 
 // The fake platform answers from this process, so the CLI must run without
@@ -29,7 +29,7 @@ const foldrunAsync = (...args: string[]) =>
     execFile(
       (process.env.KODER_RUNTIME || process.execPath),
       [CLI, ...args],
-      { encoding: "utf8", cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, NO_COLOR: "1" } },
+      { encoding: "utf8", cwd: ROOT, env: { ...process.env, FOLDRUN_DATA: undefined, FOLDRUN_URL: undefined, FOLDRUN_TOKEN: undefined, FOLDRUN_HOME: path.join(os.tmpdir(), "foldrun-no-home"), NO_COLOR: "1" } },
       (err, stdout, stderr) => resolve({ status: err && "code" in err ? Number(err.code) : 0, stdout, stderr }),
     );
   });

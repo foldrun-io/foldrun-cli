@@ -436,8 +436,8 @@ limited and every figure reads "not set".
 | **shortest schedule** | the closest two fires of one schedule may be, in minutes |
 | **publish over A2A** | whether flows may be published to outside agents |
 | **runs at once** | runs of the organization that hold a slot together; one past it waits in the queue for one of the organization's own to finish, never refused |
-| **cloud koder sessions at once** | cloud koder turns running together (a turn on a snapshot of your folder, a session's own turn, or a cloud job sent with no folder); one past it waits in the queue the same way. Each turn is also a run, so runs at once holds it too |
-| **cloud browsers at once** | cloud browser calls with no run behind them (`web_browse` on `/v1/messages`, `POST /v1/browse`, koder's cloud browser) running together; one past it waits for a browser inside its start allowance, and up to two more may wait in line behind them. A browser a run opens is that run's |
+| **cloud foldrun code sessions at once** | cloud foldrun code turns running together (a turn on a snapshot of your folder, a session's own turn, or a cloud job sent with no folder); one past it waits in the queue the same way. Each turn is also a run, so runs at once holds it too |
+| **cloud browsers at once** | cloud browser calls with no run behind them (`web_browse` on `/v1/messages`, `POST /v1/browse`, foldrun code's cloud browser) running together; one past it waits for a browser inside its start allowance, and up to two more may wait in line behind them. A browser a run opens is that run's |
 | **vCPU and memory at once** | what all the organization's running sandboxes (and code jobs) hold together, by the size each was given; an agent past it [waits for room](#waiting-for-room), never fails |
 | **vCPU and memory in one sandbox** | the most one sandbox may hold; the runner reduces larger requests to this ceiling before admission |
 | **one run, active at most** | how long one run may be active, from when a worker first picks it up; time it spends parked — waiting for an approval, a `wait:`, or room to start once it has given its place back — is not counted; an agent that waits with its sandbox open (asking you while it works) is. Past it the run is stopped as if you had stopped it: its running agents' sandboxes end, nothing after it starts, and it is settled like any stopped run. The figure is fixed when the run first starts |
@@ -489,7 +489,7 @@ customer away. An `Idempotency-Key` retry after a limit increase, a forget or an
 add is taken again, never answered with the old refusal.
 
 **The "at once" limits make work wait, never fail.** Past runs, cloud
-koder sessions or browsers at once, nothing is refused: the new one keeps
+foldrun code sessions or browsers at once, nothing is refused: the new one keeps
 its place in line and starts when one of the organization's own finishes (a
 browser call still ends `timeout` if none frees inside its start
 allowance). After a move down, everything already running finishes. A
@@ -647,7 +647,7 @@ expired or was still being written` means nothing in the prompt moved —
 the gap was longer than the cache lives, or two copies raced.
 
 The cache keeps a prefix for five minutes after its last use, on every
-key and every call: koder, Claude Code, the API and agents on the platform
+key and every call: foldrun code, Claude Code, the API and agents on the platform
 alike. An hour asked for by the caller (Claude Code and Claude Desktop ask
 for it) is sent as five minutes. A write is charged at the five-minute
 price. A low rate usually means one of:

@@ -57,7 +57,8 @@ import { fileURLToPath } from "node:url";
 import { foldrunDirs } from "./dirs.mjs";
 import { apiOfAlias, defaultPlatform } from "./credentials.mjs";
 import { apiOf, originOf, routeFor } from "./routes.mjs";
-import { envSiteUrl, platformOf, readSavedSite } from "./site.mjs";
+import { envSiteUrl, homeSite, platformOf, readSavedSite } from "./site.mjs";
+import { ownFile, packageAt } from "./package.mjs";
 
 export const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 const LOCK_STALE_MS = 30 * 60 * 1000;
@@ -72,7 +73,9 @@ const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const OWN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** The person's choice, auto-update on or off (owner, 26 Nov 2026, FOL-335): kept with what they
  *  write (the config folder), read by every start. */
-const settingFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).config), "update.json");
+const settingFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).config), ownFile("update.json"));
+/** cloudagent's package has a choice of its own; until one is made there, the one made before the packages split holds. */
+const readSetting = (env = process.env) => (fs.existsSync(settingFile(env)) ? readJson(settingFile(env)) : readJson(path.join(path.resolve(foldrunDirs(env).config), "update.json")));
 
 /**
  * Whether foldrun looks for and installs updates by itself. FOLDRUN_NO_AUTO_UPDATE=1 wins (and also
@@ -82,13 +85,13 @@ const settingFile = (env = process.env) => path.join(path.resolve(foldrunDirs(en
  */
 export function autoUpdateSetting(env = process.env) {
   if (off(env)) return { on: false, by: "env" };
-  const auto = readJson(settingFile(env)).auto;
+  const auto = readSetting(env).auto;
   return auto === false ? { on: false, by: "setting" } : { on: true, by: auto === true ? "setting" : "default" };
 }
 
 /** Turn auto-update on or off for this computer's foldrun (throws when it could not be saved). */
 export function setAutoUpdate(/** @type {boolean} */ on, env = process.env) {
-  writeJsonOrThrow(settingFile(env), { ...readJson(settingFile(env)), auto: on });
+  writeJsonOrThrow(settingFile(env), { ...readSetting(env), auto: on });
 }
 
 // ------------------------------------------------------------- signed site releases
@@ -149,7 +152,7 @@ export function keyLine(pem) {
 
 // ------------------------------------------------------------- where releases come from
 //
-// npm's registry (`foldrun@latest`), unless this copy was installed from a site's own package
+// npm's registry (`foldrun@latest`), unless this is the cloudagent package or was installed from a site's own package
 // (cloudagent.ir/install.sh, owner 6 Dec 2026: npm is unreliable from Iran, and its package name is
 // foldrun's): the installer writes install.json in the config folder, { source, prefix }, and the
 // daily check then follows that same source — its koder.json names the version, the file and its
@@ -157,14 +160,18 @@ export function keyLine(pem) {
 // A source is used only when it is in UPDATE_SOURCES (a written file cannot send koder elsewhere);
 // FOLDRUN_TEST_UPDATE_SOURCE adds a loopback one, for the tests.
 
-/** The sites a bundle install may update from. */
-export const UPDATE_SOURCES = Object.freeze(["https://cloudagent.ir/koder"]);
+/** The sites a bundle install may update from. `/koder` serves the foldrun package to installs from before the
+ *  split (28 Dec 2026), whose updater asks for koder.json and a package named foldrun; `/cli` the cloudagent one. */
+export const UPDATE_SOURCES = Object.freeze(["https://cloudagent.ir/koder", "https://cloudagent.ir/cli"]);
+/** What a site calls a package's release files: <name>.json, <name>-<v>.tgz, <name>-bundle.json inside it. */
+export const bundleName = (/** @type {string} */ pkg) => (pkg === "cloudagent" ? "cloudagent" : "koder");
 const LOOPBACK_SOURCE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/[A-Za-z0-9/_-]*$/;
-const installFile = (env = process.env) => path.join(path.resolve(foldrunDirs(env).config), "install.json");
+const installFile = (env = process.env, pkg = packageAt(PKG_ROOT)) => path.join(path.resolve(foldrunDirs(env).config), ownFile("install.json", pkg));
 
 /** What the installer recorded, when it names an approved source: { source, prefix? }; else null (npm). */
 export function bundleInstall(env = process.env, pkgRoot = PKG_ROOT) {
-  const j = readJson(installFile(env));
+  const pkg = packageAt(pkgRoot);
+  const j = readJson(installFile(env, pkg));
   const source = typeof j.source === "string" ? j.source.replace(/\/+$/, "") : "";
   const test = env.FOLDRUN_TEST_UPDATE_SOURCE;
   const ok = UPDATE_SOURCES.includes(source) || (typeof test === "string" && test.replace(/\/+$/, "") === source && LOOPBACK_SOURCE.test(source));
@@ -172,15 +179,20 @@ export function bundleInstall(env = process.env, pkgRoot = PKG_ROOT) {
   // The record is the copy the installer put in its prefix: another copy on this computer (an npm global
   // one) sharing the config folder keeps updating from npm (Codex).
   const prefix = j.prefix;
-  if (![path.join(prefix, "lib", "node_modules", "foldrun"), path.join(prefix, "node_modules", "foldrun")].some((d) => copyId(d) === copyId(pkgRoot))) return null;
+  if (![path.join(prefix, "lib", "node_modules", pkg), path.join(prefix, "node_modules", pkg)].some((d) => copyId(d) === copyId(pkgRoot))) return null;
   // And the copy there is still the site's package (scripts/bundle.mjs marks it), not npm's put over it (Codex).
-  if (!fs.existsSync(path.join(pkgRoot, "koder-bundle.json"))) return null;
+  if (!fs.existsSync(path.join(pkgRoot, `${bundleName(pkg)}-bundle.json`))) return null;
   return { source, prefix };
 }
 
+/** The site this copy's releases come from, or null for npm's registry: the one that installed it, and cloudagent.ir
+ *  for every other cloudagent copy. That name is never asked of the registry: npm refused it to us (28 Dec 2026), and
+ *  whoever is given it one day would be handed our people's computers. */
+const releaseSite = (env = process.env, pkgRoot = PKG_ROOT) => bundleInstall(env, pkgRoot) ?? (packageAt(pkgRoot) === "cloudagent" ? { source: cliSource(env) } : null);
+
 /** Where release notes and errors say a version comes from: the source's host, or npm. */
 export const sourceName = (env = process.env) => {
-  const b = bundleInstall(env);
+  const b = releaseSite(env);
   return b ? new URL(b.source).host : "npm";
 };
 
@@ -208,7 +220,7 @@ else {
 function fetchOne(/** @type {string} */ url, /** @type {string} */ out, /** @type {number} */ max, /** @type {number} */ timeoutMs, mode = "") {
   /** @type {NodeJS.ProcessEnv} */
   const clean = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^FOLDRUN_/i.test(k)) clean[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (!/^(FOLDRUN|KODER|CLOUDAGENT)_/i.test(k)) clean[k] = v;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", FETCH_ONE, url, out, String(max), mode], { encoding: "utf8", cwd: os.homedir(), timeout: timeoutMs, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: clean });
   if (r.status !== 0 || r.error) return { ok: false, out: "", err: (String(r.stderr || r.error?.message || `exit ${r.status}`).trim().split("\n").pop() ?? "").slice(0, 300) };
   return { ok: true, out: String(r.stdout ?? "").trim(), err: "" };
@@ -218,7 +230,7 @@ function fetchOne(/** @type {string} */ url, /** @type {string} */ out, /** @typ
 function platformCliVersion(env = process.env) {
   try {
     const address = apiOfAlias(env.FOLDRUN_URL, {}, env) || env.FOLDRUN_URL || (env.FOLDRUN_TOKEN && envSiteUrl(env)) || defaultPlatform(env) ||
-      envSiteUrl(env) || platformOf(readSavedSite(env)?.brand ?? "foldrun");
+      envSiteUrl(env) || platformOf(readSavedSite(env)?.brand ?? homeSite());
     const url = new URL(address);
     const origin = originOf(url.origin);
     if (!origin || url.username || url.password) return null;
@@ -234,28 +246,28 @@ function platformCliVersion(env = process.env) {
   }
 }
 
-/** The source's koder.json, checked: { version, file, sha256 }, or { error }. With a release key pinned
+/** The source's <name>.json (koder.json, cloudagent.json: bundleName), checked: { version, file, sha256 }, or { error }. With a release key pinned
  *  (RELEASE_KEYS above), only when koder.json.sig signs its exact bytes under one of them. `keys` is
  *  for the tests, which pin their own; nothing in the environment adds a key (a key a variable could
  *  add would sign past the pinned ones). Never throws: a full disk is an { error } too. */
-export function bundleManifest(/** @type {string} */ source, env = process.env, /** @type {readonly string[]} */ keys = RELEASE_KEYS) {
+export function bundleManifest(/** @type {string} */ source, env = process.env, /** @type {readonly string[]} */ keys = RELEASE_KEYS, name = "koder") {
   const host = new URL(source).host;
   /** @type {string | null} */
   let dir = null;
   try {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "koder-manifest-"));
     // To a file, as it came: the signature is over the bytes, last newline and all.
-    const at = path.join(dir, "koder.json");
-    const got = fetchOne(`${source}/koder.json`, at, 64 * 1024, 30_000);
+    const at = path.join(dir, `${name}.json`);
+    const got = fetchOne(`${source}/${name}.json`, at, 64 * 1024, 30_000);
     if (!got.ok) return { error: got.err || "no answer" };
     const bytes = fs.readFileSync(at);
     if (keys.length) {
-      const sig = fetchOne(`${source}/koder.json.sig`, "", 4096, 30_000);
+      const sig = fetchOne(`${source}/${name}.json.sig`, "", 4096, 30_000);
       if (!sig.ok) return { error: `${host} has no signature for its release (${sig.err || "no answer"}) — nothing was installed` };
-      if (!verifyRelease(bytes, sig.out, keys)) return { error: `${host}'s release is not signed by a key this koder trusts — nothing was installed` };
+      if (!verifyRelease(bytes, sig.out, keys)) return { error: `${host}'s release is not signed by a key this program trusts — nothing was installed` };
     }
     const j = JSON.parse(bytes.toString("utf8"));
-    if (!VERSION.test(String(j.version)) || j.file !== `koder-${j.version}.tgz` || !/^[0-9a-f]{64}$/.test(String(j.sha256))) return { error: `${host} answered something that is not a release` };
+    if (!VERSION.test(String(j.version)) || j.file !== `${name}-${j.version}.tgz` || !/^[0-9a-f]{64}$/.test(String(j.sha256))) return { error: `${host} answered something that is not a release` };
     return { version: String(j.version), file: String(j.file), sha256: String(j.sha256) };
   } catch (err) {
     // No folder for it (a full disk, an unwritable TMPDIR): this computer's fault, not the site's.
@@ -264,6 +276,25 @@ export function bundleManifest(/** @type {string} */ source, env = process.env, 
   } finally {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** Where the cloudagent package comes from: for an install from before the split (src/move.mjs), and for a copy with no record of its site. */
+export function cliSource(env = process.env) {
+  const test = env.FOLDRUN_TEST_UPDATE_SOURCE?.replace(/\/+$/, "");
+  return test && LOOPBACK_SOURCE.test(test) ? test : "https://cloudagent.ir/cli";
+}
+
+/** A manifest's package fetched to `to` and checked against its sha256; null, or why not. @param {{ file: string, sha256: string }} m */
+export function fetchBundle(/** @type {string} */ source, m, /** @type {string} */ to) {
+  const got = fetchOne(`${source}/${m.file}`, to, 200 * 1024 * 1024, 10 * 60_000);
+  if (!got.ok) return got.err || "the download failed";
+  return got.out === m.sha256 ? null : `the download from ${new URL(source).host} does not match its sha256`;
+}
+
+/** npm puts a site's package under `prefix` as a global one, commands and all, with no registry; null, or why not. */
+export function installBundle(/** @type {string} */ prefix, /** @type {string} */ file, env = process.env) {
+  const got = npm(["install", "-g", "--prefix", prefix, "--offline", "--ignore-scripts", "--bin-links=true", file], 5 * 60_000, env);
+  return got.ok ? null : got.err || "npm install failed";
 }
 
 /** Set by the global copy for the staged one it hands over to. */
@@ -360,7 +391,7 @@ export function holdOwnVersion() {
   if (OWN_VERSION_DIR) holdDir(OWN_VERSION_DIR);
 }
 
-/** The version folder of a staged bin (versions/<v>/node_modules/foldrun/bin/foldrun.mjs), or null. */
+/** The version folder of a staged bin (versions/<v>/node_modules/<package>/bin/foldrun.mjs), or null. */
 const versionDirOf = (/** @type {string} */ bin) => {
   const v = path.resolve(bin, "..", "..", "..", "..");
   return VERSION.test(path.basename(v)) && path.basename(path.dirname(v)) === "versions" ? v : null;
@@ -430,12 +461,12 @@ export const failedFix = (/** @type {string} */ error, /** @type {string} */ run
   // Never "install it by hand": npm only warns about engines, and would put the release refused in place (Codex).
   if (String(error).includes(LAUNCHER_RANGE)) {
     // The way it was installed, so a site's copy keeps its site (Codex r8).
-    const b = bundleInstall(env, pkgRoot);
+    const b = releaseSite(env, pkgRoot);
     return b ? `the installer at ${new URL(b.source).origin}/install.sh, on a Node that meets it, installs it by hand` : "npm i -g foldrun@latest, on a Node that meets it, installs it by hand";
   }
   if (String(error).includes(NEEDS_NODE)) return "switch to a Node that meets it, then foldrun update takes it";
   // A copy the site installed is put right by the site's installer, never npm's (that would replace it, Codex).
-  const b = bundleInstall(env, pkgRoot);
+  const b = releaseSite(env, pkgRoot);
   return b ? `the installer at ${new URL(b.source).origin}/install.sh installs it by hand` : "npm i -g foldrun@latest installs it by hand";
 };
 
@@ -476,7 +507,7 @@ function inUse(/** @type {string} */ dir) {
  *  `"foldrun": { "registersRunning": true }`. A release before that leaves no pid file, so an empty
  *  .running proves nothing for it. */
 function registersRunning(/** @type {string} */ dir) {
-  return readJson(path.join(dir, "node_modules", "foldrun", "package.json")).foldrun?.registersRunning === true;
+  return ["foldrun", "cloudagent"].some((p) => readJson(path.join(dir, "node_modules", p, "package.json")).foldrun?.registersRunning === true);
 }
 
 /**
@@ -697,6 +728,10 @@ export function updateKind(latest, current) {
   return a.n[0] > b.n[0] ? "notice" : "install";
 }
 
+/** The program in a folder npm installed into with --prefix (a staged version): this installation's own package.
+ *  Its file is bin/foldrun.mjs in both packages: every updater ever released starts it by that name. */
+const binIn = (/** @type {string} */ dir, /** @type {string} */ pkgRoot) => path.join(dir, "node_modules", packageAt(pkgRoot), "bin", "foldrun.mjs");
+
 /** Whether a copy sits where npm puts packages (not a git checkout). */
 export const npmShaped = (/** @type {string} */ root) => root.split(path.sep).includes("node_modules");
 
@@ -727,7 +762,7 @@ export function activeBin(own, env = process.env, pkgRoot = PKG_ROOT) {
   const a = readJson(activeFile(env, pkgRoot));
   if (a.for !== copyId(pkgRoot)) return null;
   if (!VERSION.test(String(a.version ?? "")) || !updateKind(a.version, own)) return null;
-  const bin = path.join(versionsDir(env, pkgRoot), String(a.version), "node_modules", "foldrun", "bin", "foldrun.mjs");
+  const bin = binIn(path.join(versionsDir(env, pkgRoot), String(a.version)), pkgRoot);
   return fs.existsSync(bin) ? bin : null;
 }
 
@@ -754,7 +789,7 @@ export function announcement(current, env = process.env, pkgRoot = PKG_ROOT) {
     const a = readJson(activeFile(env, pkgRoot));
     const v = String(a.version ?? "");
     if (a.for === copyId(pkgRoot) && VERSION.test(v) && updateKind(v, current)) {
-      const want = nodeTooOld(path.join(versionsDir(env, pkgRoot), v, "node_modules", "foldrun", "bin", "foldrun.mjs"), false);
+      const want = nodeTooOld(binIn(path.join(versionsDir(env, pkgRoot), v), pkgRoot), false);
       if (want) {
         line =
           want === UNREADABLE || !readsNode(want)
@@ -810,7 +845,7 @@ function npm(/** @type {string[]} */ args, /** @type {number} */ timeoutMs, env 
   if (!cmd) return { ok: false, out: "", err: "no npm found beside node or on PATH" };
   /** @type {NodeJS.ProcessEnv} */
   const clean = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^FOLDRUN_/i.test(k)) clean[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (!/^(FOLDRUN|KODER|CLOUDAGENT)_/i.test(k)) clean[k] = v;
   const r = spawnSync(cmd.file, [...cmd.pre, ...args], {
     encoding: "utf8",
     cwd: os.homedir(),
@@ -832,7 +867,9 @@ export function isGlobalInstall(pkgRoot = PKG_ROOT, env = process.env) {
   if (bundleInstall(env, pkgRoot)) return true;
   const root = npm(["root", "-g"], 20_000, env);
   if (!root.ok || !root.out) return false;
-  return copyId(path.join((root.out.split("\n").pop() ?? "").trim(), "foldrun")) === copyId(pkgRoot);
+  // Under its own name there, or npm's copy of cloudagent under a scoped one.
+  const under = path.relative(copyId((root.out.split("\n").pop() ?? "").trim()), copyId(pkgRoot));
+  return under === packageAt(pkgRoot) || /^@[^\\/]+[\\/][^\\/]+$/.test(under);
 }
 
 /**
@@ -906,6 +943,28 @@ for (const [m, k] of [[c, "run"], [c, "explain"], [l, "detectLayout"], [l, "inst
   if (typeof m[k] !== "function") throw new Error("missing " + k);
 console.log("loaded");
 `;
+
+/**
+ * Whether the package folder `dir` runs as `pkg` `version`, offline: the program names itself, and the code every
+ * ordinary command loads (its commands, and the core it was built with) loads: `--version` alone ends before any of it.
+ * @param {string} dir @param {string} pkg @param {string} version @param {NodeJS.ProcessEnv} env
+ * @param {string} [bin] the program in its bin folder
+ */
+export function runsAs(dir, pkg, version, env, bin = `${pkg}.mjs`) {
+  const run = (/** @type {string[]} */ args) => spawnSync(process.execPath, args, { encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL", cwd: os.homedir(), windowsHide: true, env });
+  const v = run([path.join(dir, "bin", bin), "--version"]);
+  if (v.status !== 0 || v.error || String(v.stdout ?? "").trim() !== `${pkg} ${version}`) return false;
+  const probe = path.join(dir, `.load-probe-${crypto.randomBytes(4).toString("hex")}.mjs`);
+  try {
+    fs.writeFileSync(probe, LOAD_PROBE, { mode: 0o600 });
+    const l = run([probe]);
+    return l.status === 0 && !l.error && String(l.stdout ?? "").trim() === "loaded";
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
+}
 
 /**
  * Install `version` into this installation's versions/<version> and make it
@@ -989,25 +1048,9 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
   const root = versionsDir(env, pkgRoot);
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const final = path.join(root, version);
-  const binOf = (/** @type {string} */ d) => path.join(d, "node_modules", "foldrun", "bin", "foldrun.mjs");
-  const run = (/** @type {string[]} */ args) =>
-    spawnSync(process.execPath, args, { encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL", cwd: os.homedir(), env: { ...process.env, FOLDRUN_NO_AUTO_UPDATE: "1", ...homeEnv(env) } });
-  // It names itself, and the code every ordinary command loads — its
-  // commands and the core it was built with — loads, offline (Codex).
-  const says = (/** @type {string} */ d) => {
-    const v = run([binOf(d), "--version"]);
-    if (v.status !== 0 || v.error || String(v.stdout ?? "").trim() !== `foldrun ${version}`) return false;
-    const probe = path.join(d, "node_modules", "foldrun", `.load-probe-${crypto.randomBytes(4).toString("hex")}.mjs`);
-    try {
-      fs.writeFileSync(probe, LOAD_PROBE, { mode: 0o600 });
-      const l = run([probe]);
-      return l.status === 0 && !l.error && String(l.stdout ?? "").trim() === "loaded";
-    } catch {
-      return false;
-    } finally {
-      fs.rmSync(probe, { force: true });
-    }
-  };
+  const pkg = packageAt(pkgRoot);
+  const binOf = (/** @type {string} */ d) => binIn(d, pkgRoot);
+  const says = (/** @type {string} */ d) => runsAs(path.join(d, "node_modules", pkg), pkg, version, { ...process.env, FOLDRUN_NO_AUTO_UPDATE: "1", ...homeEnv(env) }, "foldrun.mjs");
   // A release that asks for a newer Node is never made active: npm only warns, and the probes above do not reach
   // every API a command uses (Codex, 16 Dec 2026). Bun is judged by startsHere instead.
   const needsNode = (/** @type {string} */ d) => {
@@ -1024,27 +1067,26 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
     const old = needsNode(final);
     if (old) return old;
     if (!startsHere(binOf(final))) return `${version} ${NOT_ON_BUN}`;
-    if (!says(final)) return `${version} is on disk but does not answer as foldrun ${version}`;
+    if (!says(final)) return `${version} is on disk but does not answer as ${pkg} ${version}`;
   } else {
     const tmp = path.join(root, `.staging-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
     /** @type {string | null} */
     let downloaded = null;
     try {
       fs.mkdirSync(tmp, { mode: 0o700 });
-      const b = bundleInstall(env, pkgRoot);
-      let spec = `foldrun@${version}`;
+      const b = releaseSite(env, pkgRoot);
+      let spec = `${pkg}@${version}`;
       if (b) {
         // The site's own package: koder.json again (the version asked for, its file and sha256), the file
         // fetched and checked, then installed with no registry at all.
-        const m = bundleManifest(b.source, env);
+        const m = bundleManifest(b.source, env, RELEASE_KEYS, bundleName(pkg));
         if ("error" in m) return m.error;
         if (m.version !== version) return `${new URL(b.source).host} now offers ${m.version}, not ${version}`;
         // Beside the staging folder, not in it: the folder becomes the version, and the archive must not stay (Codex).
         const file = path.join(root, `.download-${process.pid}-${m.file}`);
         downloaded = file;
-        const got = fetchOne(`${b.source}/${m.file}`, file, 200 * 1024 * 1024, 10 * 60_000);
-        if (!got.ok) return got.err || "the download failed";
-        if (got.out !== m.sha256) return `the download from ${new URL(b.source).host} does not match its sha256`;
+        const bad = fetchBundle(b.source, m, file);
+        if (bad) return bad;
         spec = file;
       }
       const got = npm(["install", "--prefix", tmp, "--ignore-scripts", "--no-save", "--no-package-lock", ...(b ? ["--offline"] : []), spec], 5 * 60_000, env);
@@ -1052,7 +1094,7 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
       const old = needsNode(tmp);
       if (old) return old;
       if (!startsHere(binOf(tmp))) return `${version} ${NOT_ON_BUN}`;
-      if (!says(tmp)) return `the installed copy does not answer as foldrun ${version}`;
+      if (!says(tmp)) return `the installed copy does not answer as ${pkg} ${version}`;
       fs.renameSync(tmp, final);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
@@ -1066,7 +1108,7 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
   // holds back a release that changes it, until the launcher is reinstalled.
   {
     const launcher = readJson(path.join(pkgRoot, "package.json"));
-    const want = readJson(path.join(final, "node_modules", "foldrun", "package.json")).engines?.node;
+    const want = readJson(path.join(final, "node_modules", pkg, "package.json")).engines?.node;
     if (launcher.foldrun?.checksNodeAtHandOver !== true && sameNode(want) !== sameNode(launcher.engines?.node)) {
       return `${version} asks for Node ${String(want ?? "any").slice(0, 40)}, another range than the installed foldrun's, which cannot check it at each start (${LAUNCHER_RANGE})`;
     }
@@ -1126,9 +1168,10 @@ function checkAndUpdateLocked({ current, install, major, background, env, pkgRoo
     const now = new Date().toISOString();
     const prev = readState(env, pkgRoot);
     const save = (/** @type {Record<string, any>} */ s) => writeState(s, env, pkgRoot);
-    const b = bundleInstall(env, pkgRoot);
-    const m = b ? bundleManifest(b.source, env) : null;
-    const view = m ? ("error" in m ? { ok: false, out: "", err: m.error } : { ok: true, out: m.version, err: "" }) : npm(["view", "foldrun@latest", "version"], 30_000, env);
+    const b = releaseSite(env, pkgRoot);
+    const pkg = packageAt(pkgRoot);
+    const m = b ? bundleManifest(b.source, env, RELEASE_KEYS, bundleName(pkg)) : null;
+    const view = m ? ("error" in m ? { ok: false, out: "", err: m.error } : { ok: true, out: m.version, err: "" }) : npm(["view", `${pkg}@latest`, "version"], 30_000, env);
     if (!view.ok) {
       if (install) save({ ...prev, checkedAt: now });
       return { did: "unreachable", error: view.err };
@@ -1150,10 +1193,10 @@ function checkAndUpdateLocked({ current, install, major, background, env, pkgRoo
     // The active version stays the floor for every write — Node and Bun share one active record, so a Bun start must
     // not stage below what Node runs (Codex) — but on Bun an active release that does not say it runs there is not what
     // runs here: the version reported as running is this copy's.
-    const running = base === current || startsHere(path.join(versionsDir(env, pkgRoot), base, "node_modules", "foldrun", "bin", "foldrun.mjs"), onBun) ? base : current;
+    const running = base === current || startsHere(binIn(path.join(versionsDir(env, pkgRoot), base), pkgRoot), onBun) ? base : current;
     const kind = updateKind(latest, base);
     // `staged`: the active version, when it is not what runs here (Bun) — the messages say so (notOnBun).
-    const stagedBin = path.join(versionsDir(env, pkgRoot), base, "node_modules", "foldrun", "bin", "foldrun.mjs");
+    const stagedBin = binIn(path.join(versionsDir(env, pkgRoot), base), pkgRoot);
     const tooOld = running !== base && !onBun ? nodeTooOld(stagedBin, false) : null;
     const staged = running !== base ? { staged: base, ...(tooOld ? { needsNode: tooOld, fix: failedFix(tooOld === UNREADABLE ? "" : LAUNCHER_RANGE, running, env, pkgRoot) } : {}) } : {};
     if (!install) return kind ? { did: "available", latest, major: kind === "notice" } : { did: "current", latest, running, ...staged };
@@ -1292,7 +1335,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try {
     holdOwnVersion();
     if (npmShaped(PKG_ROOT)) sweepTrash(versionsDir());
-    if (isGlobalInstall()) backgroundCheck(String(process.argv[3] ?? ""));
+    if (isGlobalInstall()) {
+      const current = String(process.argv[3] ?? "");
+      backgroundCheck(current);
+      // Not awaited here: move.mjs imports this module, which is still being read; awaiting it would never end.
+      const next = packageAt(PKG_ROOT) === "cloudagent" ? Promise.resolve() : import("./move.mjs").then((m) => m.moveToCloudagent({ root: PKG_ROOT, current }));
+      next.then(undefined, () => {});
+    }
   } catch {}
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]) && process.argv[2] === "--background-sweep") {

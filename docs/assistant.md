@@ -17,7 +17,7 @@ your browser remembers the choice. Each project keeps its own conversation.
 
 Use Ask AI for a first version or a small change, with nothing to install; its
 replies use credits. Use [your own coding agent](coding-agents) for bigger work
-on your computer; there only runs use credits (koder's replies too). Both work
+on your computer; there only runs use credits (foldrun code's replies too). Both work
 on the same project: before you change it on your computer, run `foldrun pull
 <project>` to bring what was saved here, and deploy before you come back. A
 deploy that would replace something saved here stops and says so.

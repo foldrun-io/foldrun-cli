@@ -89,7 +89,7 @@ and `foldrun report`. A title is for reading: where you write or match a tool
 (`tools:`, hook matchers, `limits:` keys, `--json` and the recorded call) the
 code name stays. A tool of your own (an MCP server's, a script's) is its own
 name in words, never one of these titles. The place is the quiet tag at the end
-of a line ([in the session](koder#in-the-session)); "no tag" means the tool never
+of a line ([in the session](code#in-the-session)); "no tag" means the tool never
 carries one, and a `/where cloud` turn says cloud once and tags nothing.
 
 | Title | Code name(s) | Where it runs |
@@ -1310,7 +1310,7 @@ web:
 **Our own browser, and the browser on this computer.** Unset means the
 organization's own cloud browser; `foldrun` — or `cloudagent`, the same
 platform's other brand — names it explicitly, and takes no key. From a laptop
-client (koder or Claude Code), `local` drives the browser on *this computer*:
+client (foldrun code or Claude Code), `local` drives the browser on *this computer*:
 `window: new` (the default) opens a fresh window signed into nothing, and
 `window: current` drives the person's own open, signed-in Chrome — their
 opt-in, enforced by the client, never the model's own choice, so a page it
@@ -2571,10 +2571,10 @@ folder, then report the verdict in one sentence.
 | `owner` | the person accountable for the skill. Project skills inherit the project’s owner, then the organization’s. Shared library skills inherit the organization’s owner |
 | `metadata` | an optional map of your own keys, shown in file views and returned with the skill’s header. The runner ignores it |
 | `license`, `compatibility` | the Agent Skills format’s optional fields, kept with the skill |
-| `disable-model-invocation` | Claude Code's: `true` means only a person starts the skill (`/<skill>` in koder). It is never offered to a model, not even one whose `skills:` names it |
-| `user-invocable` | Claude Code's: `false` means only the model starts it; koder leaves it out of the `/` list. Both together leave nobody to start it, and `foldrun check` says so |
+| `disable-model-invocation` | Claude Code's: `true` means only a person starts the skill (`/<skill>` in foldrun code). It is never offered to a model, not even one whose `skills:` names it |
+| `user-invocable` | Claude Code's: `false` means only the model starts it; foldrun code leaves it out of the `/` list. Both together leave nobody to start it, and `foldrun check` says so |
 | `when_to_use` | Claude Code's: more on when to use it. It is added to the description the model chooses by |
-| `argument-hint` | Claude Code's: the hint koder shows while you type `/<skill>` |
+| `argument-hint` | Claude Code's: the hint foldrun code shows while you type `/<skill>` |
 
 Flags read as Claude Code reads them: `true`/`false`, `yes`/`no`, `on`/`off`,
 `1`/`0`. A Codex skill keeps these in `agents/openai.yaml` beside its
@@ -2592,15 +2592,15 @@ true or false, a file over 64 KiB) is ignored, so only `SKILL.md`'s own
 settings decide, and `foldrun check` says so on the `openai.yaml`.
 
 Claude Code has more skill fields, which a skill copied from it may carry.
-Two of them work when a person starts the skill in koder with
-`/<skill> …` ([koder](koder#what-the-agent-reads-in-your-folder)):
+Two of them work when a person starts the skill in foldrun code with
+`/<skill> …` ([foldrun code](code#what-the-agent-reads-in-your-folder)):
 
 - `arguments:` names the words typed after the name, and the skill's text
   uses them as Claude Code does: `$ARGUMENTS` is all of it as typed,
   `$0`, `$1`… (or `$ARGUMENTS[0]`…) one word each, counted from 0 and split
   as a shell splits words (`"two words"` is one), `$name` the word
   `arguments:` names. `${CLAUDE_SKILL_DIR}` is the skill's folder and
-  `${CLAUDE_PROJECT_DIR}` the project's. koder fills `${CLAUDE_EFFORT}` with
+  `${CLAUDE_PROJECT_DIR}` the project's. foldrun code fills `${CLAUDE_EFFORT}` with
   the level the model and provider support for this turn. For example,
   `/model effort xhigh` can run as `high`. If the model uses its default, the variable stays as written. When nothing in the skill takes
   what was typed, it is added at the end as `ARGUMENTS: …`. `\$` keeps a
@@ -2609,7 +2609,7 @@ Two of them work when a person starts the skill in koder with
   `Write`, an MCP server (`mcp__crm`), or a command by pattern
   (`Bash(git push *)`). A command line naming those words in order is
   refused, wherever they stand in it. This steers the turn; it is not a
-  security wall (the sandbox and koder's questions are). In that turn the
+  security wall (the sandbox and foldrun code's questions are). In that turn the
   agent hands no work to a sub-agent or a cloud job, which could not keep to
   the limit, and a skill with this field is started on this computer, not in
   the cloud.
@@ -2648,7 +2648,7 @@ ln -s ../../skills/tidy .claude/skills/tidy
 ln -s ../../skills/tidy .agents/skills/tidy
 ```
 
-koder reads all three folders on your computer. (Earlier versions of a local
+foldrun code reads all three folders on your computer. (Earlier versions of a local
 `foldrun run` also read `.agents/skills/`, which a deploy never carried, so
 such a skill worked locally and was missing on the platform.) The platform's [gallery](#the-gallery--platform-maintained-tools-and-skills)
 adds more — `modern-website`, `motion-video`, `xlsx`, `docx`, `pptx`, `pdf`,
@@ -2682,7 +2682,7 @@ in Codex (`~/.codex/skills`, `~/.agents/skills`), a `.skill` or `.zip`
 file, or a plain folder — comes into a project or the organization library in
 one step, from the dashboard (**Import skill** on a project's Skills page
 or on Library → Skills), the CLI (`foldrun import claude:<name>`,
-`codex:<name>`, a folder or a file) or koder (`/setup skills import`).
+`codex:<name>`, a folder or a file) or foldrun code (`/setup skills import`).
 
 Who wrote it does not matter; every import is reviewed the same way:
 
@@ -2713,7 +2713,7 @@ Who wrote it does not matter; every import is reviewed the same way:
 
 The review is a first line, not proof. The second is where the skill runs:
 in the cloud inside the project's sandbox and `network:`, on a laptop inside
-koder's sandbox and its questions.
+foldrun code's sandbox and its questions.
 
 ## Secrets
 

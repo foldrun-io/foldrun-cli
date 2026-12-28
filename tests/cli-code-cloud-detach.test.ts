@@ -193,7 +193,7 @@ test("FOL-521: a cloud job the session starts is told which session started it, 
     assert.ok(start, "the job was started");
     const sent = JSON.parse(start.body);
     const taskSent = String(sent.task ?? sent.input?.task ?? "");
-    assert.match(taskSent, /^\[You were started by the koder session code-1a2b3c4d5e6f7a8b in project "desk"\./);
+    assert.match(taskSent, /^\[You were started by the foldrun code session code-1a2b3c4d5e6f7a8b in project "desk"\./);
     assert.ok(taskSent.endsWith("check the build"), taskSent);
     assert.equal(s.cloudLog.at(-1).task, "check the build", "the session's own list shows the task as written");
     await quiet(() => stopCloudPool(s, pl, h.at, "turn-end"));

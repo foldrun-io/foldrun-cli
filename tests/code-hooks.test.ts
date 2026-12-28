@@ -496,7 +496,7 @@ test("a PreToolUse \"ask\" counts as no, said so (Codex)", async () => {
   const d = folder({});
   const h = { source: "project", file: "x", event: "PreToolUse", matcher: "", command: `printf '%s' '{"hookSpecificOutput":{"permissionDecision":"ask","permissionDecisionReason":"check with me"}}'`, timeout: 5, n: 1 };
   const r = await H.runHook(h as any, {}, { dir: d });
-  assert.match(String(H.outcomeOf(h as any, r).block), /check with me — .*koder counts "ask" as no/);
+  assert.match(String(H.outcomeOf(h as any, r).block), /check with me — .*foldrun code counts "ask" as no/);
 });
 
 test("taking back a yes takes back the hook's older revision under another matcher too (Codex)", () => {

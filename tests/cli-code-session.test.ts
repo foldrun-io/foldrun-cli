@@ -1574,7 +1574,7 @@ test("/model's list, Codex round 2: families resolved as the runner does, the ac
   // a local family says what it runs, not the model row's payer or availability.
   const kimi = modelListFrom({ ...answer, foldrunModels: { ...answer.foldrunModels, catalog: [row("kimi", "k3")] } }, "cloud").cat!;
   assert.equal(catalogModel("kimi/k3", kimi), "kimi/k3");
-  assert.match(String(modelListFrom({ runsOn: "elsewhere", ownKeys: false }, "cloud").own), /a way of running models this koder does not know: names are kept unchecked/);
+  assert.match(String(modelListFrom({ runsOn: "elsewhere", ownKeys: false }, "cloud").own), /a way of running models this foldrun code does not know: names are kept unchecked/);
   assert.equal(modelListFrom({ runsOn: "elsewhere" }, "cloud").none, undefined);
   const haiku = modelRows("sonnet", localPlan).choices.find((x: any) => x.v === "haiku")!;
   assert.match(haiku.note, /^latest · claude-small · the quickest/);

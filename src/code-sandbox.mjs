@@ -12,6 +12,7 @@
 // What the PERSON runs (`!cmd`, a goal's check, their clipboard) still needs
 // their own environment: hostEnv() is that, as it was before the walls.
 
+import { agentName, IS_CLOUDAGENT } from "./package.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -154,9 +155,12 @@ export function holdGroups(groups, keep, io = {}) {
   return refuse("the jobs inside the sandbox did not stop in time");
 }
 
+/** The variable that names the sandbox's $TMPDIR to a command run outside it. */
+export const SANDBOX_TMP = `${IS_CLOUDAGENT ? "CLOUDAGENT" : "FOLDRUN"}_SANDBOX_TMP`;
+
 /** What the agent is told when the walls are up. */
 export const SANDBOX_NOTE =
-  "Your Bash commands run inside a sandbox on this computer: they can write only inside this folder and $TMPDIR (never git's hooks or config; not /tmp or anywhere else — put scratch files in $TMPDIR; bash_outside keeps the person's own $TMPDIR and finds that folder as $KODER_SANDBOX_TMP, so a script you wrote to $TMPDIR/x is run outside as $KODER_SANDBOX_TMP/x), can read everything except the person's keys and credentials (the variables of their shell that hold keys are not set either), and reach the network at common package and code sites; any other site is asked of the person while the command runs (on a yes it goes through, inside the sandbox, and stays allowed this session — so just run the command; never send it outside the sandbox only to reach a site). A command inside it runs without the person being asked, so prefer it. When a command is refused for one of the other reasons and the task really needs it, use bash_outside, which asks the person first — do not try to get around the sandbox any other way. To test the app you are building in a browser: a command inside the sandbox cannot listen on a port, so start the dev server with bash_outside and run_in_background (asked), open http://127.0.0.1:<port> with the web tool's browse, and stop the job when done.";
+  `Your Bash commands run inside a sandbox on this computer: they can write only inside this folder and $TMPDIR (never git's hooks or config; not /tmp or anywhere else — put scratch files in $TMPDIR; bash_outside keeps the person's own $TMPDIR and finds that folder as $${SANDBOX_TMP}, so a script you wrote to $TMPDIR/x is run outside as $${SANDBOX_TMP}/x), can read everything except the person's keys and credentials (the variables of their shell that hold keys are not set either), and reach the network at common package and code sites; any other site is asked of the person while the command runs (on a yes it goes through, inside the sandbox, and stays allowed this session — so just run the command; never send it outside the sandbox only to reach a site). A command inside it runs without the person being asked, so prefer it. When a command is refused for one of the other reasons and the task really needs it, use bash_outside, which asks the person first — do not try to get around the sandbox any other way. To test the app you are building in a browser: a command inside the sandbox cannot listen on a port, so start the dev server with bash_outside and run_in_background (asked), open http://127.0.0.1:<port> with the web tool's browse, and stop the job when done.`;
 
 /** What the agent is told when the walls could not be put up (FOL-616): the turn goes on, without programs or changes. */
 export function wallsDownNote(/** @type {{ refused: string, readsHeld?: string | null }} */ no) {
@@ -399,7 +403,7 @@ export function sandboxFor(o) {
       if (!walls && (await foldersOver(o.dir))) {
         refusal = {
           refused: `the sandbox did not start: the project has more than ${SEARCH_DIRS_MAX} folders to search for nested git repositories`,
-          hint: `This folder is too big to search on each message: start koder inside one repository in it (cd into it first), or /where cloud. Asked again in ${Math.round(TOO_BIG_KEEP_MS / 60_000)} minutes.`,
+          hint: `This folder is too big to search on each message: start ${agentName()} inside one repository in it (cd into it first), or /where cloud. Asked again in ${Math.round(TOO_BIG_KEEP_MS / 60_000)} minutes.`,
         };
         tooBig = { at: Date.now(), refusal };
         return null;
@@ -426,7 +430,7 @@ export function sandboxFor(o) {
       if (core.isRefusal(got)) {
         refusal = got;
         if (TOO_BIG.test(String(got.refused ?? ""))) {
-          refusal = { ...got, hint: `${got.hint ? `${got.hint} ` : ""}This folder is too big to search on each message: start koder inside one repository in it (cd into it first), or /where cloud. Asked again in ${Math.round(TOO_BIG_KEEP_MS / 60_000)} minutes.` };
+          refusal = { ...got, hint: `${got.hint ? `${got.hint} ` : ""}This folder is too big to search on each message: start ${agentName()} inside one repository in it (cd into it first), or /where cloud. Asked again in ${Math.round(TOO_BIG_KEEP_MS / 60_000)} minutes.` };
           tooBig = { at: Date.now(), refusal };
         }
         return null;

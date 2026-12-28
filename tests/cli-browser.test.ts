@@ -15,6 +15,9 @@ import { spawn } from "node:child_process";
 import { serve, cli } from "./fake-platform.ts";
 import { findChrome, playwrightVersion, callEnv, koderBadge, clientBadge, humanise, shapeOutput, TOOLS, browserPaths, windowOpen, callTool, MAX_SHOT_BYTES } from "../src/browser.mjs";
 
+// Which brand's words are printed comes from this computer's saved site: a folder of its own, never the developer's.
+process.env.FOLDRUN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "cli-browser-home-"));
+
 test("Chrome is found where each system installs it, and nowhere else", () => {
   const only = (want: string) => (p: string) => p === want;
   assert.equal(findChrome("darwin", {}, only("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
@@ -515,9 +518,9 @@ test("FOL-451: a call names who drives the window, the caller says it and an age
   assert.equal(callEnv(paths, {}, "a\u0000b\n\tc").FOLDRUN_BROWSER_LABEL, "a b c");
   assert.equal(callEnv(paths, {}, "x".repeat(200)).FOLDRUN_BROWSER_LABEL.length, 80);
   assert.equal("FOLDRUN_BROWSER_LABEL" in callEnv(paths, {}), false);
-  // The page can read the badge: koder shows only an id foldrun made, an app only a plain program name.
-  assert.equal(koderBadge("code-1a2b3c4d5e6f7a8b"), "koder · code-1a2b3c4d5e6f7a8b");
-  for (const c of ["my-bank-taxes", "code-XYZ", undefined, "code-1a2b3c4d5e6f7a8b "]) assert.equal(koderBadge(c), "koder", String(c));
+  // The page can read the badge: the coding agent shows only an id foldrun made, an app only a plain program name.
+  assert.equal(koderBadge("code-1a2b3c4d5e6f7a8b"), "foldrun code · code-1a2b3c4d5e6f7a8b");
+  for (const c of ["my-bank-taxes", "code-XYZ", undefined, "code-1a2b3c4d5e6f7a8b "]) assert.equal(koderBadge(c), "foldrun code", String(c));
   assert.equal(clientBadge("cursor-vscode"), "cursor-vscode · foldrun browser");
   assert.equal(clientBadge("claude-code", "web_browse"), "Claude Code · web_browse", "the tool's own name under every brand");
   for (const n of ["claude-desktop-3p", "claude-desktop", "claude-ai", "local-agent-mode-web"]) assert.equal(clientBadge(n, "web_browse"), "Claude Desktop · web_browse", `${n}: the name a person knows`);

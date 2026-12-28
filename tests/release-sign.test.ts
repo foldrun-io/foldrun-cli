@@ -96,9 +96,9 @@ test("koder's update refuses a site release whose signature is missing, wrong or
   const changed = Buffer.from(manifest.toString().replace("a".repeat(64), "b".repeat(64)));
   for (const [files, why] of [
     [{ [`${source}/koder.json`]: manifest }, /no signature/],
-    [{ [`${source}/koder.json`]: changed, [`${source}/koder.json.sig`]: signRelease(manifest, ours.pem) }, /not signed by a key this koder trusts/],
-    [{ [`${source}/koder.json`]: manifest, [`${source}/koder.json.sig`]: signRelease(manifest, theirs.pem) }, /not signed by a key this koder trusts/],
-    [{ [`${source}/koder.json`]: manifest, [`${source}/koder.json.sig`]: "<html>" }, /not signed by a key this koder trusts/],
+    [{ [`${source}/koder.json`]: changed, [`${source}/koder.json.sig`]: signRelease(manifest, ours.pem) }, /not signed by a key this program trusts/],
+    [{ [`${source}/koder.json`]: manifest, [`${source}/koder.json.sig`]: signRelease(manifest, theirs.pem) }, /not signed by a key this program trusts/],
+    [{ [`${source}/koder.json`]: manifest, [`${source}/koder.json.sig`]: "<html>" }, /not signed by a key this program trusts/],
   ] as const) {
     serve(t, files);
     const got = bundleManifest(source, {}, pinned);
@@ -112,7 +112,7 @@ test("no variable adds a key: a release signed only by a key the environment nam
   const env = { FOLDRUN_TEST_RELEASE_KEY: theirs.line, KODER_TEST_RELEASE_KEY: theirs.line } as NodeJS.ProcessEnv;
   const got = bundleManifest(source, env, pinned);
   assert.ok("error" in got, JSON.stringify(got));
-  assert.match(String(got.error), /not signed by a key this koder trusts/);
+  assert.match(String(got.error), /not signed by a key this program trusts/);
 });
 
 test("no folder for koder.json (a full disk) is an answer, not a throw out of the update check", (t) => {
@@ -169,7 +169,7 @@ cp "$f" "$out"
 }
 
 // A package file as a release carries it: a real .tgz with package/package.json (the installer reads the name first).
-function packageTgz(name = "foldrun"): Buffer {
+function packageTgz(name = "cloudagent"): Buffer {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "install-site-pkg-"));
   try {
     fs.mkdirSync(path.join(dir, "package"));
@@ -182,14 +182,14 @@ function packageTgz(name = "foldrun"): Buffer {
   }
 }
 
-test("the site's installer checks koder.json's signature before downloading the package", unix, () => {
+test("the site's installer checks cloudagent.json's signature before downloading the package", unix, () => {
   const tgz = packageTgz();
-  const json = Buffer.from(JSON.stringify({ version: "27.3.0", file: "koder-27.3.0.tgz", sha256: crypto.createHash("sha256").update(tgz).digest("hex") }) + "\n");
-  const good = installer({ "koder.json": json, "koder.json.sig": signRelease(json, ours.pem), "koder-27.3.0.tgz": tgz }, {}, pinned);
-  assert.match(good.asked, /koder\.json\.sig\n.*koder-27\.3\.0\.tgz\n.*npm install/s, good.out);
+  const json = Buffer.from(JSON.stringify({ version: "27.3.0", file: "cloudagent-27.3.0.tgz", sha256: crypto.createHash("sha256").update(tgz).digest("hex") }) + "\n");
+  const good = installer({ "cloudagent.json": json, "cloudagent.json.sig": signRelease(json, ours.pem), "cloudagent-27.3.0.tgz": tgz }, {}, pinned);
+  assert.match(good.asked, /cloudagent\.json\.sig\n.*cloudagent-27\.3\.0\.tgz\n.*npm install/s, good.out);
   for (const [files, why] of [
-    [{ "koder.json": json, "koder-27.3.0.tgz": tgz }, /has no signature/],
-    [{ "koder.json": json, "koder.json.sig": signRelease(json, theirs.pem), "koder-27.3.0.tgz": tgz }, /not signed by a key this installer trusts/],
+    [{ "cloudagent.json": json, "cloudagent-27.3.0.tgz": tgz }, /has no signature/],
+    [{ "cloudagent.json": json, "cloudagent.json.sig": signRelease(json, theirs.pem), "cloudagent-27.3.0.tgz": tgz }, /not signed by a key this installer trusts/],
   ] as const) {
     const bad = installer(files, {}, pinned);
     assert.equal(bad.status, 1, bad.out);
@@ -197,42 +197,32 @@ test("the site's installer checks koder.json's signature before downloading the 
     assert.doesNotMatch(bad.asked, /\.tgz|npm/, "nothing downloaded, nothing installed");
   }
   // A key only the environment names signs nothing past the pinned one.
-  const named = installer({ "koder.json": json, "koder.json.sig": signRelease(json, theirs.pem), "koder-27.3.0.tgz": tgz }, { KODER_TEST_RELEASE_KEY: theirs.line }, pinned);
+  const named = installer({ "cloudagent.json": json, "cloudagent.json.sig": signRelease(json, theirs.pem), "cloudagent-27.3.0.tgz": tgz }, { KODER_TEST_RELEASE_KEY: theirs.line }, pinned);
   assert.equal(named.status, 1, named.out);
   assert.match(named.out, /not signed by a key this installer trusts/);
   assert.doesNotMatch(named.asked, /\.tgz|npm/);
   // No key pinned: as before, no signature asked for.
-  const before = installer({ "koder.json": json, "koder-27.3.0.tgz": tgz }, {});
+  const before = installer({ "cloudagent.json": json, "cloudagent-27.3.0.tgz": tgz }, {});
   assert.doesNotMatch(before.asked, /\.sig/);
   assert.match(before.asked, /npm install/);
 });
 
-// An install stopped part way leaves npm's temporary folder (.foldrun-XXXXXXXX) beside the old copy,
-// and the next npm install stops with ENOTEMPTY (a tester's Mac, 23 Dec 2026): the installer clears
-// npm's leftovers before it runs npm, and when npm still stops, removes the old copy and runs it once more.
-test("the site's installer clears an interrupted install's leftovers and tries npm once more", unix, () => {
-  const tgz = packageTgz("foldrun");
-  const json = Buffer.from(JSON.stringify({ version: "27.3.0", file: "koder-27.3.0.tgz", sha256: crypto.createHash("sha256").update(tgz).digest("hex") }) + "\n");
-  let leftover = true, old = true;
-  // The first npm run fails, the second succeeds (then no program is in place: the run stops after npm).
-  const npm = `[ "$1" = install ] || exit 1; if [ -f "$HOME/npm-ran" ]; then exit 0; fi; : >"$HOME/npm-ran"; exit 1`;
-  const r = installer({ "koder.json": json, "koder-27.3.0.tgz": tgz }, {}, [], npm,
+// An install stopped part way leaves a folder of npm's or ours beside the packages (a tester's Mac, 23 Dec 2026):
+// it is cleared. And whatever npm does, the copy that was there is never touched (28 Dec 2026).
+test("when npm fails, the site's installer takes its own folder away and leaves what was there, another installer's folder too", unix, () => {
+  const tgz = packageTgz();
+  const json = Buffer.from(JSON.stringify({ version: "27.3.0", file: "cloudagent-27.3.0.tgz", sha256: crypto.createHash("sha256").update(tgz).digest("hex") }) + "\n");
+  let left: string[] = [];
+  const r = installer({ "cloudagent.json": json, "cloudagent-27.3.0.tgz": tgz }, {}, [], "exit 1",
     (dir) => {
       const modules = path.join(dir, "home", ".koder", "lib", "node_modules");
-      fs.mkdirSync(path.join(modules, ".foldrun-N5OjgxYg", "lib"), { recursive: true });
-      fs.mkdirSync(path.join(modules, "foldrun", "bin"), { recursive: true });
-      fs.writeFileSync(path.join(modules, ".foldrun-N5OjgxYg", "lib", "x.js"), "");
+      fs.mkdirSync(path.join(modules, ".cloudagent-new-N5OjgxYg", "lib"), { recursive: true });
+      for (const p of ["foldrun", "cloudagent"]) fs.mkdirSync(path.join(modules, p, "bin"), { recursive: true });
     },
-    (dir) => {
-      const modules = path.join(dir, "home", ".koder", "lib", "node_modules");
-      leftover = fs.existsSync(path.join(modules, ".foldrun-N5OjgxYg"));
-      old = fs.existsSync(path.join(modules, "foldrun"));
-    });
-  assert.equal((r.asked.match(/npm install/g) ?? []).length, 2, r.out);
-  assert.match(r.out, /trying once more/);
-  assert.doesNotMatch(r.out, /npm could not install the package/);
-  assert.equal(leftover, false, "npm's temporary folder is gone");
-  assert.equal(old, false, "the old copy went before the second try");
+    (dir) => void (left = fs.readdirSync(path.join(dir, "home", ".koder", "lib", "node_modules")).sort()));
+  assert.equal(r.status, 1);
+  assert.match(r.out, /npm could not install the package .* what was here before is unchanged/);
+  assert.deepEqual(left, [".cloudagent-new-N5OjgxYg", "cloudagent", "foldrun"]);
 });
 
 test("the site's installers pin the same keys as koder", () => {

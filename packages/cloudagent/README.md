@@ -1,0 +1,36 @@
+# cloudagent
+
+CloudAgent's command line. `cloudagent` alone opens a coding agent in your
+terminal; `cloudagent <verb>` is the rest of the platform: write agents and
+flows as folders of markdown, check them, run them, deploy them.
+
+Install it from cloudagent.ir (Node.js 22 or newer; no npm registry needed):
+
+```sh
+curl -fsSL https://cloudagent.ir/install.sh | sh      # macOS, Linux
+irm https://cloudagent.ir/install.ps1 | iex           # Windows PowerShell
+```
+
+```sh
+cloudagent login          # approve this computer in the browser, once
+cloudagent                # the coding agent, in this folder
+cloudagent -p "fix the failing test"
+
+cloudagent init my-desk   # a folder for your agents and flows
+cloudagent check          # free: no model calls
+cloudagent deploy
+```
+
+`cloudagent --help` lists every verb and flag, and `cloudagent docs` prints
+the documentation this version ships with. In a script or CI, set
+`CLOUDAGENT_TOKEN` (an API key) and `CLOUDAGENT_URL` instead of signing in.
+
+It updates itself once a day; `cloudagent update --auto off` stops that.
+
+- Documentation: https://docs.cloudagent.ir
+- Help: https://cloudagent.ir/contact/
+
+## Licence
+
+Source-available under the Functional Source License 1.1, Apache 2.0 future
+licence (`FSL-1.1-ALv2`): see [LICENSING.md](LICENSING.md).

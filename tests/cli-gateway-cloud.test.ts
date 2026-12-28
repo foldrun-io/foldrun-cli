@@ -666,9 +666,7 @@ test("/account: a model-invocable skill to use the platform account through the 
   const foldrun = fs.readFileSync(path.join(f, "skills", "account", "SKILL.md"), "utf8");
   assert.match(foldrun, /`foldrun` MCP server/);
   assert.match(foldrun, /foldrun check[\s\S]*foldrun run[\s\S]*foldrun deploy/);
-  // The SKILL_MARK says "written by koder" on both brands, so only the CLI/MCP references must not be koder.
-  assert.doesNotMatch(foldrun, /cloudagent/i);
-  assert.doesNotMatch(foldrun, /`koder`|koder (check|run|deploy)/);
+  assert.doesNotMatch(foldrun, /cloudagent|koder/i);
 });
 
 /** What a job does with the copy it was sent: an LF line at the end of every text file, as a patch the platform makes. */

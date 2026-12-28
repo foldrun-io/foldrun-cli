@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// koder — CloudAgent's name for the program; foldrun's is `foldrun` (owner, 15 Dec 2026; foldrun-infra/docs/cloudagent-koder-plan.md §2).
+// What `cloudagent` runs (bin/cloudagent.mjs), and what an old `koder` command still starts. koder was CloudAgent's
+// command until 28 Dec 2026 (owner: "we can retire koder and use cloudagent"; foldrun-infra/docs/
+// cloudagent-koder-plan.md §2): no package installs it any more, but computers have it in Claude Code's and Claude
+// Desktop's settings, in scripts and in CI, so where it was installed it goes on as a forwarder (src/place.mjs), and
+// a person who types it is told the new name once a day (src/move.mjs). The foldrun package keeps this file because
+// such settings hold its path; it hands over to the cloudagent package beside it (src/move.mjs).
 //
-// `koder` alone opens the coding agent (what `foldrun code` did); `koder <verb>` is every platform verb
-// `foldrun <verb>` had: deploy, check, run, eval, login, keys, team, secrets… Which words go where is
-// src/koder-args.mjs, applied by bin/foldrun.mjs. The work itself is done by bin/foldrun.mjs, in this process, so the two can never
-// drift; it is told it runs as koder (help spelled `koder`).
-//
-// Only `--version` is answered here, and it names the brand (foldrun, or CloudAgent on a CloudAgent
-// computer), so this koder is easy to tell apart from another program of the same name on PATH.
+// `cloudagent` alone opens the coding agent; `cloudagent <verb>` is every platform verb `foldrun <verb>` has. Which
+// words go where is src/koder-args.mjs, applied by bin/foldrun.mjs, which does the work itself, in this process, so
+// the two can never drift. Only `--version` is answered here.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -15,12 +16,19 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// KODER_TOKEN, KODER_URL … are koder's names for FOLDRUN_TOKEN, FOLDRUN_URL … (src/brand-words.mjs): folded
-// before anything here reads the environment (bin/foldrun.mjs folds again; a second fold finds nothing).
-(await import("../src/brand-words.mjs")).foldKoderEnv(process.env);
 const args = process.argv.slice(2);
+/** @type {any} */ (globalThis)[Symbol.for("foldrun.entry")] = "koder";
+// CLOUDAGENT_TOKEN, CLOUDAGENT_URL … are CloudAgent's names for FOLDRUN_TOKEN, FOLDRUN_URL … (src/brand-words.mjs),
+// after the entry is said (foldrun's own program leaves them alone): folded before anything here reads the environment
+// (bin/foldrun.mjs folds again; a second fold finds nothing).
+(await import("../src/brand-words.mjs")).foldKoderEnv(process.env);
 
 if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) {
+  // A foldrun package from before the split hands every koder over to the cloudagent package beside it
+  // (bin/foldrun.mjs): that one says its own name and version, and ends the process.
+  const { forwardTo } = await import("../src/move.mjs");
+  const to = forwardTo(path.resolve(HERE, ".."));
+  if (to) await import(pathToFileURL(to).href);
   let v = "";
   try {
     v = String(JSON.parse(fs.readFileSync(path.join(HERE, "../package.json"), "utf8")).version);
@@ -38,21 +46,26 @@ if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) {
   } catch {
     /* the installed number */
   }
-  // The brand it belongs to (KODER_SITE, else the saved site; offline): a CloudAgent computer reads CloudAgent.
-  let brand = "foldrun";
+  const { IS_CLOUDAGENT } = await import("../src/package.mjs");
+  if (IS_CLOUDAGENT) {
+    (await import("../src/move.mjs")).sayRenamed(args);
+    console.log(`cloudagent ${v}`.trim());
+    process.exit(0);
+  }
+  // A CloudAgent computer that has not got the cloudagent package yet: koder is its only command. Else foldrun's.
+  let own = false;
   try {
-    brand = (await import("../src/site.mjs")).wordsBrand().name;
+    own = (await import("../src/site.mjs")).wordsBrand().id === "cloudagent";
   } catch {
     /* foldrun's */
   }
-  console.log(`koder (${brand}) ${v}`.trim());
+  console.log(`${own ? "koder (CloudAgent)" : "foldrun"} ${v}`.trim());
   process.exit(0);
 }
 
 // The words go over as typed: bin/foldrun.mjs — this copy's, or a newer staged one it hands over to in
 // this same process — splits them with its own verb list (src/koder-args.mjs), so an older installed
 // koder never decides for a newer release (Codex). It reads both marks from globalThis.
-/** @type {any} */ (globalThis)[Symbol.for("foldrun.entry")] = "koder";
 /** @type {any} */ (globalThis)[Symbol.for("foldrun.koderRaw")] = true;
 process.argv = [process.argv[0], path.join(HERE, "foldrun.mjs"), ...args];
 await import(pathToFileURL(path.join(HERE, "foldrun.mjs")).href);

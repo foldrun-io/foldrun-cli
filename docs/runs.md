@@ -668,7 +668,7 @@ includes it in a turn.
   or organization, or under another sign-in there. So is one whose person can
   no longer take messages in the project.
 - **Finding a session:** `/sessions`, `foldrun sessions` and
-  `GET …/sessions` list the project's koder sessions, those opened
+  `GET …/sessions` list the project's foldrun code sessions, those opened
   elsewhere too, with whose they are; not those whose person has left.
 - **Read and include:** a `foldrun code` session waiting at its prompt
   looks for new messages every few seconds and says each one once, above
@@ -768,19 +768,19 @@ One coding agent per project that its editors take turns with, in the cloud,
 on code they share: the way two people at one keyboard would, without either
 laptop having to stay open.
 
-- **Let someone in**: `foldrun sessions share ana@example.com` (in koder,
+- **Let someone in**: `foldrun sessions share ana@example.com` (in foldrun code,
   `/sessions share ana@example.com`). Someone not in the organization is invited
   as an editor of this project and mailed; a member without the project is
   given it. It prints one line to send them:
   `foldrun sessions join acme/desk`.
-- **Join**: they paste that line (`/sessions join acme/desk` in koder). The
+- **Join**: they paste that line (`/sessions join acme/desk` in foldrun code). The
   invite waiting for them is taken and the session opened. Signed in to
   their own organization, they need no second login: their sign-in gets one for
   acme as well (`✓ signed in to acme with your own sign-in`), kept beside
   their own, which stays the one every other command uses. Signing out
   of their own (`foldrun logout`) signs out of both. A key set with `--token` or `FOLDRUN_TOKEN`
   is not a sign-in: they `foldrun login` first.
-- **It opens in koder**: `/sessions join acme/desk`, or `/sessions shared`
+- **It opens in foldrun code**: `/sessions join acme/desk`, or `/sessions shared`
   in any folder, opens the shared session as the window's session. When
   there is more than one to open (this folder's project and the ones
   joined from this computer) `/sessions shared` lists them;
@@ -793,25 +793,25 @@ laptop having to stay open.
   happen, on every member's screen, and one dim end line — `→ revision 2`
   when the code moved, else `no code changed`, `failed` or `stopped`.
   Whatever you type is a turn (no `send`, no quotes); a line that starts
-  with `/` is a koder command, but only the ones that make sense there run:
+  with `/` is a foldrun code command, but only the ones that make sense there run:
   `/sessions` (its list, `share`, `join`, `shared …`), `/resume`, `/help`,
   `/status`, `/theme line`, `/theme box`, `/theme jobs` (with or without
   on|off) and `/quit`; every other command (the rest of `/theme` too) and `!command` says to
   `/resume` to your own conversation first. Your own conversation is left
   exactly as it was: `/resume` lists it first ("your own conversation") and
   takes you back, and lists the shared session (`shared · acme/desk`) to
-  open it again. Starting koder again in the folder, with no `--context` or
+  open it again. Starting foldrun code again in the folder, with no `--context` or
   other project named, reopens the shared session if the window was in it,
   with your own conversation behind it. The shared session cannot be opened
   while a turn of your own runs or waits in the queue, and it stops if the
   profile is signed in as someone else meanwhile.
-- **What happened while you were away**: when koder starts it says what is
+- **What happened while you were away**: when foldrun code starts it says what is
   new in the shared sessions you can reach since you last looked, in at
   most three lines (`shared · acme/desk — 2 new since you last looked from
   Ana · /sessions shared`). While the window is outside its project's
   shared session (one you joined), a quiet line says when someone joins it,
   starts or ends a turn (`Bijan's turn ended → revision 3`) or publishes
-  code, never what you did. Reading the session anywhere — koder, `foldrun
+  code, never what you did. Reading the session anywhere — foldrun code, `foldrun
   sessions shared`, the dashboard — counts as looking. `foldrun sessions
   shared all` lists them all from a terminal, and the dashboard's overview
   shows them under **Shared sessions**, one click to open (another organization's
@@ -851,7 +851,7 @@ A shared turn is not steered, answered, approved or re-run through the run
 routes, and only an admin of the project opens the run itself; everyone else
 reads it through the history and its live stream. Routes:
 `/v1/projects/<p>/shared-agent` and `…/shared-agent/stream` ([API](api)).
-On a platform without the stream, koder and `send` read the history every
+On a platform without the stream, foldrun code and `send` read the history every
 4 seconds instead.
 It needs the platform's sandboxes (`FOLDRUN_RUN_ISOLATION=k8s`).
 

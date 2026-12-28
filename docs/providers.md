@@ -62,7 +62,7 @@ there is refused with `model_unavailable` when no route can serve it.
 
 Every call is paid from the organization's credits, wherever it runs: direct
 calls, cloud runs, agents, flows, eval judges, the dashboard assistant and
-koder. The key and the organization must allow the spending.
+foldrun code. The key and the organization must allow the spending.
 See [usage and billing](budgets-and-billing.md#foldruns-models).
 
 Calls paid from top-ups use Anthropic's API or Amazon Bedrock, in the order the

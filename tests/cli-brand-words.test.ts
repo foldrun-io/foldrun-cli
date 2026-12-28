@@ -16,7 +16,7 @@ import path from "node:path";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
-import { brandWords, foldKoderEnv, ownWordsCommand, KODER_ENV, keepLiteral } from "../src/brand-words.mjs";
+import { brandWords, foldKoderEnv, ownWordsCommand, SETTINGS, keepLiteral } from "../src/brand-words.mjs";
 import { BRANDS, brandLive, knownLive, liveKnown, NOT_LIVE_TTL_MS, envSiteUrl, wordsBrand, recordInstall, readSavedSite } from "../src/site.mjs";
 import { bundleInstall, failedFix } from "../src/self-update.mjs";
 import { BRAND_APIS, DASHBOARDS, FRONTS, groupOf, modelOrigin, approved } from "../src/routes.mjs";
@@ -33,7 +33,7 @@ const SNAPSHOT = path.join(ROOT, "tests/fixtures/foldrun-surfaces.txt");
 const CA = { ...BRANDS.cloudagent, live: false };
 
 const QUIET_ENV = Object.fromEntries(
-  ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "NO_PROXY", "no_proxy", "KODER_SITE", "KODER_TOKEN", "KODER_URL", "KODER_HOME", "KODER_TIMEOUT", "KODER_NO_AUTO_UPDATE", "KODER_A2A_KEY", "KODER_CODE_RESOURCES", "FOLDRUN_KODER_GIVEN", "FOLDRUN_TOKEN", "FOLDRUN_URL"].map((v) => [v, ""]),
+  ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "NO_PROXY", "no_proxy", "KODER_SITE", "KODER_TOKEN", "KODER_URL", "KODER_HOME", "KODER_TIMEOUT", "KODER_NO_AUTO_UPDATE", "KODER_A2A_KEY", "KODER_CODE_RESOURCES", ...SETTINGS.map((s) => `CLOUDAGENT_${s.name}`), "FOLDRUN_KODER_GIVEN", "FOLDRUN_TOKEN", "FOLDRUN_URL"].map((v) => [v, ""]),
 );
 
 const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
@@ -97,7 +97,7 @@ test("brandWords: foldrun's text is returned as it is, CloudAgent's says CloudAg
   assert.equal(brandWords(s, BRANDS.foldrun), s);
   assert.equal(
     brandWords(s, CA),
-    "run `koder login` — curl -fsSL https://cloudagent.ir/install.sh | sh installs it; CloudAgent's docs: https://docs.cloudagent.ir/cli; https://cloudagent.ir/contact; KODER_TOKEN, KODER_URL",
+    "run `koder login` — curl -fsSL https://cloudagent.ir/install.sh | sh installs it; CloudAgent's docs: https://docs.cloudagent.ir/cli; https://cloudagent.ir/contact; CLOUDAGENT_TOKEN, CLOUDAGENT_URL",
   );
   assert.equal(brandWords("foldrun code [dir] · foldrun deploy · foldrun 53.0.1 is the latest foldrun · koder (foldrun)", CA), "koder [dir] · koder deploy · koder 53.0.1 is the latest koder · koder (CloudAgent)");
   assert.equal(brandWords("claude mcp add --scope user foldrun-browser -- foldrun browser mcp; claude mcp add foldrun -- foldrun mcp", CA), "claude mcp add --scope user koder-browser -- koder browser mcp; claude mcp add cloudagent -- koder mcp");
@@ -168,12 +168,29 @@ test("brandWords keeps what is a path, a package, a header, a value or a platfor
   assert.equal(brandWords("see https://dash.foldrun.io/keys or dash.foldrun.io → Billing", { ...CA, live: true }), "see https://dash.cloudagent.ir/keys or dash.cloudagent.ir → Billing");
 });
 
-test("KODER_TOKEN, KODER_URL … are FOLDRUN_TOKEN, FOLDRUN_URL …: koder's wins when both are set, and is taken out", () => {
-  const env: Record<string, string | undefined> = { KODER_TOKEN: "fr_k", FOLDRUN_TOKEN: "fr_f", KODER_URL: "https://x.test", KODER_TIMEOUT: "" };
-  assert.deepEqual(foldKoderEnv(env), ["KODER_TOKEN", "KODER_URL"]);
+test("CLOUDAGENT_TOKEN, CLOUDAGENT_URL … are the settings' names; KODER_… of before them works where the new one is unset", () => {
+  type Env = Record<string, string | undefined>;
+  const env: Env = { KODER_TOKEN: "fr_k", FOLDRUN_TOKEN: "fr_f", KODER_URL: "https://x.test", KODER_TIMEOUT: "" };
+  assert.deepEqual(foldKoderEnv(env, true), ["KODER_TOKEN", "KODER_URL"]);
   assert.deepEqual(env, { FOLDRUN_TOKEN: "fr_k", FOLDRUN_URL: "https://x.test" });
-  for (const [k, f] of KODER_ENV) assert.equal(k.slice(6), f.slice(8));
-  // A script, end to end: KODER_TOKEN alone is the key koder sends.
+  const both: Env = { CLOUDAGENT_TOKEN: "fr_c", KODER_TOKEN: "fr_k", FOLDRUN_TOKEN: "fr_f", CLOUDAGENT_URL: "", KODER_URL: "https://x.test" };
+  foldKoderEnv(both, true);
+  assert.deepEqual(both, { FOLDRUN_TOKEN: "fr_c", FOLDRUN_URL: "https://x.test" });
+  // foldrun on a computer with both programs: CloudAgent's key is not foldrun's.
+  const two: Env = { CLOUDAGENT_TOKEN: "fr_c", FOLDRUN_TOKEN: "fr_f" };
+  assert.deepEqual(foldKoderEnv(two, false), []);
+  assert.deepEqual(two, { CLOUDAGENT_TOKEN: "fr_c", FOLDRUN_TOKEN: "fr_f" });
+  // Every one of them, under each of its names; and shown by the name its person knows.
+  for (const s of SETTINGS) {
+    for (const n of [`CLOUDAGENT_${s.name}`, s.old, s.foldrun]) {
+      const e: Env = { [n]: "v" };
+      foldKoderEnv(e, true);
+      assert.deepEqual(e, { [s.read]: "v" }, n);
+      assert.equal(brandWords(`set ${n}.`, CA), `set CLOUDAGENT_${s.name}.`);
+    }
+    assert.equal(brandWords(`set ${s.read}.`, BRANDS.foldrun), `set ${s.foldrun}.`);
+    assert.doesNotMatch(s.foldrun, /KODER/);
+  }
 });
 
 test("data, replies, protocols and JSON are never rewritten; help always is", () => {
@@ -339,26 +356,27 @@ async function fakePlatform() {
 }
 
 /** Every surface, as `env` sees it; the text, labelled. */
-async function surfaces(env: Record<string, string>, platform: string, o: { doctor?: boolean } = {}) {
+async function surfaces(env: Record<string, string>, platform: string, o: { doctor?: boolean; name?: string; bin?: string } = {}) {
+  const { name = "koder", bin: BIN = KODER } = o;
   const parts: string[] = [];
   const add = async (label: string, bin: string, args: string[], more: Record<string, string> = {}) => {
     const r = await run(bin, args, { ...env, ...more });
     parts.push(`=== ${label} (exit ${r.code})\n${r.out.replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:PORT").replace(/\d+\.\d+\.\d+(?=\D|$)/g, (v) => (v.startsWith("127") ? v : "X.Y.Z"))}`);
   };
-  await add("koder --version", KODER, ["--version"]);
-  await add("koder --help", KODER, ["--help"]);
-  await add("the older program's --help", FOLDRUN, ["--help"]);
-  for (const v of [...PLATFORM_VERBS].sort()) await add(`koder help ${v}`, KODER, ["help", v]);
-  await add("koder code --help", KODER, ["code", "--help"]);
-  await add("koder whoami (not signed in)", KODER, ["whoami"]);
-  await add("koder profiles (none)", KODER, ["profiles"]);
+  await add(`${name} --version`, BIN, ["--version"]);
+  await add(`${name} --help`, BIN, ["--help"]);
+  if (BIN === KODER) await add("the older program's --help", FOLDRUN, ["--help"]);
+  for (const v of [...PLATFORM_VERBS].sort()) await add(`${name} help ${v}`, BIN, ["help", v]);
+  await add(`${name} code --help`, BIN, ["code", "--help"]);
+  await add(`${name} whoami (not signed in)`, BIN, ["whoami"]);
+  await add(`${name} profiles (none)`, BIN, ["profiles"]);
   // doctor names this computer's own paths (node, the checkout): read for its words, not in the snapshot.
-  if (o.doctor !== false) await add("koder doctor", KODER, ["doctor", "--url", platform]);
-  await add("koder login --token (refused)", KODER, ["login", "--url", platform, "--token", "fr_api_" + "0".repeat(48)]);
-  await add("koder update --auto", KODER, ["update", "--auto"]);
-  await add("koder gateway (wrong word)", KODER, ["gateway", "nope"]);
-  await add("koder keys (not signed in)", KODER, ["keys"]);
-  await add("koder deploy (no folder)", KODER, ["deploy", "--url", platform], { FOLDRUN_TOKEN: "fr_api_" + "1".repeat(48) });
+  if (o.doctor !== false) await add(`${name} doctor`, BIN, ["doctor", "--url", platform]);
+  await add(`${name} login --token (refused)`, BIN, ["login", "--url", platform, "--token", "fr_api_" + "0".repeat(48)]);
+  await add(`${name} update --auto`, BIN, ["update", "--auto"]);
+  await add(`${name} gateway (wrong word)`, BIN, ["gateway", "nope"]);
+  await add(`${name} keys (not signed in)`, BIN, ["keys"]);
+  await add(`${name} deploy (no folder)`, BIN, ["deploy", "--url", platform], { FOLDRUN_TOKEN: "fr_api_" + "1".repeat(48) });
   return parts.join("\n");
 }
 
@@ -373,7 +391,7 @@ test("a CloudAgent computer reads no foldrun in koder's surfaces, outside the al
     const left = leftovers(text);
     assert.deepEqual(left, [], `foldrun on a CloudAgent computer:\n${left.slice(0, 40).join("\n")}`);
     assert.match(text, /koder \(CloudAgent\) X\.Y\.Z/);
-    assert.match(text, /koder — the coding agent, and the platform behind it \(CloudAgent\)/);
+    assert.match(text, /koder — the coding agent, and the CloudAgent platform behind it/);
   } finally {
     p.close();
     fs.rmSync(home, { recursive: true, force: true });
@@ -385,9 +403,10 @@ test("foldrun's surfaces are what they were (snapshot from main)", { timeout: 60
   const p = await fakePlatform();
   try {
     fs.writeFileSync(path.join(home, "site.json"), JSON.stringify({ site: "foldrun.io", by: "installer" }) + "\n");
-    const text = (await surfaces({ FOLDRUN_HOME: home }, p.url, { doctor: false })).replaceAll(home, "<home>").replaceAll(CORE_ROOT || "\u0000", "<core>").replaceAll(BIN_ROOT, "<root>").replaceAll(TMP, "<tmp>");
+    const text = (await surfaces({ FOLDRUN_HOME: home }, p.url, { doctor: false, name: "foldrun", bin: FOLDRUN })).replaceAll(home, "<home>").replaceAll(CORE_ROOT || "\u0000", "<core>").replaceAll(BIN_ROOT, "<root>").replaceAll(TMP, "<tmp>");
     if (process.env.UPDATE_FOLDRUN_SNAPSHOT === "1") fs.writeFileSync(SNAPSHOT, text);
     assert.equal(text, fs.readFileSync(SNAPSHOT, "utf8"));
+    assert.doesNotMatch(text, /koder|cloudagent/i, "foldrun has one name and one brand");
   } finally {
     p.close();
     fs.rmSync(home, { recursive: true, force: true });
@@ -400,9 +419,8 @@ test("flow pattern help matches the surfaces snapshot without a platform", async
     fs.writeFileSync(path.join(home, "site.json"), JSON.stringify({ site: "foldrun.io", by: "installer" }) + "\n");
     const snapshot = fs.readFileSync(SNAPSHOT, "utf8");
     for (const [label, bin, args] of [
-      ["koder --help", KODER, ["--help"]],
-      ["the older program's --help", FOLDRUN, ["--help"]],
-      ["koder help flow", KODER, ["help", "flow"]],
+      ["foldrun --help", FOLDRUN, ["--help"]],
+      ["foldrun help flow", FOLDRUN, ["help", "flow"]],
     ] as const) {
       const result = await run(bin, [...args], { FOLDRUN_HOME: home });
       assert.equal(result.code, 0);

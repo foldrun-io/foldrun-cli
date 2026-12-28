@@ -189,7 +189,7 @@ test("inside koder's sandbox, a foldrun command with no sign-in says the sandbox
   const home = (await import("node:fs")).mkdtempSync((await import("node:path")).join(os.tmpdir(), "fr-sbx-"));
   const run = (extra: Record<string, string>) => spawnSync((process.env.KODER_RUNTIME || process.execPath), [new URL("../bin/foldrun.mjs", import.meta.url).pathname, "sessions", "shared", "--to", "w"], { env: { PATH: process.env.PATH ?? "", HOME: home, FOLDRUN_CONFIG_DIR: home, ...extra }, encoding: "utf8" });
   const inside = run({ FOLDRUN_IN_SANDBOX: "1" });
-  assert.match(inside.stderr + inside.stdout, /koder's sandbox hides[\s\S]*outside the sandbox/);
+  assert.match(inside.stderr + inside.stdout, /foldrun code's sandbox hides[\s\S]*outside the sandbox/);
   const plain = run({});
   assert.match(plain.stderr + plain.stdout, /reads a running platform — `foldrun login`/);
 });

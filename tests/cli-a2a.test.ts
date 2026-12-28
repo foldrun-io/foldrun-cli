@@ -361,7 +361,7 @@ test("a2a card: a private card without an A2A key prints the URLs and says how; 
   assert.equal(got.headers.authorization, "Bearer fr_a2a_partner");
   assert.equal(koderNamed.code, 0, koderNamed.out);
   assert.equal(unsetKoder.code, 1, unsetKoder.out);
-  assert.match(unsetKoder.out, /KODER_A2A_KEY is not set/);
+  assert.match(unsetKoder.out, /FOLDRUN_A2A_KEY is not set/);
   assert.ok(s.seen.some((x) => x.url.endsWith("/a2a/a2a_publish") && x.headers.authorization === "Bearer fr_a2a_koder"));
   assert.equal(unpub.code, 1);
   assert.match(unpub.out, /is not published/);

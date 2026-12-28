@@ -161,7 +161,6 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           foldrun --version; if ($LASTEXITCODE -ne 0) { throw "foldrun --version" }
-          koder --version; if ($LASTEXITCODE -ne 0) { throw "koder --version" }
           foldrun --help | Out-Null; if ($LASTEXITCODE -ne 0) { throw "foldrun --help" }
           foldrun login --help | Out-Null; if ($LASTEXITCODE -ne 0) { throw "foldrun login --help" }
           foldrun code --help | Out-Null; if ($LASTEXITCODE -ne 0) { throw "foldrun code --help" }
@@ -173,6 +172,30 @@ jobs:
           foldrun whoami; if ($LASTEXITCODE -eq 0) { throw "whoami with no login should refuse" }
           "windows smoke: ok"
           exit 0  # whoami above set a non-zero exit code on purpose; pwsh would end the step with it
+      # CloudAgent's package (28 Dec 2026), the way cloudagent.ir's installer puts it in: staged beside the global
+      # packages, started, moved into place by src/place.mjs, with npm's .cmd, .ps1 and sh wrappers for both names.
+      - name: the cloudagent package beside it, and its koder alias
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path $env:RUNNER_TEMP "ca"
+          node scripts/brand-package.mjs --out $out --pack; if ($LASTEXITCODE -ne 0) { throw "brand-package" }
+          $tgz = (Get-ChildItem (Join-Path $out "*.tgz")).FullName
+          $prefix = (npm prefix -g).Trim()
+          $staged = Join-Path $prefix "node_modules\.cloudagent-smoke"
+          foreach ($round in 1, 2) {
+            npm install -g --prefix "$staged" --ignore-scripts "$tgz"; if ($LASTEXITCODE -ne 0) { throw "npm install" }
+            node (Join-Path $staged "node_modules\cloudagent\src\place.mjs") "$prefix" cloudagent.ir https://cloudagent.ir/cli (node -p "require('./package.json').version")
+            if ($LASTEXITCODE -ne 0) { throw "place, round $round" }
+            Remove-Item -Recurse -Force $staged
+          }
+          foreach ($c in "cloudagent", "koder") {
+            $said = (& $c --version | Out-String).Trim()
+            if ($said -notmatch '^cloudagent \d') { throw "$c --version said: $said" }
+            $said = (cmd /c "$c --version" | Out-String).Trim()
+            if ($said -notmatch '^cloudagent \d') { throw "cmd: $c --version said: $said" }
+          }
+          if ((foldrun --version | Out-String) -notmatch '^foldrun \d') { throw "foldrun changed" }
+          if ((cloudagent --help | Out-String) -cmatch 'foldrun login') { throw "cloudagent's help names foldrun's command" }
 
   # The release pull request passed: wake release-merge.yml (27 Oct 2026).
   # Its own workflow_run never fires for this run — GITHUB_TOKEN started it —

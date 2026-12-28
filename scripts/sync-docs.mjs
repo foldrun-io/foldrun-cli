@@ -6,6 +6,10 @@
 //   node scripts/sync-docs.mjs            write docs/ from ../foldrun-docs
 //   node scripts/sync-docs.mjs --check    exit 1 when docs/ is stale
 //
+// Two sets, one per package (28 Dec 2026): docs/ in foldrun's words, and packages/cloudagent/docs in
+// CloudAgent's, which scripts/brand-package.mjs puts into the cloudagent package. Both come from the same pages
+// by foldrun-docs' own rules (customer-docs.mjs, src/lib/brand.ts); neither is edited here.
+//
 // Not everything in foldrun-docs is for a customer. Which pages ship, and
 // which sections of them, is foldrun-docs/customer-docs.mjs — the same rule
 // the dashboard's assistant answers from — so this script only copies.
@@ -15,8 +19,12 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SOURCE = path.resolve(here, "../../foldrun-docs");
-const TARGET = path.resolve(here, "../docs");
+const SOURCE = path.resolve(process.env.FOLDRUN_DOCS_DIR || path.resolve(here, "../../foldrun-docs"));
+/** @type {{ dir: string, name: string, pages: () => Promise<Record<string, string>> }[]} */
+const SETS = [
+  { dir: path.resolve(here, "../docs"), name: "docs/", pages: () => bundle() },
+  { dir: path.resolve(here, "../packages/cloudagent/docs"), name: "packages/cloudagent/docs/", pages: () => cloudagentBundle() },
+];
 
 // The skills Claude Code gets from the setup (/slides, /design, /whiteboard) are the platform gallery's own files,
 // the same an agent gets by name: shipped here as they are, so the setup needs no sign-in and no second text exists.
@@ -45,39 +53,48 @@ export async function bundle() {
   return customerDocs(SOURCE);
 }
 
+/** The same pages as CloudAgent's docs site words them. */
+export async function cloudagentBundle() {
+  const { cloudagentDocs } = await import(pathToFileURL(path.join(SOURCE, "cloudagent-docs.mjs")).href);
+  return cloudagentDocs(SOURCE);
+}
+
 // The release job checks out this repository alone, and foldrun-docs is
 // private, so there is nothing to compare docs/ against there. What ships is
 // docs/ as committed — which the pre-push hook has already checked against
 // the sibling. A check with no source passes on a docs/ that has pages and
 // fails on an empty one; a sync with no source is an error.
 async function main() {
-  syncSkills(process.argv.includes("--check"));
-  if (!fs.existsSync(SOURCE)) {
-    const pages = fs.existsSync(TARGET) ? fs.readdirSync(TARGET).filter((n) => n.endsWith(".md")).length : 0;
-    if (process.argv.includes("--check") && pages > 0) {
-      console.log(`no ../foldrun-docs beside this checkout — docs/ ships as committed (${pages} pages)`);
-      process.exit(0);
-    }
-    console.error(`no ../foldrun-docs beside this checkout${pages ? "" : ", and docs/ is empty"} — nothing to sync from`);
-    process.exit(1);
-  }
-
-  const want = await bundle();
-  const have = fs.existsSync(TARGET) ? Object.fromEntries(fs.readdirSync(TARGET).filter((n) => n.endsWith(".md")).map((n) => [n, fs.readFileSync(path.join(TARGET, n), "utf8")])) : {};
-  const stale = [...new Set([...Object.keys(want), ...Object.keys(have)])].filter((n) => want[n] !== have[n]);
-
-  if (process.argv.includes("--check")) {
-    if (stale.length) {
-      console.error(`docs/ is stale against ../foldrun-docs: ${stale.join(", ")} — run node scripts/sync-docs.mjs`);
+  const check = process.argv.includes("--check");
+  syncSkills(check);
+  const have = (/** @type {string} */ dir) => (fs.existsSync(dir) ? Object.fromEntries(fs.readdirSync(dir).filter((n) => n.endsWith(".md")).map((n) => [n, fs.readFileSync(path.join(dir, n), "utf8")])) : {});
+  let bad = false;
+  for (const { dir, name, pages } of SETS) {
+    const now = have(dir);
+    if (!fs.existsSync(SOURCE)) {
+      const n = Object.keys(now).length;
+      if (check && n > 0) {
+        console.log(`no ../foldrun-docs beside this checkout — ${name} ships as committed (${n} pages)`);
+        continue;
+      }
+      console.error(`no ../foldrun-docs beside this checkout${n ? "" : `, and ${name} is empty`} — nothing to sync from`);
       process.exit(1);
     }
-    console.log(`docs/ is current (${Object.keys(want).length} pages)`);
-  } else {
-    fs.rmSync(TARGET, { recursive: true, force: true });
-    fs.mkdirSync(TARGET, { recursive: true });
-    for (const [name, text] of Object.entries(want)) fs.writeFileSync(path.join(TARGET, name), text);
-    console.log(`wrote ${Object.keys(want).length} pages to docs/${stale.length ? ` (${stale.length} changed)` : ""}`);
+    const want = await pages();
+    const stale = [...new Set([...Object.keys(want), ...Object.keys(now)])].filter((n) => want[n] !== now[n]);
+    if (check) {
+      if (stale.length) {
+        console.error(`${name} is stale against ../foldrun-docs: ${stale.join(", ")} — run node scripts/sync-docs.mjs`);
+        bad = true;
+      } else console.log(`${name} is current (${Object.keys(want).length} pages)`);
+      continue;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [n, text] of Object.entries(want)) fs.writeFileSync(path.join(dir, n), text);
+    console.log(`wrote ${Object.keys(want).length} pages to ${name}${stale.length ? ` (${stale.length} changed)` : ""}`);
   }
+  if (bad) process.exit(1);
 }
 
 // Run only as a program. Importing this file for bundle() — a test, an
