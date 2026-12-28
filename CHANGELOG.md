@@ -24,14 +24,12 @@ edited by a person.
 
 ### Breaking changes
 
-- the foldrun npm package no longer installs the `koder` (4ab086d)
-- the `koder` program is gone (it was never deprecated)
+- the foldrun npm package no longer installs the `koder` command; cloudagent is its own program, from cloudagent.ir. An installed `koder` keeps working (4ab086d)
 
 - docs copy after today's foldrun-docs main ([60c1440](https://github.com/foldrun-io/foldrun-cli/commit/60c1440))
 - fix(cloud): a home folder this person may not read does not stop /cloud with an error ([1d64149](https://github.com/foldrun-io/foldrun-cli/commit/1d64149))
 - test(billing): the brand is not read from the developer's own saved site ([30fba2c](https://github.com/foldrun-io/foldrun-cli/commit/30fba2c))
 - test(browser): the brand is not read from the developer's own saved site ([6d70ea3](https://github.com/foldrun-io/foldrun-cli/commit/6d70ea3))
-- The old koder package goes, once nothing needs it: src/old-package.mjs, run last by the site's setup ([72705b0](https://github.com/foldrun-io/foldrun-cli/commit/72705b0))
 - install.ps1 leaves no folder behind; the browser's instructions keep a person's folder names ([d5ef051](https://github.com/foldrun-io/foldrun-cli/commit/d5ef051))
 - cloudagent comes from cloudagent.ir, never the npm registry; npm's copy only under a scoped name ([f476525](https://github.com/foldrun-io/foldrun-cli/commit/f476525))
 - CloudAgent's words in every line and MCP answer; Codex's findings on the split ([d57589b](https://github.com/foldrun-io/foldrun-cli/commit/d57589b))
