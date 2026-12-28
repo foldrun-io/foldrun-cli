@@ -20,6 +20,25 @@ edited by a person.
 
 <!-- releases -->
 
+## [88.1.2] — 2026-12-28
+
+- build(deps): bump js-yaml from 3.15.2 to 4.3.3 ([737e71e](https://github.com/foldrun-io/foldrun-cli/commit/737e71e))
+- build(deps): bump the actions group across 1 directory with 2 updates ([ae127d3](https://github.com/foldrun-io/foldrun-cli/commit/ae127d3))
+
+### deps
+
+- @foldrun/core 100.6.0 ([6f7c697](https://github.com/foldrun-io/foldrun-cli/commit/6f7c697))
+- js-yaml 4 (load is the safe one now) ([ebd46eb](https://github.com/foldrun-io/foldrun-cli/commit/ebd46eb))
+
+### docs
+
+- CloudAgent's text messages, receipts, and today's docs ([d51fde1](https://github.com/foldrun-io/foldrun-cli/commit/d51fde1))
+
+### test
+
+- the account folder tests are two files, each well inside CI's limit ([5b55ec5](https://github.com/foldrun-io/foldrun-cli/commit/5b55ec5))
+- the git environment test sets its keys one by one, as Node 24.24 needs (#1038) [skip ci] ([c200367](https://github.com/foldrun-io/foldrun-cli/commit/c200367))
+
 ## [88.1.1] — 2026-12-28
 
 ### fix
