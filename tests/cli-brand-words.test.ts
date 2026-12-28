@@ -553,3 +553,13 @@ test("koder browser never tells a CloudAgent person to type foldrun", () => {
   assert.equal(ownWordsCommand("browser", ["mcp"]), false, "an AI app reads that");
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test("koder browser open names the address as it was typed", () => {
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const { brandStreams, keepStreamLiteral } = await import(${JSON.stringify(new URL("../src/brand-words.mjs", import.meta.url).href)});
+    brandStreams(${JSON.stringify(CA)});
+    console.log("foldrun browser: on " + keepStreamLiteral("https://docs.foldrun.io"));
+  `], { encoding: "utf8" });
+  assert.equal(r.stdout, "koder browser: on https://docs.foldrun.io\n", r.stderr);
+  assert.match(fs.readFileSync(new URL("../src/browser.mjs", import.meta.url), "utf8"), /is open\$\{arg \? ` on \$\{keepStreamLiteral\(arg\)\}`/);
+});
