@@ -15,6 +15,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { traceFile } from "./code-trace.mjs";
+import { IS_CLOUDAGENT } from "./package.mjs";
+
+/** The program's name at the triage desk, which takes both: the cloudagent package's, and the one foldrun's has always sent. */
+const CLIENT = IS_CLOUDAGENT ? "cloudagent" : "koder";
 
 /** Largest context sent, in bytes of JSON (the platform takes at most 16,384). */
 export const CONTEXT_BYTES = 15_000;
@@ -108,7 +112,7 @@ export function fitContext(base, trace) {
 /** Who is sending: koder, its version, the computer's system and runtime. @param {string} version */
 export function clientOf(version) {
   return {
-    name: "koder",
+    name: CLIENT,
     version: String(version).slice(0, 40),
     os: `${os.platform()} ${os.release()} ${os.arch()}`.slice(0, 80),
     runtime: (typeof (/** @type {any} */ (globalThis).Bun) !== "undefined" ? `bun ${/** @type {any} */ (globalThis).Bun.version}` : `node ${process.version}`).slice(0, 80),
@@ -297,7 +301,7 @@ function readReport(file) {
         kind: "crash",
         requestId: doc.requestId,
         client: {
-          name: "koder",
+          name: CLIENT,
           version: typeof c.version === "string" && /^[0-9A-Za-z.+-]{1,40}$/.test(c.version) ? c.version : "?",
           ...(typeof c.os === "string" && /^[a-z0-9]{2,12} [0-9A-Za-z._-]{1,40} [a-z0-9_]{2,10}$/.test(c.os) ? { os: c.os } : {}),
           ...(typeof c.runtime === "string" && /^(?:node v|bun )[0-9A-Za-z.+-]{1,40}$/.test(c.runtime) ? { runtime: c.runtime } : {}),

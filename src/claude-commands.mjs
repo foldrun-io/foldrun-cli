@@ -57,8 +57,9 @@ export const CLAUDE_COMMANDS = Object.freeze([
   })),
 ]);
 
-/** In every skill koder writes, so a person's own is never taken for it. */
-export const SKILL_MARK = "<!-- written by koder: its setup may replace this file -->";
+/** In every skill this CLI writes, so a person's own is never taken for it; and the one of releases before 28 Dec 2026. */
+export const SKILL_MARK = "<!-- written by the CLI: its setup may replace this file -->";
+const marked = (/** @type {string} */ text) => /<!-- written by (?:koder|the CLI): its setup may replace this file -->/.test(text);
 const OURS = /^(?:cloudagent|koder|foldrun) gateway [a-z-]+ --hook$/;
 const ourHook = (/** @type {any} */ h) => typeof h?.command === "string" && OURS.test(h.command);
 const plainObject = (/** @type {any} */ v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
@@ -72,7 +73,7 @@ export function whose(/** @type {string} */ dir, /** @type {string} */ name) {
   let had = "";
   // An empty file is a write cut short, not anybody's skill; a link that leads nowhere is theirs.
   try { had = fs.readFileSync(file, "utf8"); } catch { had = there(file) ? "?" : ""; }
-  if ((had.trim() !== "" && !had.includes(SKILL_MARK)) || there(path.join(dir, "commands", `${name}.md`)) || skillNamed(dir, name)) return "theirs";
+  if ((had.trim() !== "" && !marked(had)) || there(path.join(dir, "commands", `${name}.md`)) || skillNamed(dir, name)) return "theirs";
   return had.trim() ? "ours" : "none";
 }
 
@@ -80,7 +81,7 @@ export function whose(/** @type {string} */ dir, /** @type {string} */ name) {
 export function dropOurs(/** @type {string} */ dir, /** @type {string} */ name) {
   const file = skillFile(dir, name);
   try {
-    if (!fs.readFileSync(file, "utf8").includes(SKILL_MARK)) return false;
+    if (!marked(fs.readFileSync(file, "utf8"))) return false;
     fs.rmSync(file);
   } catch { return false; }
   try { fs.rmdirSync(path.dirname(file)); } catch { /* a file of theirs beside it */ }
@@ -102,7 +103,7 @@ function skillNamed(/** @type {string} */ claude, /** @type {string} */ name) {
   for (const f of folders) {
     let text = "";
     try { text = fs.readFileSync(skillFile(claude, f), "utf8"); } catch { continue; }
-    if (!text.trim() || text.includes(SKILL_MARK)) continue;
+    if (!text.trim() || marked(text)) continue;
     const own = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1].match(/^name:[ \t]*["']?([^"'\r\n]*?)["']?[ \t]*$/m)?.[1];
     if (f === name || own === name) return skillFile(claude, f);
   }
@@ -442,8 +443,7 @@ export function statusText(o) {
     const bad = Array.isArray(s.components) ? s.components.filter((/** @type {any} */ c) => c?.status !== "operational") : [];
     for (const c of bad.slice(0, 5)) rows.push(["", `${plain(c?.name, 40)}: ${plain(c?.status, 40)}`]);
   } else rows.push(["Service", o.service ? "not known now" : "could not be reached; check your connection"]);
-  // koder is no name CloudAgent customers are told (owner, 26 Dec 2026).
-  rows.push([/^cloudagent$/i.test(o.brand) ? "Version" : "koder", plain(o.version, 30)]);
+  rows.push(["Version", plain(o.version, 30)]);
   if (typeof o.signIn?.failed === "string") rows.push(["Last /login", `did not finish, so the key is the one from before: ${plain(o.signIn.failed, 300)}`]);
   const out = [name, "", ...table(rows), ""];
   if (o.usage?.status === 401) out.push("  /login signs you in again and makes a new key.");
@@ -533,7 +533,7 @@ export async function sendFeedback(o) {
     return `${o.brand} could not be reached, so your report was not sent. Try again in a minute.`;
   }
   const body = /** @type {any} */ (await res.json().catch(() => null));
-  if (res.ok) return `Sent to ${o.brand}. Thank you.${plain(body?.id, 60) ? ` Its number is ${plain(body.id, 60)}.` : ""}\nOnly your words went, with the versions of koder and your system: nothing of this conversation or your files.`;
+  if (res.ok) return `Sent to ${o.brand}. Thank you.${plain(body?.id, 60) ? ` Its number is ${plain(body.id, 60)}.` : ""}\nOnly your words went, with the versions of ${o.brand} and your system: nothing of this conversation or your files.`;
   const said = plain(typeof body?.error === "string" ? body.error : body?.error?.message, 300);
   return `Your report was not sent (${res.status})${said ? `: ${said}` : ""}.`;
 }

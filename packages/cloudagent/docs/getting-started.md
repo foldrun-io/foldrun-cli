@@ -95,8 +95,8 @@ cloudagent invoke publish --to main --wait  # runs it there (main: the project i
 ```
 
 `cloudagent login` signs in to the hosted platform; `cloudagent login --url
-https://your-server` to your own. In CI, set `KODER_URL` and
-`KODER_TOKEN` (the API keys page) instead — see [Deploying](/deploying/).
+https://your-server` to your own. In CI, set `CLOUDAGENT_URL` and
+`CLOUDAGENT_TOKEN` (the API keys page) instead — see [Deploying](/deploying/).
 
 A deploy is checked before any of it goes live, and it refuses while a run is
 in flight — swapping files under a running flow means the agent in group 3 reads

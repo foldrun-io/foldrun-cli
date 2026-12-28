@@ -128,7 +128,7 @@ Either waits for a long recording until it is done ([cli](cli.md)).
 
 In `cloudagent`, a file named in a message (`@scan.pdf`, or one dropped on
 the terminal) is read the same way, and the agent is given its text — or you
-are, with no model call ([cloudagent](koder.md#files-in-a-message)).
+are, with no model call ([cloudagent](code.md#files-in-a-message)).
 
 ## For an agent
 
@@ -158,17 +158,17 @@ the model is sent what was said and what was shown on screen
 
 ```sh
 # a file sent whole
-curl -sS -X POST "$KODER_URL/v1/extract?name=letter.jpg&lang=fa" \
-  -H "authorization: Bearer $KODER_TOKEN" \
+curl -sS -X POST "$CLOUDAGENT_URL/v1/extract?name=letter.jpg&lang=fa" \
+  -H "authorization: Bearer $CLOUDAGENT_TOKEN" \
   --data-binary @letter.jpg
 
 # a stored file, its text written to inbox/letter.pdf.txt
-curl -sS -X POST "$KODER_URL/v1/projects/sales/storage/extract" \
-  -H "authorization: Bearer $KODER_TOKEN" -H "content-type: application/json" \
+curl -sS -X POST "$CLOUDAGENT_URL/v1/projects/sales/storage/extract" \
+  -H "authorization: Bearer $CLOUDAGENT_TOKEN" -H "content-type: application/json" \
   -d '{"path": "inbox/letter.pdf", "lang": "fa"}'
 
 # a 202's job, polled
-curl -sS "$KODER_URL/v1/extract/xj-…" -H "authorization: Bearer $KODER_TOKEN"
+curl -sS "$CLOUDAGENT_URL/v1/extract/xj-…" -H "authorization: Bearer $CLOUDAGENT_TOKEN"
 ```
 
 The answer:

@@ -17,6 +17,7 @@
 // Everything goes through the platform (GET/POST /v1/projects/<p>/shared-agent…); nothing here is billed but the
 // turns themselves, which the project's account pays, as any cloud turn.
 
+import { agentName } from "./package.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -598,7 +599,7 @@ export async function sharedCmd(args, flags, d) {
       const rev = r.revision > 0 ? ` · revision ${r.revision}` : "";
       console.log(`  ${c.bold(`${plainText(r.organization ?? r.team)}/${plainText(r.project)}`)}${r.current ? c.dim(" (this organization)") : ""} ${c.dim(`— ${what}${rev}`)}`);
     }
-    console.log(`\n  ${c.dim("open one: foldrun sessions join <organization>/<project>, or /sessions shared in koder")}\n`);
+    console.log(`\n  ${c.dim(`open one: foldrun sessions join <organization>/<project>, or /sessions shared in ${agentName()}`)}\n`);
     return 0;
   }
   if (verb === "show" || verb === "ls" || verb === "history") {
@@ -840,7 +841,7 @@ export async function shareCmd(args, flags, d) {
   }
   console.log(`\n  ${c.green("✓")} ${plainText(said)}`);
   console.log(`\n  send them this to paste:\n\n    ${c.bold(line)}\n`);
-  console.log(`  ${c.dim("in koder: /sessions join " + `${account}/${ws}` + " · they see every turn and answer in this session; their own sessions stay theirs")}\n`);
+  console.log(`  ${c.dim(`in ${agentName()}: /sessions join ` + `${account}/${ws}` + " · they see every turn and answer in this session; their own sessions stay theirs")}\n`);
   return 0;
 }
 

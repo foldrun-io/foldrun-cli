@@ -238,21 +238,24 @@ test("the rules block teaches the brand's own program: foldrun on foldrun, koder
 test("the same account prose under the two spellings is the same file to deploy and diff (Codex)", () => {
   const prose = (b: string) => `---\nname: acct\n---\n\n${b}\n\nOur own context.\n`;
   const f = prose(agentRulesBlock("foldrun"));
-  const k = prose(agentRulesBlock("koder"));
+  const k = prose(agentRulesBlock("cloudagent"));
   assert.notEqual(withAgentRules(f), withAgentRules(k), "written: each keeps its own spelling");
   assert.equal(withAgentRules(f, { compare: true }), withAgentRules(k, { compare: true }));
-  assert.notEqual(withAgentRules(f, { compare: true }), withAgentRules(prose(agentRulesBlock("koder")).replace("Our own", "Other"), { compare: true }));
+  assert.notEqual(withAgentRules(f, { compare: true }), withAgentRules(prose(agentRulesBlock("cloudagent")).replace("Our own", "Other"), { compare: true }));
 });
 
-test("a block written under the other brand is current, and kept as it is (Codex)", () => {
+test("a block written under the other brand is current, and kept as it is (Codex); koder's is written again", () => {
   const dir = tmp();
-  const koder = `---\nname: acct\n---\n\n${agentRulesBlock("koder")}\n`;
-  fs.writeFileSync(path.join(dir, "AGENTS.md"), koder);
+  const koder = `---\nname: acct\n---\n\n${agentRulesBlock("koder")}\n`, other = koder.replace(agentRulesBlock("koder"), agentRulesBlock("cloudagent"));
+  fs.writeFileSync(path.join(dir, "AGENTS.md"), other);
   fs.writeFileSync(path.join(dir, "CLAUDE.md"), "@AGENTS.md\n");
   assert.equal(rulesProgram(), "foldrun");
   assert.ok(hasCurrentAgentRules(dir));
   assert.deepEqual(writeAgentFiles(dir), { agentsMd: "unchanged", claudeMd: "unchanged" });
-  assert.equal(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8"), koder);
+  assert.equal(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8"), other);
+  fs.writeFileSync(path.join(dir, "AGENTS.md"), koder);
+  assert.equal(writeAgentFiles(dir).agentsMd, "updated", "the retired name");
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8"), /koder/);
   // An old block is refreshed in this computer's spelling.
   fs.writeFileSync(path.join(dir, "AGENTS.md"), `${AGENT_RULES_START}\nold words\n${AGENT_RULES_END}\n`);
   assert.equal(writeAgentFiles(dir).agentsMd, "updated");

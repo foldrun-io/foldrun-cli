@@ -5,8 +5,8 @@
 # Then cloudagent records the site and where it came from, so its daily update follows the same source.
 # Needs Node.js 22 or newer (with npm).
 #
-# Settings, all optional: $env:KODER_INSTALL_FROM (a mirror; updates still follow __SITE_HOST__),
-# $env:KODER_PREFIX (install into this folder).
+# Settings, all optional: $env:CLOUDAGENT_INSTALL_FROM (a mirror; updates still follow __SITE_HOST__),
+# $env:CLOUDAGENT_PREFIX (install into this folder). Until 28 Dec 2026 they began with KODER_: those still work.
 #
 # (This file is a template: the site that serves it fills __SITE_URL__ and __SITE_HOST__, and __SITE__,
 # the site cloudagent belongs to.)
@@ -35,7 +35,7 @@ if (-not $npm) { Fail "cloudagent needs Node.js 22 or newer, with npm (https://n
 $major = [int](((node --version) -replace '^v', '').Split('.')[0])
 if ($major -lt 22) { Fail "cloudagent needs Node.js 22 or newer; this is $(node --version) - update it, then run this again" }
 
-$from = if ($env:KODER_INSTALL_FROM) { $env:KODER_INSTALL_FROM.TrimEnd("/") } else { "$SiteUrl/cli" }
+$from = if ($env:CLOUDAGENT_INSTALL_FROM) { $env:CLOUDAGENT_INSTALL_FROM.TrimEnd("/") } elseif ($env:KODER_INSTALL_FROM) { $env:KODER_INSTALL_FROM.TrimEnd("/") } else { "$SiteUrl/cli" }
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("cloudagent-install-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $work | Out-Null
 $staged = $null
@@ -82,7 +82,7 @@ process.exit(ok ? 0 : 1);
   $got = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
   if ($got -ne $j.sha256) { Fail "the download does not match its sha256 - nothing was installed; run this again" }
 
-  $prefix = if ($env:KODER_PREFIX) { $env:KODER_PREFIX } else { (& $npm prefix -g).Trim() }
+  $prefix = if ($env:CLOUDAGENT_PREFIX) { $env:CLOUDAGENT_PREFIX } elseif ($env:KODER_PREFIX) { $env:KODER_PREFIX } else { (& $npm prefix -g).Trim() }
   New-Item -ItemType Directory -Force -Path $prefix | Out-Null
   # Absolute, so the PATH entry works from any folder (Codex).
   $prefix = (Resolve-Path -LiteralPath $prefix).Path
@@ -92,8 +92,7 @@ process.exit(ok ? 0 : 1);
   $name = (Get-Content -Raw (Join-Path $work "package\package.json") | ConvertFrom-Json).name
   if (-not ("$name" -match '^(@[a-z0-9._-]+/)?[a-z0-9._-]+$')) { Fail "the package has no name - nothing was installed" }
   # Installed into a folder of its own beside the global packages, started there, and only then moved into place
-  # by the package itself (src/place.mjs): whatever stops, what was on this computer goes on working. npm alone
-  # could not do it over a koder from before 28 Dec 2026 (EEXIST: that package holds the koder command).
+  # by the package itself (src/place.mjs): whatever stops, what was on this computer goes on working.
   $modules = Join-Path $prefix "node_modules"
   New-Item -ItemType Directory -Force -Path $modules | Out-Null
   # The folder's name is ours, never the package's (a scoped one has a slash). What an install stopped part way left

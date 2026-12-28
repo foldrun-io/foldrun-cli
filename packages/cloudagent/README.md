@@ -23,10 +23,9 @@ cloudagent check          # free: no model calls
 cloudagent deploy
 ```
 
-`koder` is a second name for the same command. `cloudagent --help` lists
-every verb and flag, and `cloudagent docs` prints the documentation this
-version ships with. In a script or CI, set `KODER_TOKEN` (an API key) and
-`KODER_URL` instead of signing in.
+`cloudagent --help` lists every verb and flag, and `cloudagent docs` prints
+the documentation this version ships with. In a script or CI, set
+`CLOUDAGENT_TOKEN` (an API key) and `CLOUDAGENT_URL` instead of signing in.
 
 It updates itself once a day; `cloudagent update --auto off` stops that.
 

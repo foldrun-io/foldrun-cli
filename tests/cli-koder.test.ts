@@ -17,11 +17,11 @@ import { koderOnPath, koderLine, OWN_KODER } from "../src/koder-path.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-const run = (bin: string, args: string[]) =>
+const run = (bin: string, args: string[], site = "") =>
   spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(ROOT, "bin", bin), ...args], {
     encoding: "utf8",
     // A home of its own: the person's saved site (~/.foldrun/site.json) must not pick the brand here.
-    env: { ...process.env, FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "koder-home-")), KODER_SITE: "", FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1" },
+    env: { ...process.env, FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "koder-home-")), KODER_SITE: site, FOLDRUN_NO_AUTO_UPDATE: "1", NO_COLOR: "1" },
   });
 
 test("the foldrun package installs foldrun alone; bin/koder.mjs still ships, for a computer whose koder starts this package (28 Dec 2026)", () => {
@@ -33,7 +33,7 @@ test("the foldrun package installs foldrun alone; bin/koder.mjs still ships, for
 test("koder --version names foldrun and the version", () => {
   const r = run("koder.mjs", ["--version"]);
   assert.equal(r.status, 0);
-  assert.equal(r.stdout.trim(), `koder (foldrun) ${pkg.version}`);
+  assert.equal(r.stdout.trim(), `foldrun ${pkg.version}`);
 });
 
 test("koder --version names the staged version that runs, not the installed files (26 Nov 2026)", () => {
@@ -62,24 +62,27 @@ test("koder --version names the staged version that runs, not the installed file
     // A staged release that does not say it runs on Bun is not handed over to there (self-update.mjs startsHere):
     // on Bun the installed copy runs, and says its own number; elsewhere the staged one's.
     const onBun = spawnSync((process.env.KODER_RUNTIME || process.execPath), ["-e", "console.log(Boolean(process.versions.bun))"], { encoding: "utf8" }).stdout.trim() === "true";
-    assert.equal(r.stdout.trim(), onBun ? "koder (foldrun) 1.0.0" : "koder (foldrun) 2.0.0");
+    assert.equal(r.stdout.trim(), onBun ? "foldrun 1.0.0" : "foldrun 2.0.0");
     // Once it says so, it is what runs on every runtime.
     fs.writeFileSync(path.join(staged, "package.json"), JSON.stringify({ name: "foldrun", version: "2.0.0", foldrun: { runsOnBun: true } }));
     const marked = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env });
-    assert.equal(marked.stdout.trim(), "koder (foldrun) 2.0.0");
+    assert.equal(marked.stdout.trim(), "foldrun 2.0.0");
     // Turned off, the installed files are what runs, and what it says.
     const off = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(pkgRoot, "bin", "koder.mjs"), "--version"], { encoding: "utf8", env: { ...env, FOLDRUN_NO_AUTO_UPDATE: "1" } });
-    assert.equal(off.stdout.trim(), "koder (foldrun) 1.0.0");
+    assert.equal(off.stdout.trim(), "foldrun 1.0.0");
   } finally {
     fs.rmSync(d, { recursive: true, force: true });
   }
 });
 
-test("koder code --help is foldrun code --help, spelled koder", () => {
-  const a = run("koder.mjs", ["code", "--help"]);
+test("koder code --help is foldrun code --help, in CloudAgent's words", () => {
   const b = run("foldrun.mjs", ["code", "--help"]);
+  assert.equal(run("koder.mjs", ["code", "--help"]).stdout, b.stdout, "on foldrun's computer it is foldrun's");
+  const a = run("koder.mjs", ["code", "--help"], "cloudagent.ir");
   assert.equal(a.status, b.status);
-  assert.equal(a.stdout, b.stdout.replace(/foldrun code ?/g, (m) => (m.endsWith(" ") ? "koder " : "koder")).replaceAll("`foldrun --help`", "`koder --help`"));
+  assert.equal(a.stdout, b.stdout.replace(/foldrun code ?/g, (m) => (m.endsWith(" ") ? "koder " : "koder")).replaceAll("`foldrun --help`", "`koder --help`")
+    // The product and its settings by CloudAgent's names, as every word it shows.
+    .replace("allows foldrun for", "allows CloudAgent for").replaceAll("FOLDRUN_CODE_RESOURCES", "CLOUDAGENT_CODE_RESOURCES"));
   assert.match(a.stdout, /koder \[dir\]/);
 });
 

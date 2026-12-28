@@ -17,6 +17,7 @@
 // the address set for the turn, with the turn's real key, never following a
 // redirect. Unref'd: it never holds the CLI open.
 
+import { agentName } from "./package.mjs";
 import crypto from "node:crypto";
 import http from "node:http";
 import { hostOf, noteWorked, switchAfterStall } from "./routes.mjs";
@@ -55,7 +56,7 @@ export function startRelay(o) {
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch(() => {
-      if (!res.headersSent) res.writeHead(502, { "content-type": "application/json", "x-should-retry": "false", [RELAY_LOCAL]: "1" }).end('{"type":"error","error":{"type":"api_error","message":"koder\'s model relay failed","code":"relay_failed"}}');
+      if (!res.headersSent) res.writeHead(502, { "content-type": "application/json", "x-should-retry": "false", [RELAY_LOCAL]: "1" }).end('{"type":"error","error":{"type":"api_error","message":"the model relay failed","code":"relay_failed"}}');
       else res.destroy();
     });
   });
@@ -67,11 +68,11 @@ export function startRelay(o) {
     };
     const presented = Buffer.from(String(req.headers["x-api-key"] ?? String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "")));
     const want = Buffer.from(secret);
-    if (presented.length !== want.length || !crypto.timingSafeEqual(presented, want)) return refuse(401, "wrong key for koder's model relay", "relay_key");
+    if (presented.length !== want.length || !crypto.timingSafeEqual(presented, want)) return refuse(401, `wrong key for ${agentName()}'s model relay`, "relay_key");
     const url = new URL(req.url ?? "/", "http://local");
-    if (!MODEL_ROUTES.has(`${req.method} ${url.pathname}`)) return refuse(403, `koder's model relay passes model calls only, not ${req.method} ${url.pathname}`, "relay_route");
+    if (!MODEL_ROUTES.has(`${req.method} ${url.pathname}`)) return refuse(403, `${agentName()}'s model relay passes model calls only, not ${req.method} ${url.pathname}`, "relay_route");
     const t = target;
-    if (!t) return refuse(503, "koder's model relay has no address yet", "relay_unset");
+    if (!t) return refuse(503, `${agentName()}'s model relay has no address yet`, "relay_unset");
     const chunks = [];
     try {
       for await (const c of req) chunks.push(c);

@@ -207,7 +207,7 @@ test("the layout of a side-by-side run is kept on this computer and read back on
     keepCloudLayout("run-5", "desk", home, [repos[0], { rel: "b/c", dir: path.join(root, "b/c") }] as any);
     assert.equal(readCloudLayout("run-5"), null);
     // The run's own task says it was sent side by side, after who started it, or alone; a task that only quotes it does not.
-    assert.ok(sentSideBySide({ steps: [{ task: '[You were started by the koder session c in project "d". x]\n\n[Your folder holds 2 git repositories side by side, ...]\n\nt' }] }));
+    assert.ok(sentSideBySide({ steps: [{ task: '[You were started by the foldrun code session c in project "d". x]\n\n[Your folder holds 2 git repositories side by side, ...]\n\nt' }] }));
     assert.ok(sentSideBySide({ task: "[Your folder holds 3 git repositories side by side, ...]\n\nt" }));
     assert.ok(!sentSideBySide({ task: "please: [Your folder holds 2 git repositories side by side]" }));
     assert.ok(!sentSideBySide({ task: "plain" }));
@@ -273,7 +273,7 @@ test("startCloudJobs: tasks in different repositories send a copy each; a side-b
     const starts = p.seen.filter((x: any) => x.method === "POST" && x.url.endsWith("/run")).map((x: any) => JSON.parse(x.body));
     assert.deepEqual(starts.map((b: any) => b.snapshot), ["snap-1", "snap-2"]);
     // After who started it (withParent), where it is.
-    assert.match(starts[0].task, /^\[You were started by the koder session ctx[^\]]*\]\n\n\[Your folder holds 2 git repositories side by side[^\]]*foldrun-platform\/ is the one this task is about[^\]]*\]\n\nfix platform$/);
+    assert.match(starts[0].task, /^\[You were started by the foldrun code session ctx[^\]]*\]\n\n\[Your folder holds 2 git repositories side by side[^\]]*foldrun-platform\/ is the one this task is about[^\]]*\]\n\nfix platform$/);
     assert.ok(!starts[1].task.includes("side by side") && starts[1].task.endsWith("\n\ncore alone"), "a job on one repository is told nothing more");
     // The pair's patch: one part into each repository, each asked about there; /undo has one entry each.
     const real = fs.realpathSync(root);

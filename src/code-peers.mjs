@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { agentName } from "./package.mjs";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 export const CLAUDE_SESSION_ID = new RegExp(`^${UUID.source}$`, "i");
@@ -211,7 +212,7 @@ export function answerText(body) {
 export async function askPeer(s, text, o) {
   const tail = transcriptTail(s.file, s.kind);
   if (!tail) return { error: "nothing readable in that session's transcript" };
-  const got = answerText(await o.call(peerRequest(s, tail, text, o.from ?? "koder")));
+  const got = answerText(await o.call(peerRequest(s, tail, text, o.from ?? agentName().replace(" ", "-"))));
   return "error" in got ? got : { ...got, readChars: tail.length };
 }
 

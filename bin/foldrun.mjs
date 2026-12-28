@@ -141,10 +141,11 @@ const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
 // `koder` of a foldrun package from before the split hands over to the cloudagent package once that is beside it
 // (src/move.mjs): as itself, not as a staged copy of the old one. Its folder is the launcher's, or this copy's.
 const launcherRoot = handedOverFrom && path.isAbsolute(handedOverFrom) ? handedOverFrom : path.resolve(HERE, "..");
-// koder, when an npm install took it away: put back here, at any start and with updates off (src/place.mjs).
-await Promise.all([import("../src/place.mjs"), import("../src/site.mjs")]).then(([p, s]) => p.aliasAtStart(launcherRoot, () => s.readSavedSite()?.brand === "cloudagent"));
+// An old koder command, when an npm install took it away from a computer that had it: put back here, at any start and
+// with updates off (src/place.mjs).
+await Promise.all([import("../src/place.mjs"), import("../src/site.mjs")]).then(([p, s]) => p.aliasAtStart(launcherRoot, () => s.hadKoder()));
 // Then what the move to the cloudagent package needs at a start (src/move.mjs), and what koder hands over to.
-const beside = await import("../src/move.mjs").then((m) => m.moveAtStart(launcherRoot, { say: !handedOverFrom && process.stderr.isTTY && process.argv.length < 4 }));
+const beside = await import("../src/move.mjs").then((m) => m.moveAtStart(launcherRoot, process.argv.slice(2)));
 if (beside) {
   delete process.env.FOLDRUN_HANDED_OVER_FROM;
   await import(pathToFileURL(beside).href);
@@ -173,11 +174,13 @@ let asKoder = /** @type {any} */ (globalThis)[ENTRY] === "koder";
 // them into a verb or the coding agent with its OWN verb list, so a verb a later release adds works
 // from an older installed koder (Codex).
 const RAW = Symbol.for("foldrun.koderRaw");
+/** @type {string | null} */
+let folderNote = null;
 if (asKoder && /** @type {any} */ (globalThis)[RAW]) {
   /** @type {any} */ (globalThis)[RAW] = false;
   const { koderArgs } = await import("../src/koder-args.mjs");
   const { argv, note } = koderArgs(process.argv.slice(2));
-  if (note && process.stderr.isTTY) process.stderr.write(`  ${note}\n`);
+  if (process.stderr.isTTY) folderNote = note;
   process.argv.splice(2, process.argv.length, ...argv);
 }
 // An install from before this release hands over with its own words and no word about who it is: its
@@ -204,7 +207,7 @@ if (legacyCode && process.argv[3] !== undefined) {
   if (process.argv.length === 4 && (w === "--help" || w === "-h")) process.argv.splice(2, 1);
   else if (PLATFORM_VERBS.has(w) && w !== "code" && !folder) {
     // The verb alone: what followed may hold a key the shell expanded (`login --token "$T"` — Codex).
-    process.stderr.write(`  ✗ ${w} is not a folder here. For the command, renew this install so koder knows its verbs — npm i -g foldrun@latest — then koder ${w} …, or now foldrun ${w} …, with the same words after it\n`);
+    process.stderr.write(`  ✗ ${w} is not a folder here. For the command, renew this install — npm i -g foldrun@latest — then foldrun ${w} …, with the same words after it\n`);
     await exitDrained(2);
   } else if (w === "code" && !folder) process.argv.splice(2, 1);
 }
@@ -212,6 +215,12 @@ if (legacyCode && process.argv[3] !== undefined) {
 const { wordsBrand } = await import("../src/site.mjs");
 const { brandWords, brandStreams, ownWordsCommand, streamWords, keepData } = await import("../src/brand-words.mjs");
 let WORDS = wordsBrand();
+// `koder` typed on a foldrun.io computer (its package had that command too before the split) reads foldrun's words.
+/** @type {any} */ (globalThis)[Symbol.for("foldrun.words")] = WORDS.id;
+// foldrun on CloudAgent's computer, before the cloudagent package is there: the names it is shown are read too.
+if (WORDS.id === "cloudagent") (await import("../src/brand-words.mjs")).foldKoderEnv(process.env, true);
+
+if (folderNote) process.stderr.write(`  ${brandWords(folderNote, WORDS)}\n`);
 
 // Node warns about stripping types from a package without "type": "module".
 // True, and not the user's problem — they asked to run an agent.
@@ -253,6 +262,7 @@ if (command !== "project" && process.env.KODER_SITE && !process.env.FOLDRUN_URL 
   await (await import("../src/site.mjs")).liveChecked();
 // After the live check, so the links shown match where this command goes (Codex).
 WORDS = wordsBrand();
+/** @type {any} */ (globalThis)[Symbol.for("foldrun.words")] = WORDS.id;
 if (ownWordsCommand(command, rest)) brandStreams(WORDS);
 
 // `foldrun update`: take the latest release now (a new major too — the
@@ -310,7 +320,7 @@ if (command === "update" && !rest.includes("--help") && !rest.includes("-h")) {
   if (!check && !IS_CLOUDAGENT) {
     const { ownerRoot } = await import("../src/self-update.mjs");
     const m = await (await import("../src/move.mjs")).moveToCloudagent({ root: ownerRoot(), current });
-    if (m.did === "moved") console.log(`  ${keepData("cloudagent")} ${m.version} is installed — ${keepData("koder")} goes on working as a second name for it\n`);
+    if (m.did === "moved") console.log(`  ${keepData("cloudagent")} ${m.version} is installed — that is the command now; ${keepData("koder")} goes on starting it\n`);
     else if (m.did === "failed") console.log(`  the ${keepData("cloudagent")} command could not be installed yet (${keepData(m.error)}) — nothing changed; it is tried again tomorrow\n`);
   }
   // updated: said now, not again at the next start.
@@ -481,7 +491,7 @@ const HELP = `foldrun — agents are just folders
   foldrun usage budget      spend against each cap — the organization's and each project's budget:, what is spent in its window (today, this week, this month) and how close it is (--to <project> for one, --json)
   foldrun schedule          every flow that fires on a clock, its cron line and the next times (--to <project>)
   foldrun schedule tick     fire whatever is due now — Settings' "Run scheduler now"
-  foldrun guide             write the coding-agent rules: a block in AGENTS.md and CLAUDE.md importing it (--check, --print; --prompt a prompt to paste into your own coding agent, from sign-in to a live flow; --home the skill that tells this computer's coding agents how to message koder sessions, --home --off takes it out)
+  foldrun guide             write the coding-agent rules: a block in AGENTS.md and CLAUDE.md importing it (--check, --print; --prompt a prompt to paste into your own coding agent, from sign-in to a live flow; --home the skill that tells this computer's coding agents how to message foldrun code sessions, --home --off takes it out)
   foldrun docs [page]       foldrun's docs, from the copy this CLI ships — what a coding agent should read (--path)
   foldrun triggers          why nothing ran: per flow, fired vs started and every reason, then the newest decisions and the deliveries at the hook and inbox URLs (--since <days>, --limit <n> of each, default 10, --to <project>, --json)
   foldrun storage <verb>    what a project produced: ls [prefix], cat <path> (--preview: a PDF, sheet, deck or zip as text), get <path>, put <file|folder>... (--into <folder/>, --as <path> for one file), rm <path> — and share <path> (--ttl <days>, --forever), shares (--all), unshare <token|id>
@@ -888,18 +898,18 @@ const KODER_HEAD = IS_CLOUDAGENT ? `cloudagent — the coding agent, and the Clo
   cloudagent <verb>         the platform: login, deploy, check, run, eval, keys, organization, secrets… — all below
   cloudagent ./<folder>     the agent in a folder that has a verb's name (cloudagent ./docs)
   cloudagent --version      this version
-` : `koder — the coding agent, and the platform behind it (foldrun, CloudAgent)
+` : `koder — the coding agent, and the CloudAgent platform behind it
 
   koder [dir]               open the coding agent in this folder (or dir) — the flags under koder [dir] below
   koder -p "<task>"         one turn, for a script
   koder <verb>              the platform: login, deploy, check, run, eval, keys, organization, secrets… — all below
   koder ./<folder>          the agent in a folder that has a verb's name (koder ./docs)
-  koder --version           this koder's version
+  koder --version           this version
 `;
 
 /** The help as the person's program spells it. */
 const helpText = (/** @type {string} */ text, whole = false) => {
-  if (!asKoder) return text;
+  if (!asKoder || WORDS.id === "foldrun") return text;
   return (whole ? `${KODER_HEAD}\n` : "") + asKoderText((whole ? text.replace(/^foldrun — agents are just folders\n/, "The platform — agents are just folders\n") : text).replaceAll("`foldrun --help`", `\`${CLOUDAGENT_COMMAND} --help\``));
 };
 const { asKoder: asKoderText } = asKoder ? await import("../src/koder-args.mjs") : { asKoder: (/** @type {string} */ t) => t };
@@ -1021,7 +1031,7 @@ if (flags.help === true || rest.includes("-h") || command === "help") {
 // A flag nothing reads stops here, before a file or the platform is touched (src/known-flags.mjs). It used to be
 // ignored: `deploy desk --yes --dryrun` deployed for real.
 {
-  const wrong = flagProblem(command, positional, flags, bare, asKoder ? CLOUDAGENT_COMMAND : "foldrun");
+  const wrong = flagProblem(command, positional, flags, bare, asKoder && WORDS.id !== "foldrun" ? CLOUDAGENT_COMMAND : "foldrun");
   if (wrong) {
     const said = "problem" in wrong ? `\n  ✗ ${wrong.problem}\n\n` : `  ${wrong.note}\n`;
     process.stderr.write(streamWords() ? said : brandWords(said, WORDS));

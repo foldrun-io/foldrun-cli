@@ -16,7 +16,7 @@ cloudagent deploy                           # this folder → the project named 
 cloudagent deploy --to leads --commit $(git rev-parse HEAD)
 ```
 
-In CI there is no browser: set `KODER_URL` and `KODER_TOKEN` (a key from
+In CI there is no browser: set `CLOUDAGENT_URL` and `CLOUDAGENT_TOKEN` (a key from
 the API keys page, or `cloudagent keys create`) and the same commands run. A
 key for CI should open the one project it deploys:
 `cloudagent keys create ci --projects leads`.

@@ -9,7 +9,7 @@ renders it at **Docs → API reference**.
 ## Authentication
 
 ```sh
-curl -H "Authorization: Bearer $KODER_TOKEN" "$KODER_URL/v1/projects"
+curl -H "Authorization: Bearer $CLOUDAGENT_TOKEN" "$CLOUDAGENT_URL/v1/projects"
 ```
 
 A key comes from **API keys** and carries a role (viewer, editor,
@@ -327,8 +327,8 @@ CLI and Claude Code alike — with one key, sent as `x-api-key` or
 `Authorization: Bearer` on either half, and one error body.
 
 ```sh
-curl -H "x-api-key: $KODER_TOKEN" https://api.cloudagent.ir/v1/projects
-curl -H "x-api-key: $KODER_TOKEN" https://api.cloudagent.ir/v1/projects/my-desk/runs
+curl -H "x-api-key: $CLOUDAGENT_TOKEN" https://api.cloudagent.ir/v1/projects
+curl -H "x-api-key: $CLOUDAGENT_TOKEN" https://api.cloudagent.ir/v1/projects/my-desk/runs
 ```
 
 

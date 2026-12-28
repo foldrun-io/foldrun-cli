@@ -19,7 +19,7 @@
 // and links, while its sign-in goes to foldrun's address, the same platform (`brandLive`); nobody is
 // sent to a name that does not answer.
 
-import { foldKoderEnv } from "./brand-words.mjs";
+import { foldKoderEnv, shownSetting } from "./brand-words.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -121,16 +121,31 @@ export function readSavedSite(env = process.env) {
   }
 }
 
+/**
+ * Whether the `koder` command was installed on this computer, by a CloudAgent install from before 28 Dec 2026: the
+ * only kind of computer that keeps it (src/place.mjs). Such an install saved cloudagent.ir and no word about koder;
+ * a foldrun package of this release or later, which never had the command, says `koder: false` with that site.
+ */
+export function hadKoder(env = process.env) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(path.resolve(foldrunDirs(env).config), "site.json"), "utf8"));
+    return typeof j?.koder === "boolean" ? j.koder : brandOfSite(j?.site) === "cloudagent";
+  } catch {
+    return false;
+  }
+}
+
 /** Save the site (0600, written whole then renamed). Never throws: a folder that cannot be written keeps
  *  the old answer. @param {string} id @param {string} by */
 export function saveSite(id, by, env = process.env) {
   const b = BRANDS[/** @type {BrandId} */ (id)];
   if (!b) return false;
   const file = siteFile(env);
+  const koder = IS_CLOUDAGENT ? {} : hadKoder(env) ? { koder: true } : b.id === "cloudagent" ? { koder: false } : {};
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     const tmp = path.join(path.dirname(file), `.site.${process.pid}.${crypto.randomBytes(4).toString("hex")}`);
-    fs.writeFileSync(tmp, JSON.stringify({ site: b.site, by, at: new Date().toISOString() }) + "\n", { mode: 0o600, flag: "wx" });
+    fs.writeFileSync(tmp, JSON.stringify({ site: b.site, by, at: new Date().toISOString(), ...koder }) + "\n", { mode: 0o600, flag: "wx" });
     fs.renameSync(tmp, file);
     return true;
   } catch {
@@ -159,7 +174,7 @@ export function recordInstall(o, env = process.env) {
   env = { ...env };
   foldKoderEnv(env);
   const brand = brandOfSite(o.site);
-  if (!brand) throw new Error(`not a site koder knows: ${o.site}`);
+  if (!brand) throw new Error(`not a site foldrun code knows: ${o.site}`);
   const file = path.join(path.dirname(siteFile(env)), ownFile("install.json"));
   // Both or neither: a site saved without its install record is an install that did not happen (place() goes back).
   const before = readOr(siteFile(env));
@@ -337,7 +352,7 @@ export function envSite(env = process.env) {
   const raw = env.KODER_SITE;
   if (!raw) return null;
   const b = brandOfSite(raw);
-  if (!b) throw new Error(`KODER_SITE=${JSON.stringify(raw)} is not a site koder knows — ${SITE_NAMES.join(" or ")}`);
+  if (!b) throw new Error(`${shownSetting("KODER_SITE")}=${JSON.stringify(raw)} is not a site foldrun code knows — ${SITE_NAMES.join(" or ")}`);
   return b;
 }
 

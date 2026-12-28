@@ -79,8 +79,9 @@ test("koder <verb> runs the verb, as foldrun <verb> did", () => {
     const b = bin("foldrun.mjs", ["check"], { cwd: d });
     assert.equal(a.status, b.status, a.stderr);
     assert.equal(a.stdout, b.stdout);
-    // Help for a verb, spelled koder.
-    const h = bin("koder.mjs", ["deploy", "--help"]);
+    // On foldrun's computer the old command says foldrun; on CloudAgent's, until the cloudagent package comes, koder.
+    assert.equal(bin("koder.mjs", ["deploy", "--help"]).stdout, bin("foldrun.mjs", ["deploy", "--help"]).stdout);
+    const h = bin("koder.mjs", ["deploy", "--help"], { env: baseEnv({ KODER_SITE: "cloudagent.ir" }) });
     assert.equal(h.status, 0);
     assert.match(h.stdout, /^\s*koder deploy \[dir\]/m);
     assert.doesNotMatch(h.stdout, /foldrun deploy/);
@@ -93,7 +94,8 @@ test("koder <verb> runs the verb, as foldrun <verb> did", () => {
 });
 
 test("koder --help leads with the agent, then every verb as koder", () => {
-  const r = bin("koder.mjs", ["--help"]);
+  assert.equal(bin("koder.mjs", ["--help"]).stdout, bin("foldrun.mjs", ["--help"]).stdout, "foldrun's computer");
+  const r = bin("koder.mjs", ["--help"], { env: baseEnv({ KODER_SITE: "cloudagent.ir" }) });
   assert.equal(r.status, 0);
   assert.match(r.stdout, /^koder — the coding agent/);
   assert.match(r.stdout, /^\s*koder login\b/m);
@@ -125,7 +127,8 @@ test("foldrun never tells a foldrun person it is now koder (owner, 15 Dec 2026) 
 });
 
 test("koder --version is foldrun's, and the staged version's when one runs", () => {
-  assert.equal(bin("koder.mjs", ["--version"]).stdout.trim(), `koder (foldrun) ${pkg.version}`);
+  assert.equal(bin("koder.mjs", ["--version"]).stdout.trim(), `foldrun ${pkg.version}`);
+  assert.equal(bin("koder.mjs", ["--version"], { env: baseEnv({ KODER_SITE: "cloudagent.ir" }) }).stdout.trim(), `koder (CloudAgent) ${pkg.version}`);
 });
 
 /** A global install (npm-shaped, version 1.0.0) whose own koder is `koder` before this release (it put
@@ -191,7 +194,7 @@ test("an older install's koder, updated to this release: a verb is never run fro
       const old = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "koder.mjs"), "check", "--json"], { encoding: "utf8", cwd: work, env: e });
       assert.equal(old.status, 2, old.stderr);
       assert.equal(old.stdout, "");
-      assert.match(old.stderr, /npm i -g foldrun@latest — then koder check …, or now foldrun check …/);
+      assert.match(old.stderr, /npm i -g foldrun@latest — then foldrun check …/);
       assert.doesNotMatch(old.stderr, /--json/, "what followed the verb is never echoed");
     }
     // Its foldrun reaches the same release, and that release names itself.
@@ -205,7 +208,7 @@ test("an older install's koder, updated to this release: a verb is never run fro
     // A folder of that name here is still the folder (the old koder's meaning).
     fs.mkdirSync(path.join(work, "check"));
     const folder = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "koder.mjs"), "check", "--help"], { encoding: "utf8", cwd: work, env: { ...env, _: "/usr/local/bin/koder" } });
-    assert.match(folder.stdout, /^\s*koder \[dir\]/m);
+    assert.match(folder.stdout, /^\s*foldrun code \[dir\]/m);
   } finally {
     fs.rmSync(d, { recursive: true, force: true });
   }
@@ -215,8 +218,8 @@ test("an older install's koder: `koder --help` is still everything, `koder code 
   const { d, installed, env } = legacyInstallWithThisStaged();
   try {
     const h = spawnSync((process.env.KODER_RUNTIME || process.execPath), [path.join(installed, "bin", "koder.mjs"), "--help"], { encoding: "utf8", cwd: d, env: { ...env, _: "/usr/local/bin/koder" } });
-    assert.match(h.stdout, /^koder — the coding agent/);
-    assert.match(h.stdout, /^\s*koder init \[dir\]/m);
+    assert.match(h.stdout, /^foldrun — agents are just folders/);
+    assert.match(h.stdout, /^\s*foldrun init \[dir\]/m);
     // `foldrun code logout` and `koder logout` arrive as the same words: never a sign-out, whatever `$_` says
     // (a child inherits it — Codex), and with no `$_` at all.
     for (const _ of ["/usr/local/bin/foldrun", "/usr/local/bin/koder", undefined]) {
@@ -306,7 +309,7 @@ test("the order: KODER_SITE, then the saved site, then the package; koder from b
     assert.deepEqual(await resolveSite({ env: { ...env, KODER_SITE: "cloudagent.ir" }, apis: { foldrun: ["https://api.foldrun.io"], cloudagent: [] } }), { brand: "foldrun", by: "KODER_SITE", wanted: "cloudagent" });
     // Open since 6 Dec 2026 (api.cloudagent.ir): used; whether it is live is the sign-in's question (brandLive).
     assert.deepEqual(await resolveSite({ env: { ...env, KODER_SITE: "cloudagent.ir" } }), { brand: "cloudagent", by: "KODER_SITE" });
-    assert.throws(() => envSite({ KODER_SITE: "example.com" }), /KODER_SITE="example.com" is not a site koder knows — foldrun.io or cloudagent.ir/);
+    assert.throws(() => envSite({ KODER_SITE: "example.com" }), /FOLDRUN_SITE="example.com" is not a site foldrun code knows — foldrun.io or cloudagent.ir/);
     assert.equal(envSiteUrl({ KODER_SITE: "foldrun.io" }), "https://dash.foldrun.io");
     assert.equal(envSiteUrl({}), undefined);
   } finally {
@@ -372,7 +375,7 @@ test("the server's word about the home brand, read when it is there", () => {
 test("a bad KODER_SITE is refused by name, not guessed around", () => {
   const r = bin("koder.mjs", ["whoami"], { env: baseEnv({ KODER_SITE: "example.com", FOLDRUN_HOME: tmp("koder-bad-") }) });
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /KODER_SITE="example.com" is not a site koder knows/);
+  assert.match(r.stderr, /FOLDRUN_SITE="example.com" is not a site foldrun code knows/);
 });
 
 /** A platform that answers /v1/me, naming a home brand. */

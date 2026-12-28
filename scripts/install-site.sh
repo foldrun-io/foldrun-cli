@@ -7,9 +7,10 @@
 # Needs Node.js 22 or newer (with npm) and curl.
 #
 # Settings, all optional:
-#   KODER_INSTALL_FROM=…  fetch the package from another address (a mirror; updates still follow
-#                         __SITE_HOST__)
-#   KODER_PREFIX=…        install into this folder (its bin/ goes on PATH)
+#   CLOUDAGENT_INSTALL_FROM=…  fetch the package from another address (a mirror; updates still follow
+#                              __SITE_HOST__)
+#   CLOUDAGENT_PREFIX=…        install into this folder (its bin/ goes on PATH)
+# (Until 28 Dec 2026 they began with KODER_: a script that sets those still works.)
 #
 # (This file is a template: the site that serves it fills __SITE_URL__ and __SITE_HOST__, and __SITE__,
 # the site cloudagent belongs to.)
@@ -30,7 +31,7 @@ fi
 major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
 [ "$major" -ge 22 ] 2>/dev/null || die "cloudagent needs Node.js 22 or newer; this is $(node --version) — update it, then run this again"
 
-from=${KODER_INSTALL_FROM:-$SITE_URL/cli}
+from=${CLOUDAGENT_INSTALL_FROM:-${KODER_INSTALL_FROM:-$SITE_URL/cli}}
 from=${from%/}
 work=$(mktemp -d "${TMPDIR:-/tmp}/cloudagent-install.XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
@@ -76,13 +77,16 @@ curl -fSL --connect-timeout 15 --max-time 900 --progress-bar "$from/$file" -o "$
 got=$(node -e 'const c = require("crypto"), f = require("fs"); console.log(c.createHash("sha256").update(f.readFileSync(process.argv[1])).digest("hex"))' "$work/$file")
 [ "$got" = "$sum" ] || die "the download does not match its sha256 — nothing was installed; run this again"
 
-# Where: KODER_PREFIX; else npm's own global folder when this user may write it; else a folder of
-# cloudagent's own in the home folder.
+# Where: CLOUDAGENT_PREFIX; else npm's own global folder when this user may write it; else a folder of
+# cloudagent's own in the home folder: ~/.cloudagent, or the one an install from before 28 Dec 2026 made.
 writable() { [ -w "$1" ] && { [ ! -e "$1/lib" ] || [ -w "$1/lib" ]; } && { [ ! -e "$1/lib/node_modules" ] || [ -w "$1/lib/node_modules" ]; } && { [ ! -e "$1/bin" ] || [ -w "$1/bin" ]; }; }
-prefix=${KODER_PREFIX:-}
+prefix=${CLOUDAGENT_PREFIX:-${KODER_PREFIX:-}}
 if [ -z "$prefix" ]; then
   prefix=$(npm prefix -g 2>/dev/null || true)
-  if [ -z "$prefix" ] || ! writable "$prefix"; then prefix=$home/.koder; fi
+  if [ -z "$prefix" ] || ! writable "$prefix"; then
+    prefix=$home/.cloudagent
+    [ ! -d "$home/.koder/lib/node_modules" ] || prefix=$home/.koder
+  fi
 fi
 mkdir -p "$prefix"
 prefix=$(cd "$prefix" && pwd) || die "$prefix cannot be used"
@@ -94,8 +98,7 @@ name=$(tar -xzOf "$work/$file" package/package.json | node -e '
     console.log(n);
   });') || die "the package has no name — nothing was installed"
 # Installed into a folder of its own beside the global packages, started there, and only then moved into place
-# by the package itself (src/place.mjs): whatever stops, what was on this computer goes on working. npm alone
-# could not do it over a koder from before 28 Dec 2026 (EEXIST: that package holds the koder command).
+# by the package itself (src/place.mjs): whatever stops, what was on this computer goes on working.
 modules=$prefix/lib/node_modules
 mkdir -p "$modules"
 # The folder's name is ours, never the package's (a scoped one has a slash). What an install stopped part way left

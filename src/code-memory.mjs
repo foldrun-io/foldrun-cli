@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
+import { shownSetting } from "./brand-words.mjs";
 
 /** Percent used (0–100) from vm_stat's text and the memory size, or null when it cannot be read. */
 export function usedFromVmStat(/** @type {string} */ text, /** @type {number} */ total) {
@@ -67,5 +68,5 @@ export function overflowToCloud(input, hasCloud, used = memoryUsed(), at = cloud
   const i = input && typeof input === "object" ? input : {};
   if (i.where === "cloud") return null;
   const { agent: _a, ...rest } = i;
-  return { input: { ...rest, where: "cloud", overflow: true }, note: `memory ${Math.round(used)}% used (over ${at}%): this sub-agent runs in the cloud on a copy of the folder, not on this computer — KODER_CLOUD_AT_MEMORY sets the line, 0 turns it off` };
+  return { input: { ...rest, where: "cloud", overflow: true }, note: `memory ${Math.round(used)}% used (over ${at}%): this sub-agent runs in the cloud on a copy of the folder, not on this computer — ${shownSetting("KODER_CLOUD_AT_MEMORY")} sets the line, 0 turns it off` };
 }

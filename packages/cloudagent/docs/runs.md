@@ -778,7 +778,7 @@ laptop having to stay open.
   their own organization, they need no second login: their sign-in gets one for
   acme as well (`✓ signed in to acme with your own sign-in`), kept beside
   their own, which stays the one every other command uses. Signing out
-  of their own (`cloudagent logout`) signs out of both. A key set with `--token` or `KODER_TOKEN`
+  of their own (`cloudagent logout`) signs out of both. A key set with `--token` or `CLOUDAGENT_TOKEN`
   is not a sign-in: they `cloudagent login` first.
 - **It opens in cloudagent**: `/sessions join acme/desk`, or `/sessions shared`
   in any folder, opens the shared session as the window's session. When

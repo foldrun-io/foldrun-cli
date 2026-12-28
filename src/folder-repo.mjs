@@ -19,7 +19,7 @@ export function usePrivateGit(env, platform, home, exists) {
   const sep = win ? ";" : ":";
   const value = env[key];
   const dirs = value ? value.split(sep) : [];
-  for (const name of ["koder-git", "foldrun-git"]) {
+  for (const name of ["cloudagent-git", "koder-git", "foldrun-git"]) {
     const dir = win ? path.win32.join(local, name, "cmd") : path.posix.join(home, ".local/share", name, "bin");
     if (!exists(win ? `${dir}\\git.exe` : `${dir}/git`)) continue;
     const stub = platform === "darwin" && !appleTools(exists) ? dirs.findIndex((d) => path.posix.resolve(d) === "/usr/bin") : -1;

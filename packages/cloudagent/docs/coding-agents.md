@@ -28,7 +28,7 @@ that was already given a prompt follows that one.
 Build me an agent on CloudAgent and put it live. Follow these steps in order, in my language.
 
 1. First ask me two things: a name for the project (offer one: lowercase, with dashes), and what it should do, when it runs and where the result goes. NAME below is that name. Ask my timezone too.
-2. Install or update the CLI: `curl -fsSL https://cloudagent.ir/install.sh | sh` (if that fails, read https://docs.cloudagent.ir/koder). Then run `cloudagent login --url https://dash.cloudagent.ir` in the background. Show me the address and code it prints and wait up to ten minutes for my approval. It stores the key itself: never ask for, print or write it.
+2. Install or update the CLI: `curl -fsSL https://cloudagent.ir/install.sh | sh` (if that fails, read https://docs.cloudagent.ir/code). Then run `cloudagent login --url https://dash.cloudagent.ir` in the background. Show me the address and code it prints and wait up to ten minutes for my approval. It stores the key itself: never ask for, print or write it.
 3. Run `cloudagent projects`. If `NAME` is there, ask me for another name, or, if I meant it, run `cloudagent pull NAME` in an empty folder. Otherwise run `cloudagent init NAME --project NAME`, replace or delete its example files (agents, flow, eval, knowledge, memory) and rewrite the project's `AGENTS.md`. There, first read `cloudagent docs coding-agents` and needed pages (or https://docs.cloudagent.ir/coding-agents).
 4. Run `cloudagent check` and fix every error (warnings about files the run makes are fine).
 5. Tell me when it will run, what it sends and to whom. Wait for my yes, then run `cloudagent deploy NAME`. If it stops, pull if it says so, or show me what it would delete or replace, and ask. Never add `--yes` yourself.
@@ -97,11 +97,11 @@ vault, and agents reference them by name.
 
 The CLI is local except for `deploy`, `pull`, `runs`, `logs`, `invoke` and
 friends, which talk to the platform you signed in to (`cloudagent login`, or
-`KODER_URL` + `KODER_TOKEN`). Everything the CLI does, the HTTP API does
+`CLOUDAGENT_URL` + `CLOUDAGENT_TOKEN`). Everything the CLI does, the HTTP API does
 too, with the same key:
 
 ```sh
-api() { p=$1; shift; curl -sS -H "authorization: Bearer $KODER_TOKEN" "$KODER_URL/v1/$p" "$@"; }
+api() { p=$1; shift; curl -sS -H "authorization: Bearer $CLOUDAGENT_TOKEN" "$CLOUDAGENT_URL/v1/$p" "$@"; }
 
 api projects/$WS/runs                       # recent runs, newest first
 api projects/$WS/runs/<id>                  # the full trail of one

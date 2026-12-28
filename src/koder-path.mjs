@@ -109,7 +109,7 @@ export function koderLine(env = process.env, platform = process.platform, own = 
   const k = koderOnPath(env, platform, own);
   if (IS_CLOUDAGENT) {
     if (k.found === null) return { ok: false, text: `the ${CMD} command is not on PATH — put npm's global folder (\`npm prefix -g\`) on it` };
-    if (k.ours) return { ok: true, text: `the coding agent; ${keepLiteral("`koder`", { id: "other" })} is a second name for it` };
+    if (k.ours) return { ok: true, text: "the coding agent, and every platform command" };
     return { ok: false, text: `${keepLiteral(k.found, { id: "other" })} is another program called ${CMD}, found first on PATH — put npm's global folder (\`npm prefix -g\`) ahead of it` };
   }
   // `foldrun code` is the program to run when koder is missing or another one's: kept as written on CloudAgent (Codex).
@@ -118,7 +118,7 @@ export function koderLine(env = process.env, platform = process.platform, own = 
   if (k.ours) return { ok: true, text: "the short name for `foldrun code`" };
   return {
     ok: false,
-    text: `${keepLiteral(k.found, { id: "other" })} is another program called koder, found first on PATH — use ${fallback}, or put npm's global folder (\`npm prefix -g\`) ahead of it on PATH`,
+    text: `${keepLiteral(k.found, { id: "other" })} is another program called ${CMD}, found first on PATH — use ${fallback}, or put npm's global folder (\`npm prefix -g\`) ahead of it on PATH`,
   };
 }
 

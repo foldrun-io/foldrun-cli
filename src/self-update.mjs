@@ -215,7 +215,7 @@ else {
 function fetchOne(/** @type {string} */ url, /** @type {string} */ out, /** @type {number} */ max, /** @type {number} */ timeoutMs, mode = "") {
   /** @type {NodeJS.ProcessEnv} */
   const clean = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^FOLDRUN_/i.test(k)) clean[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (!/^(FOLDRUN|KODER|CLOUDAGENT)_/i.test(k)) clean[k] = v;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", FETCH_ONE, url, out, String(max), mode], { encoding: "utf8", cwd: os.homedir(), timeout: timeoutMs, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: clean });
   if (r.status !== 0 || r.error) return { ok: false, out: "", err: (String(r.stderr || r.error?.message || `exit ${r.status}`).trim().split("\n").pop() ?? "").slice(0, 300) };
   return { ok: true, out: String(r.stdout ?? "").trim(), err: "" };
@@ -840,7 +840,7 @@ function npm(/** @type {string[]} */ args, /** @type {number} */ timeoutMs, env 
   if (!cmd) return { ok: false, out: "", err: "no npm found beside node or on PATH" };
   /** @type {NodeJS.ProcessEnv} */
   const clean = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^FOLDRUN_/i.test(k)) clean[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (!/^(FOLDRUN|KODER|CLOUDAGENT)_/i.test(k)) clean[k] = v;
   const r = spawnSync(cmd.file, [...cmd.pre, ...args], {
     encoding: "utf8",
     cwd: os.homedir(),

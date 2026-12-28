@@ -103,6 +103,12 @@ export function writeOwnership(/** @type {string} */ dir, /** @type {{ file: str
 
 export const readOwnership = (/** @type {string} */ dir) => readJson(recordFile(dir));
 
+/** The commands this CLI put in Claude Code (`file`: its settings) are to be written again at the next refresh, as after an update. */
+export function refreshSoon(/** @type {string} */ dir, /** @type {string} */ file) {
+  const r = readOwnership(dir);
+  if (r?.settings === path.resolve(file)) writePrivateJson(recordFile(dir), { ...r, commands: "" });
+}
+
 /**
  * Is the env block of `settings` ours to move? "record" (the record says
  * so), "legacy" (made before the record, and the evidence is clear) or null.

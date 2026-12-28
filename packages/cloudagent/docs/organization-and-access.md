@@ -343,4 +343,4 @@ dashboard's theme. cloudagent, the coding agent in your terminal, has colours of
 its own: `/theme` sets the band behind your messages (`auto`, `dark`,
 `light`, or any colour with `band #rrggbb`) and its accent, and on a turn on this
 computer cloudagent changes them itself when you ask it
-([cloudagent's commands](koder#where-and-how-it-works)).
+([cloudagent's commands](code#where-and-how-it-works)).

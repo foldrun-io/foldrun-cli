@@ -1,9 +1,7 @@
 // Putting the cloudagent package where npm keeps global packages, without ever leaving a computer with no
 // working command (owner, 28 Dec 2026; foldrun-infra/docs/cloudagent-koder-plan.md §2).
 //
-// npm cannot do this step: `npm install -g` of cloudagent over a foldrun package from before the split stops
-// with EEXIST (both have a `koder` command), and with --force it takes the old command away first. So the new
-// package is installed into a folder of its own inside the global node_modules (same disk: a rename is one
+// npm takes a package's old copy away before the new one is there. So the new package is installed into a folder of its own inside the global node_modules (same disk: a rename is one
 // step), started once there, and only then moved into place with its commands. Whatever fails, what was there
 // is put back, and the old package is never touched.
 //
@@ -18,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tryFileLock } from "./credentials.mjs";
-import { PACKAGE, packageAt } from "./package.mjs";
+import { PACKAGE, commandPackage, packageAt } from "./package.mjs";
 import { nodeTooOld, runsAs, semverNewer } from "./self-update.mjs";
 
 const WIN = process.platform === "win32";
@@ -36,26 +34,12 @@ const lexists = (/** @type {string} */ p) => {
   }
 };
 
-/** The package folder a command file starts: npm's link on macOS and Linux, its small wrapper on Windows; "" when
- *  it is neither. */
-function commandPackage(/** @type {string} */ file) {
-  try {
-    if (fs.lstatSync(file).isSymbolicLink()) {
-      const to = path.resolve(path.dirname(file), fs.readlinkSync(file));
-      return path.basename(path.dirname(to)) === "bin" ? path.basename(path.dirname(path.dirname(to))) : "";
-    }
-    if (fs.statSync(file).size > 4096) return "";
-    return /node_modules[\\/]((?:foldrun|cloudagent))[\\/]bin[\\/]/.exec(fs.readFileSync(file, "utf8"))?.[1] ?? "";
-  } catch {
-    return "";
-  }
-}
-
 /** The program at `pkg` starts, names itself and loads what every command needs (src/self-update.mjs). */
 function answers(/** @type {string} */ pkg, /** @type {string} */ version) {
   /** @type {NodeJS.ProcessEnv} */
   const env = { ...process.env, FOLDRUN_NO_AUTO_UPDATE: "1", FOLDRUN_HOME: path.join(os.tmpdir(), `cloudagent-probe-${process.pid}`) };
   delete env.KODER_HOME;
+  delete env.CLOUDAGENT_HOME;
   try {
     return runsAs(pkg, PACKAGE, version, env);
   } finally {
@@ -125,21 +109,41 @@ export function sweepStaged(/** @type {string} */ modules, now = Date.now()) {
 /** One command file as it is: a link stays a link. */
 const copyCommand = (/** @type {string} */ from, /** @type {string} */ to) => (fs.lstatSync(from).isSymbolicLink() ? fs.symlinkSync(fs.readlinkSync(from), to) : fs.copyFileSync(from, to));
 
+/** `to` made by `make(tmp)` beside it, and put there in one step. */
+function inOneStep(/** @type {string} */ to, /** @type {(tmp: string) => void} */ make) {
+  const tmp = path.join(path.dirname(to), `.${path.basename(to)}.${crypto.randomBytes(4).toString("hex")}`);
+  make(tmp);
+  try {
+    fs.renameSync(tmp, to);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
 /** Copy one command npm made for the staged package (`from`: its command folder) to `to`: a link or a wrapper that
- *  names its package from its own folder, so it means the same there. Replaced in one step. */
+ *  names its package from its own folder, so it means the same there. */
 function putCommand(/** @type {string} */ from, /** @type {string} */ to, /** @type {string} */ name) {
   for (const f of commandFiles(name)) {
     const src = path.join(from, f);
-    if (!lexists(src)) continue;
-    const tmp = path.join(to, `.${f}.${crypto.randomBytes(4).toString("hex")}`);
-    copyCommand(src, tmp);
-    try {
-      fs.renameSync(tmp, path.join(to, f));
-    } catch (e) {
-      fs.rmSync(tmp, { force: true });
-      throw e;
-    }
+    if (lexists(src)) inOneStep(path.join(to, f), (tmp) => copyCommand(src, tmp));
   }
+}
+
+/** The old `koder` command in `bin` as a forwarder to package `name`: made from that package's own command beside it,
+ *  which npm or place() put there, and starting its bin/koder.mjs. False when that command is not there. */
+function putForwarder(/** @type {string} */ bin, /** @type {string} */ name) {
+  let made = false;
+  for (const f of commandFiles(name)) {
+    const own = path.join(bin, f);
+    if (commandPackage(own) !== name) continue;
+    inOneStep(path.join(bin, f.replace(name, "koder")), (tmp) => {
+      if (fs.lstatSync(own).isSymbolicLink()) fs.symlinkSync(path.join(path.dirname(fs.readlinkSync(own)), "koder.mjs"), tmp);
+      else fs.writeFileSync(tmp, fs.readFileSync(own, "utf8").replaceAll(`${name}.mjs`, "koder.mjs"), { flag: "wx", mode: 0o755 });
+    });
+    made = true;
+  }
+  return made;
 }
 
 /**
@@ -188,11 +192,11 @@ function placeLocked(/** @type {{ staged: string, prefix: string, version: strin
     const at = path.join(bin, f);
     if (lexists(at) && commandPackage(at) !== PACKAGE) return { ok: false, error: `${at} is another program called ${PACKAGE}` };
   }
-  // koder: the alias, where no koder is yet, or where it is this package's or a foldrun package's from before the
-  // split. That one would hand over to this one anyway (bin/foldrun.mjs), but its own `koder --version` names the
-  // last foldrun it staged, for ever (Codex). The old package stays, for what holds its path.
+  // An old koder command, where this computer has one of ours: from now on it starts this package. The old package's
+  // would hand over to this one anyway (bin/foldrun.mjs), but its own `koder --version` names the last foldrun it
+  // staged, for ever (Codex). Where there is none, none is made. The old package stays, for what holds its path.
   const koders = commandFiles("koder").map((f) => path.join(bin, f)).filter(lexists);
-  const koder = koders.every((f) => commandPackage(f) !== "");
+  const koder = koders.length > 0 && koders.every((f) => commandPackage(f) !== "");
   const old = path.join(modules, stagingName("old"));
   const had = lexists(to);
   const hadCommand = commandFiles(PACKAGE).some((f) => lexists(path.join(bin, f)));
@@ -210,7 +214,7 @@ function placeLocked(/** @type {{ staged: string, prefix: string, version: strin
     if (koder) {
       fs.mkdirSync(kept);
       for (const f of koders) copyCommand(f, path.join(kept, path.basename(f)));
-      putCommand(binOf(staged), bin, "koder");
+      putForwarder(bin, PACKAGE);
     }
     if (commandPackage(path.join(bin, primary)) !== PACKAGE) throw new Error(`${path.join(bin, primary)} was not made`);
     if (!answers(to, version)) throw new Error(`${PACKAGE} ${version} does not answer from ${to}`);
@@ -239,10 +243,17 @@ function placeLocked(/** @type {{ staged: string, prefix: string, version: strin
   return { ok: true, pkg: to, bin, koder };
 }
 
+/** Whether no koder command is where `pkgRoot` has its own. */
+const koderGone = (/** @type {string} */ pkgRoot) => {
+  const modules = path.dirname(pkgRoot);
+  const bin = binOf(WIN ? path.dirname(modules) : path.dirname(path.dirname(modules)));
+  return !commandFiles("koder").some((f) => lexists(path.join(bin, f)));
+};
+
 /**
- * The `koder` alias back, when npm took it away: it removes a package's commands with it, and `npm i -g foldrun@latest`
- * over one from before the split takes koder. `pkgRoot`: the package that is to answer to it. Never over another
- * program. A few file lookups and no network: every start asks (aliasAtStart).
+ * The old `koder` command back, when npm took it away: it removes a package's commands with it, and `npm i -g
+ * foldrun@latest` over one from before the split takes koder. `pkgRoot`: the package it is to start. Never over another
+ * program, and only asked on a computer that had it (hadKoder, src/site.mjs). A few file lookups and no network: every start asks (aliasAtStart).
  */
 export function healAlias(/** @type {string} */ pkgRoot) {
   try {
@@ -252,35 +263,26 @@ export function healAlias(/** @type {string} */ pkgRoot) {
     if (!WIN && path.basename(path.dirname(modules)) !== "lib") return false;
     const prefix = WIN ? path.dirname(modules) : path.dirname(path.dirname(modules));
     const bin = binOf(prefix);
-    if (commandFiles("koder").some((f) => lexists(path.join(bin, f)))) return false;
+    if (!koderGone(pkgRoot)) return false;
     if (packageAt(pkgRoot) !== name || !fs.existsSync(path.join(pkgRoot, "bin", "koder.mjs"))) return false;
-    // Made from this package's own command beside it, which npm or place() put there.
-    let made = false;
-    for (const f of commandFiles(name)) {
-      const own = path.join(bin, f);
-      if (commandPackage(own) !== name) continue;
-      const to = path.join(bin, f.replace(name, "koder"));
-      if (fs.lstatSync(own).isSymbolicLink()) fs.symlinkSync(path.join(path.dirname(fs.readlinkSync(own)), "koder.mjs"), to);
-      else fs.writeFileSync(to, fs.readFileSync(own, "utf8").replaceAll(`${name}.mjs`, "koder.mjs"), { flag: "wx", mode: 0o755 });
-      made = true;
-    }
-    return made;
+    return putForwarder(bin, name);
   } catch {
     return false;
   }
 }
 
 /**
- * At every start of either package (`root`: the installed copy), updates on or off: the alias is the cloudagent
- * package's when that is here; until it is, a CloudAgent computer's foldrun package answers to it as it did before
- * the split. `cloudagentComputer` is asked only when there is something to decide.
+ * At every start of either package (`root`: the installed copy), updates on or off: an old koder command starts the
+ * cloudagent package when that is here; until it is, the foldrun package it came with. `had` is asked only when the
+ * command is gone.
  */
-export function aliasAtStart(/** @type {string} */ root, /** @type {() => boolean} */ cloudagentComputer) {
+export function aliasAtStart(/** @type {string} */ root, /** @type {() => boolean} */ had) {
   try {
     const real = fs.realpathSync(root);
+    if (path.basename(path.dirname(real)) !== "node_modules") return false;
     const beside = path.join(path.dirname(real), "cloudagent");
-    if (fs.existsSync(path.join(beside, "package.json"))) return healAlias(beside);
-    return path.basename(path.dirname(real)) === "node_modules" && cloudagentComputer() ? healAlias(real) : false;
+    const to = fs.existsSync(path.join(beside, "package.json")) ? beside : real;
+    return koderGone(to) && had() ? healAlias(to) : false;
   } catch {
     return false;
   }
@@ -293,12 +295,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   const staged = path.resolve(own, "..", "..", ...(WIN ? [] : [".."]));
   const { recordInstall } = await import("./site.mjs");
   const { keepCloudagentsAccount } = await import("./credentials.mjs");
+  const { renameOldEntries } = await import("./old-name.mjs");
   // Loaded before the folder moves: nothing is read from the staged place after it.
   const r = place({ staged, prefix: path.resolve(prefix), version, record: () => {
     recordInstall({ site, source, prefix, version });
     // From here on the account it uses is its own, whatever `foldrun login` or `foldrun use` does.
     keepCloudagentsAccount();
   } });
+  // What this CLI wrote into Claude's settings under the old name; never in the way of the install.
+  if (r.ok) renameOldEntries({ root: r.pkg });
   console.log(JSON.stringify(r));
   process.exit(r.ok ? 0 : 1);
 }

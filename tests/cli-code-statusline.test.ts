@@ -56,8 +56,8 @@ test("sessionStats: a cloud run on two models is priced at the cheaper one; othe
   const or = { ...rates, catalogue: { models: { prices: [...rates.catalogue.models.prices, { provider: "openrouter", model: "claude-sonnet", inputPerMTok: 3, outputPerMTok: 15 }] } } };
   assert.equal(sessionStats([row("openrouter/claude-sonnet")], or).claudeOnly, false, "OpenRouter's price for a Claude model is not Claude Code's");
   const f = (stats: any) => statusFields({ ...s, costUsd: 0 }, { now, ttlMs: 3_600_000, cost: (u) => `$${u.toFixed(2)}`, stats });
-  assert.ok(f({ ...ds, koderUsd: 1 }).some((x) => x === "≈ session: koder $1.00 · list price $0.50"), JSON.stringify(f({ ...ds, koderUsd: 1 })));
-  assert.ok(f({ ...two, koderUsd: 3 }).some((x) => x === "≈ session: koder $3.00 · Claude Code $2.00"));
+  assert.ok(f({ ...ds, koderUsd: 1 }).some((x) => x === "≈ session: foldrun code $1.00 · list price $0.50"), JSON.stringify(f({ ...ds, koderUsd: 1 })));
+  assert.ok(f({ ...two, koderUsd: 3 }).some((x) => x === "≈ session: foldrun code $3.00 · Claude Code $2.00"));
 });
 
 test("sessionStats + applyCallCosts: the platform's charge and list price replace the estimate; the status line drops the ≈ (6 Dec 2026)", async () => {
@@ -76,8 +76,8 @@ test("sessionStats + applyCallCosts: the platform's charge and list price replac
   assert.equal(st.fromPlatform, true);
   assert.ok(Math.abs(st.koderUsd - 0.018) < 1e-9 && Math.abs(st.claudeUsd - 0.015) < 1e-9, "no price list needed");
   const f = statusFields({ ...s, costUsd: 0 }, { now, ttlMs: 300_000, cost: (u) => `$${u.toFixed(3)}`, stats: { ...st, last: st } });
-  assert.ok(f.includes("this request: koder $0.018 · Claude Code $0.015"), JSON.stringify(f));
-  assert.ok(f.includes("session: koder $0.018 · Claude Code $0.015"));
+  assert.ok(f.includes("this request: foldrun code $0.018 · Claude Code $0.015"), JSON.stringify(f));
+  assert.ok(f.includes("session: foldrun code $0.018 · Claude Code $0.015"));
 });
 
 test("applyCallCosts keeps the estimate unless every call of every row is priced exactly; the same name wins over a dated one (Codex, 6 Dec 2026)", async () => {

@@ -89,7 +89,7 @@ and `foldrun report`. A title is for reading: where you write or match a tool
 (`tools:`, hook matchers, `limits:` keys, `--json` and the recorded call) the
 code name stays. A tool of your own (an MCP server's, a script's) is its own
 name in words, never one of these titles. The place is the quiet tag at the end
-of a line ([in the session](koder#in-the-session)); "no tag" means the tool never
+of a line ([in the session](code#in-the-session)); "no tag" means the tool never
 carries one, and a `/where cloud` turn says cloud once and tags nothing.
 
 | Title | Code name(s) | Where it runs |
@@ -2593,7 +2593,7 @@ settings decide, and `foldrun check` says so on the `openai.yaml`.
 
 Claude Code has more skill fields, which a skill copied from it may carry.
 Two of them work when a person starts the skill in foldrun code with
-`/<skill> …` ([foldrun code](koder#what-the-agent-reads-in-your-folder)):
+`/<skill> …` ([foldrun code](code#what-the-agent-reads-in-your-folder)):
 
 - `arguments:` names the words typed after the name, and the skill's text
   uses them as Claude Code does: `$ARGUMENTS` is all of it as typed,

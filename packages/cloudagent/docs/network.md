@@ -269,8 +269,8 @@ preview's host, and the agent that checks it cannot open another customer's prev
 the same domain, whatever its script tries.
 
 ```sh
-curl -X POST "$KODER_URL/v1/projects/$WS/flows/build/run" \
-  -H "authorization: Bearer $KODER_TOKEN" -H "content-type: application/json" \
+curl -X POST "$CLOUDAGENT_URL/v1/projects/$WS/flows/build/run" \
+  -H "authorization: Bearer $CLOUDAGENT_TOKEN" -H "content-type: application/json" \
   -d '{"task": "check the deploy", "allowedHosts": ["preview-42.example.com"]}'
 ```
 

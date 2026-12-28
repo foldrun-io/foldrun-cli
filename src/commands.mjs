@@ -45,13 +45,13 @@ import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent,
 import { checkClaudeRoute, writeOwnership, noticeWords, takeLock as takeClaudeLock, claudeSettingsFile as claudeSettingsPath, STATUS_LINE_COMMAND, OLD_STATUS_LINE_COMMAND, CLOUDAGENT_STATUS_LINE_COMMAND, ourStatusLine, REFRESH_SECONDS, gatewayExe, editOurSettings, readOwnership, dropOwnership, ownedBy, realFile, refreshDue, noteLogin, lastLogin } from "./claude-route.mjs";
 
 /** foldrun typed as foldrun for foldrun: the other brand's command is no business of this person's (28 Dec 2026). */
-const plainFoldrun = () => !IS_CLOUDAGENT && !runsAsKoder() && wordsBrand().id === "foldrun";
-/** The status line's command: the cloudagent package's is always `cloudagent`, foldrun typed as foldrun writes
+const plainFoldrun = () => !IS_CLOUDAGENT && wordsBrand().id === "foldrun";
+/** The status line's command: the cloudagent package's is always `cloudagent`, foldrun for foldrun.io writes
  *  `foldrun` (28 Dec 2026); for CloudAgent on a foldrun package from before the split koder's, unless another
  *  program called koder comes first on PATH — then foldrun's, which still works and is still ours (Codex). */
 function statusLineCommand() {
   if (IS_CLOUDAGENT) return CLOUDAGENT_STATUS_LINE_COMMAND;
-  if (plainFoldrun() && foldrunRuns()) return OLD_STATUS_LINE_COMMAND;
+  if (plainFoldrun()) return OLD_STATUS_LINE_COMMAND;
   // As before FOL-777: koder's when ours and new enough; else foldrun's when a koder is there or any foldrun is on
   // PATH (a version manager's shim too, Codex); else koder's.
   if (koderUsable()) return STATUS_LINE_COMMAND;
@@ -68,14 +68,14 @@ import { createRequire } from "node:module";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, holdGroups, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE, credentialPlaces, overlapOf, wallsDownNote } from "./code-sandbox.mjs";
+import { packageCacheFor, sandboxFor, sandboxEnv, hostEnv, runOutside, holdGroups, siteOf, OUTSIDE_TOOL, OUTSIDE_DESCRIPTION, OUTSIDE_SCHEMA, SANDBOX_NOTE, SANDBOX_TMP, credentialPlaces, overlapOf, wallsDownNote } from "./code-sandbox.mjs";
 import { loginServer, logoutServer, loginProblem } from "./code-mcp-oauth.mjs";
 import { mcpManager, connectServer, resolveServer, readMcpConfig, resolveAgentServer, approveServer, forgetServersNamed, readApprovals, parseMcpAdd, editMcpFile, mcpFiles, MCP_TOOLS_MAX, allowSiteFor, remoteSiteProblem } from "./code-mcp.mjs";
 import { CLOUD_JOBS_CEILING, CLOUD_WITH_CEILING, CLOUD_WAIT_MS, cloudTasks, cloudJobsInput, cloudRoomText, cloudEstimate, cloudAskLine, cloudStartedText, cloudNewsBlock, cloudStillRunningText, CLOUD_SIGHT_BUDGET_MS, cloudReadDecision, cloudReadDelayMs, cloudUnseenNote, isCloudRunRecord, cloudSummaryRun } from "./code-cloud-jobs.mjs";
 import { AGENT_TOOL, AGENT_CALLS_A_TURN, AGENT_TURNS_A_TURN, AGENT_TURNS_EACH, AGENT_ANSWER_MAX, readAgents, agentActs, agentHasTool, agentTool, agentJob, TODO_WRITE, TODO_READ, TODO_WRITE_DESCRIPTION, TODO_READ_DESCRIPTION, TODO_WRITE_SCHEMA, TODOS_MAX, cleanTodos, todosText, todosForCloud, todosFromReply, addableFolder } from "./code-agents.mjs";
 import { openJournal, nextTurn as rewindNextTurn, capture as rewindCapture, settle as rewindSettle, turnsOf as rewindTurns, plan as rewindPlan, apply as rewindApply } from "./code-rewind.mjs";
 import { wordsBrand, envSite, envSiteUrl, liveChecked, resolveSite, platformOf, saveSite, brandFromServer, brandOfUrl, shownBrand, keyMayMove, brandLive, knownLive, liveKnown, BRANDS } from "./site.mjs";
-import { brandWords, KODER_ENV, keepLiteral, keepData, GIVEN_KODER, rebrandStreams, keepStreamLiteral, streamWords } from "./brand-words.mjs";
+import { brandWords, givenSetting, shownSetting, keepLiteral, keepData, GIVEN_KODER, rebrandStreams, keepStreamLiteral, streamWords } from "./brand-words.mjs";
 import { appleStub, currentFolder, folderRefusal, folderRepo, hasGitEntry, withFolderRepo } from "./folder-repo.mjs";
 import { setProfileBrand, defaultPlatform, saveCredential, removeCredential, normaliseUrl, profileByName, chosenProfile, apiOfAlias, useProfile, listProfiles, credentialsDir, configDir, cacheDir, setProfileWorkspace } from "./credentials.mjs";
 import { usd as fmtUsd, moneyAt, welcomeCreditLines } from "./money.mjs";
@@ -145,7 +145,7 @@ function displayChoice(words) {
     if (!pick) {
       const now = accentNow === "mono" ? "mono" : hex(accentNow);
       // The environment's own words stay out: the agent reads this answer too (Codex r2).
-      return { ok: true, text: `accent now: ${now} · kept: ${prefs.accent ?? "mono"}${process.env.KODER_ACCENT !== undefined ? " · KODER_ACCENT is set and is used at each start instead" : ""} · /theme accent mono|violet|cyan|blue|teal|green|amber|orange|yellow|pink|red|#rrggbb` };
+      return { ok: true, text: `accent now: ${now} · kept: ${prefs.accent ?? "mono"}${process.env.KODER_ACCENT !== undefined ? ` · ${shownSetting("KODER_ACCENT")} is set and is used at each start instead` : ""} · /theme accent mono|violet|cyan|blue|teal|green|amber|orange|yellow|pink|red|#rrggbb` };
     }
     const rgb = accentColour(pick);
     if (!rgb) return { ok: false, text: `not a colour: ${sayData(pick)} — a name (violet, cyan, blue, teal, green, amber, orange, yellow, pink, red), #rrggbb, or mono` };
@@ -177,7 +177,7 @@ function displayChoice(words) {
   }
   if (word) return { ok: false, text: "/theme · /theme auto|dark|light · /theme band #rrggbb|off · /theme accent <colour>|mono" };
   // The accent in use (KODER_ACCENT wins over the saved one at each start), as `/theme accent` says it (Codex).
-  return { ok: true, text: `colours: ${prefs.theme ?? "auto"} (${isLightTerminal(prefs.theme ?? "auto") ? "light" : "dark"} band)${prefs.band ? ` · band ${prefs.band}` : ""} · accent ${accentNow === "mono" ? "mono" : hex(accentNow)}${process.env.KODER_ACCENT !== undefined ? " (KODER_ACCENT)" : ""} · /theme auto|dark|light · band #rrggbb|off · accent <colour>` };
+  return { ok: true, text: `colours: ${prefs.theme ?? "auto"} (${isLightTerminal(prefs.theme ?? "auto") ? "light" : "dark"} band)${prefs.band ? ` · band ${prefs.band}` : ""} · accent ${accentNow === "mono" ? "mono" : hex(accentNow)}${process.env.KODER_ACCENT !== undefined ? ` (${shownSetting("KODER_ACCENT")})` : ""} · /theme auto|dark|light · band #rrggbb|off · accent <colour>` };
 }
 /** Paints in the accent, or leaves the words as the terminal's own (mono). @param {unknown} x */
 const accent = (x) => (accentNow === "mono" ? String(x) : paint(rgbSgr(accentNow, trueColour))(x));
@@ -2968,7 +2968,7 @@ function announce(url, flags) {
 function actingAs(url, flags) {
   if (typeof flags.token === "string") return `acting with --token · ${url}`;
   // The variable by the name its brand gives it (KODER_TOKEN on CloudAgent: brand-words.mjs foldKoderEnv).
-  if (env("FOLDRUN_TOKEN")) return `acting with ${wordsBrand().id === "foldrun" ? "FOLDRUN_TOKEN" : "KODER_TOKEN"} · ${url}`;
+  if (env("FOLDRUN_TOKEN")) return `acting with ${wordsBrand().id === "foldrun" ? "FOLDRUN_TOKEN" : "CLOUDAGENT_TOKEN"} · ${url}`;
   const p = chosenProfile(flags);
   return p ? `acting as ${p.name}  ${p.account} · ${p.role ?? "?"} · ${p.email ?? "api key"} · ${p.url}` : null;
 }
@@ -4427,7 +4427,7 @@ export async function startRun(url, flags, ws, agent, payload, { request, stopBe
       pendingAdd(keep.dir, { request, ws, url, agent, account, at: new Date().toISOString(), ...(keep.context ? { context: keep.context } : {}) });
       kept = true;
     } catch (err) {
-      console.error(`  ${c.amber("!")} ${c.grey(`could not keep a record of this start (${plainText(explain(err)).slice(0, 120)}): if koder is stopped before the platform answers, \`foldrun runs --request ${request} --to ${plainText(ws)}\` finds it`)}`);
+      console.error(`  ${c.amber("!")} ${c.grey(`could not keep a record of this start (${plainText(explain(err)).slice(0, 120)}): if ${agentName()} is stopped before the platform answers, \`foldrun runs --request ${request} --to ${plainText(ws)}\` finds it`)}`);
     }
   }
   const known = () => { if (kept && keep) pendingDrop(keep.dir, request, account); };
@@ -7872,7 +7872,7 @@ function signInWords(/** @type {string | null | undefined} */ id, /** @type {boo
 async function siteToSignIn() {
   const r = await resolveSite();
   const b = BRANDS[r.wanted ?? r.brand];
-  if (r.wanted) console.log(`  ${c.dim(`${b.site} has no API address in this koder yet — signing in at ${BRANDS[r.brand].site}, the same platform`)}`);
+  if (r.wanted) console.log(`  ${c.dim(`${b.site} has no API address in this foldrun code yet — signing in at ${BRANDS[r.brand].site}, the same platform`)}`);
   // A fresh kept answer (bin's liveChecked, or the last sign-in) is used as it is; asked only when there is none (Codex).
   if (r.brand !== "foldrun" && !(liveKnown(r.brand) ? knownLive(r.brand) : await brandLive(r.brand))) {
     const at = platformOf("foldrun");
@@ -8742,7 +8742,7 @@ async function doctorRoad(/** @type {string} */ url, /** @type {(ok: boolean, la
   if (!results.length) return void shownNotice(v);
   const said = verdict(results);
   if (said.kind === "filter") {
-    console.log(`  ${c.yellow("!")} ${"road".padEnd(9)} consistent with Iran's filter: small calls pass but big ones stall at ${(said.frozen ?? []).map((o) => new URL(o).host).join(", ")}, while ${(said.whole ?? []).map((o) => new URL(o).host).join(", ")} completes${group(main) ? " — koder and the CLI move to it by themselves" : ""}`);
+    console.log(`  ${c.yellow("!")} ${"road".padEnd(9)} consistent with Iran's filter: small calls pass but big ones stall at ${(said.frozen ?? []).map((o) => new URL(o).host).join(", ")}, while ${(said.whole ?? []).map((o) => new URL(o).host).join(", ")} completes${group(main) ? " — foldrun code and the CLI move to it by themselves" : ""}`);
   } else if (results.length > 1 && said.kind === "whole") {
     console.log(`  ${c.dim("·")} ${"road".padEnd(9)} ${c.dim(`every address completed: ${routes.map((o) => new URL(/** @type {string} */ (o)).host).join(", ")}`)}`);
   }
@@ -10424,7 +10424,7 @@ async function claudeLogout(/** @type {string} */ name, /** @type {string} */ da
     return next;
   });
   if (did === "busy") return "Claude Code's settings are being written by another program, so nothing was changed. Try again.";
-  if (did === "not-ours") return `Claude Code's settings on this computer hold no ${name} key that koder wrote, so nothing was changed.\nIf you put one there yourself, take ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN out of ${plainText(file)}.`;
+  if (did === "not-ours") return `Claude Code's settings on this computer hold no ${name} key that ${agentName()} wrote, so nothing was changed.\nIf you put one there yourself, take ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN out of ${plainText(file)}.`;
   removeSkills(path.dirname(file));
   removePlugin(path.dirname(file));
   try { dropOwnership(dir); } catch { /* a record of a key that is gone moves nothing */ }
@@ -13284,11 +13284,11 @@ async function guideCmd(flags, layout) {
     const prefs = readCodePrefs();
     const remove = flags.off === true;
     // The choice first: an opt-out that could not be kept is not promised (Codex).
-    if (!writeCodePrefs(remove ? { ...prefs, agentSkills: false } : (({ agentSkills, ...rest }) => rest)(prefs)) && remove) throw new Error("could not save the choice to keep it out, so koder would write it again — nothing was taken out");
+    if (!writeCodePrefs(remove ? { ...prefs, agentSkills: false } : (({ agentSkills, ...rest }) => rest)(prefs)) && remove) throw new Error(`could not save the choice to keep it out, so ${agentName()} would write it again — nothing was taken out`);
     const rows = remove ? removeAgentHomeFiles(os.homedir()) : writeAgentHomeFiles(os.homedir(), { ...process.env, FOLDRUN_NO_AGENT_FILES: "" });
     console.log();
     for (const r of rows) console.log(`  ${r.result === "failed" ? c.red("✗") : c.green("✓")} ${r.file}  ${c.dim(`${r.result}${r.result === "kept" ? " (not foldrun's: left as it is)" : r.result === "absent" && !remove ? ` (no ${r.for} here)` : ""} · ${r.for}`)}`);
-    console.log(`\n  ${c.dim(remove ? "taken out; koder will not write them again — `foldrun guide --home` puts them back" : "coding agents on this computer now know how to message koder sessions · `foldrun guide --home --off` takes it out")}\n`);
+    console.log(`\n  ${c.dim(remove ? "taken out; foldrun code will not write them again — `foldrun guide --home` puts them back" : "coding agents on this computer now know how to message foldrun code sessions · `foldrun guide --home --off` takes it out")}\n`);
     return rows.some((r) => r.result === "failed") ? 1 : 0;
   }
   if (flags.print === true) {
@@ -14448,7 +14448,7 @@ function platformFor(flags, what) {
   const url = remoteUrl(flags);
   if (!url) {
     // Inside koder's sandbox the person's sign-in is hidden on purpose: the person is signed in, the sandbox is the wall.
-    if (process.env.FOLDRUN_IN_SANDBOX === "1") throw new Error(`\`foldrun ${what}\` needs your foldrun sign-in, which koder's sandbox hides from the commands it runs — run it outside the sandbox (the agent asks you first), or in your own terminal`);
+    if (process.env.FOLDRUN_IN_SANDBOX === "1") throw new Error(`\`foldrun ${what}\` needs your foldrun sign-in, which ${agentName()}'s sandbox hides from the commands it runs — run it outside the sandbox (the agent asks you first), or in your own terminal`);
     throw new Error(
       `\`foldrun ${what}\` reads a running platform — \`foldrun login\`, or pass --url <url> (or set FOLDRUN_URL)`,
     );
@@ -14909,7 +14909,7 @@ async function askAtTerminal(q, prompt, signal) {
 /** koder's own colours, changed when the person asks (tester Hosein, 8 Dec 2026: koder said it "cannot make that change").
  *  Display only, through displayChoice: never permissions, the sandbox, a site or any other choice. */
 const DISPLAY_TOOL = "display_settings";
-const DISPLAY_DESCRIPTION = "Change how koder itself looks in this terminal, when the person asks for it: the band behind the messages they send, the theme and koder's accent colour. `change` is one of: `auto`, `dark` or `light` (the band follows the terminal, or is set dark or light); `band #rrggbb` (the band in that colour, e.g. `band #969696` for grey; text on it is black or white, whichever reads better), `band off` (back to the theme's grey); `accent <name or #rrggbb>` or `accent mono` (black and white); or empty to read how they stand. Kept for every session on this computer and shown from the person's next message. It changes colours only; for anything else tell the person the command (koder's commands are in the docs page koder, In the session).";
+const DISPLAY_DESCRIPTION = `Change how ${agentName()} itself looks in this terminal, when the person asks for it: the band behind the messages they send, the theme and ${agentName()}'s accent colour. \`change\` is one of: \`auto\`, \`dark\` or \`light\` (the band follows the terminal, or is set dark or light); \`band #rrggbb\` (the band in that colour, e.g. \`band #969696\` for grey; text on it is black or white, whichever reads better), \`band off\` (back to the theme's grey); \`accent <name or #rrggbb>\` or \`accent mono\` (black and white); or empty to read how they stand. Kept for every session on this computer and shown from the person's next message. It changes colours only; for anything else tell the person the command (${agentName()}'s commands are in the docs page ${agentName()}, In the session).`;
 const DISPLAY_SCHEMA = { type: "object", properties: { change: { type: "string", maxLength: 40, description: "auto | dark | light | band #rrggbb | band off | accent <colour> | accent mono | empty to read them" } }, additionalProperties: false };
 
 /** foldrun code's local ask (FOL-314): the platform's `ask_person`, by name and input, answered at this keyboard. */
@@ -17505,7 +17505,7 @@ async function runsCmd(flags, layout) {
   // Search (FOL-72 step 9): by what happened inside a run, filtered by the
   // platform; --view <name> starts from a saved search (the dashboard's).
   // --request (FOL-482): the run a cloud start's request id started. Asked of the platform, which starts nothing.
-  if (flags.request !== undefined && (typeof flags.request !== "string" || !REQUEST_ID_SHAPE.test(flags.request))) throw new Error("--request takes the request id of a start (8–128 letters, digits, . _ -) — koder prints it when a start's answer is lost");
+  if (flags.request !== undefined && (typeof flags.request !== "string" || !REQUEST_ID_SHAPE.test(flags.request))) throw new Error(`--request takes the request id of a start (8–128 letters, digits, . _ -) — ${agentName()} prints it when a start's answer is lost`);
   const search = new URLSearchParams();
   for (const [flag, key] of [["tool", "tool"], ["agent", "agent"], ["model", "model"], ["min-tokens", "min_tokens"], ["min-secs", "min_secs"], ["context", "context"], ["customer", "customer"], ["request", "request"]]) {
     if (flags[flag] !== undefined && flags[flag] !== true) search.set(key, String(flags[flag]));
@@ -23366,7 +23366,7 @@ async function ensureCodeAgent(url, flags, ws, agent, fresh = false, /** @type {
       try {
         const got = await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source?path=${encodeURIComponent("agents/coder/agent.md")}`);
         if (CODER_AGENTS_BEFORE.includes(got?.content) && typeof got.sha256 === "string") {
-          await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: coderAgent(), message: "foldrun code: the coder brought up to date (model by family; the person's language; koder's mark)", ifMatch: got.sha256 }) });
+          await remoteCall(url, flags, `/v1/projects/${enc(ws)}/source`, { method: "PUT", body: JSON.stringify({ path: "agents/coder/agent.md", content: coderAgent(), message: "foldrun code: the coder brought up to date (model by family; the person's language; its mark)", ifMatch: got.sha256 }) });
         } else if (typeof got?.content === "string" && typeof got.sha256 === "string") {
           // A coder a person edited keeps their edits; only a model: on a
           // retired tier word (fast, default, max) is moved to its family,
@@ -24936,7 +24936,7 @@ function runGoalCheck(/** @type {string} */ command, /** @type {string} */ dir) 
     /** @type {Record<string, string | undefined>} */
     const own = { ...hostEnv() };
     // Every key the CLI itself reads: the model's, the gateway's, the platform's.
-    for (const k of Object.keys(own)) if (/^(ANTHROPIC_|CLAUDE_CODE_)/.test(k) || /^FOLDRUN_.*(KEY|TOKEN|SECRET)/.test(k)) delete own[k];
+    for (const k of Object.keys(own)) if (/^(ANTHROPIC_|CLAUDE_CODE_)/.test(k) || /^(FOLDRUN|KODER|CLOUDAGENT)_.*(KEY|TOKEN|SECRET)/.test(k)) delete own[k];
     delete own.BASH_ENV;
     delete own.ENV;
     let out = "";
@@ -27271,7 +27271,7 @@ export async function modelListOf(/** @type {any} */ url, /** @type {any} */ fla
   try {
     return modelListFrom(r, mode, onPlan);
   } catch {
-    return { cat: null, failed: "the platform's model list is not in a shape this koder reads", own: null };
+    return { cat: null, failed: `the platform's model list is not in a shape this ${agentName()} reads`, own: null };
   }
 }
 
@@ -27291,7 +27291,7 @@ export function modelListFrom(r, /** @type {string | undefined} */ mode = "cloud
     if (["organization", "account"].includes(r.runsOn)) return { cat: null, failed: null, own: "this organization runs on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
     if (r.runsOn === "platform") return { cat: null, failed: null, own: "this platform runs agents on its own provider key: names go to it unchecked", ownKeys: r.ownKeys !== false };
     // A route this koder does not know: names unchecked, nothing said to fail (Codex).
-    if (r.runsOn !== "none") return { cat: null, failed: null, own: "the platform names a way of running models this koder does not know: names are kept unchecked", ownKeys: r.ownKeys !== false };
+    if (r.runsOn !== "none") return { cat: null, failed: null, own: `the platform names a way of running models this ${agentName()} does not know: names are kept unchecked`, ownKeys: r.ownKeys !== false };
     // "none": the platform says nothing runs this account's models in the cloud; its runner refuses the step (Codex),
     // unless the agent brings a provider: block of its own and own keys are allowed (ownKeys).
     // The platform's reason when it sends one (an account refused), one row of it (Codex).
@@ -28393,7 +28393,7 @@ async function pickProject(url, flags, dir, guess) {
 function localEnv() {
   /** @type {Record<string, string | undefined>} */
   const env = { ...hostEnv() };
-  for (const k of Object.keys(env)) if (/^FOLDRUN_/.test(k)) delete env[k];
+  for (const k of Object.keys(env)) if (/^(FOLDRUN|KODER|CLOUDAGENT)_/.test(k)) delete env[k];
   return env;
 }
 
@@ -28442,9 +28442,9 @@ async function localKeyFor(s, cancel) {
       // Why, in the words of what to do: an older sign-in (before 22 Nov 2026) was made without model
       // access, and signing in again gives it; a person who may not spend the account's balance is told who can.
       const why = !s.modelsUrl
-        ? `${s.url} has no models for koder`
+        ? `${s.url} has no models for ${agentName()}`
         : !signIn
-          ? `this ${me?.actor?.kind === "key" ? "key" : "credential"} is not a \`foldrun login\` sign-in, so koder cannot call models with it — \`foldrun login\` signs this computer in${env("FOLDRUN_TOKEN") ? " (and unset FOLDRUN_TOKEN, which is used before it)" : ""}`
+          ? `this ${me?.actor?.kind === "key" ? "key" : "credential"} is not a \`foldrun login\` sign-in, so ${agentName()} cannot call models with it — \`foldrun login\` signs this computer in${env("FOLDRUN_TOKEN") ? " (and unset FOLDRUN_TOKEN, which is used before it)" : ""}`
           : "this sign-in cannot call foldrun's models — `foldrun login` signs in again with your plan (only an admin of every project can let a sign-in spend the organization's balance)";
       console.log(`  ${c.red("✗")} ${sessionWords(why)}`);
       // Asked of the platform again next turn, not of the answer kept for this token: a `foldrun login`
@@ -28850,7 +28850,7 @@ const QUIET_CONSOLE = { log: () => {}, error: () => {}, warn: () => {} };
  *  brand sells none (owner, 15 Dec 2026: `plansSold: false`), top up the wallet. */
 function noEntitlementLine(/** @type {any} */ e) {
   if (e?.plansSold === false) return `  ${c.red("✗")} ${c.white(sessionWords("no top-up has been paid into this organization's wallet yet — top up with"))} ${c.cyan(sessionWords("foldrun billing top-up <usd>"))} ${c.white("(or Billing → Balance), then try again")}\n`;
-  return `  ${c.red("✗")} ${c.white(sessionWords("this organization has no active foldrun subscription — start one with"))} ${c.cyan(sessionWords("koder billing plan pro"))} ${c.white("(or Billing → Plans), then try again")}\n`;
+  return `  ${c.red("✗")} ${c.white(sessionWords("this organization has no active foldrun subscription — start one with"))} ${c.cyan(sessionWords("foldrun billing plan pro"))} ${c.white("(or Billing → Plans), then try again")}\n`;
 }
 
 async function creditsReady(/** @type {any} */ s, /** @type {string | null} */ tier = "default") {
@@ -29014,12 +29014,12 @@ export function homeFolderChoice(/** @type {string} */ dir, /** @type {boolean} 
   const own = homeWorkFolder(home);
   const to = path.join(home, own);
   if (!atTerminal) throw new Error(`this is your home folder, which holds foldrun's sign-in (${homeTilde(credentialsDir())}) — run from a project folder, e.g. mkdir -p ~/${own} && cd ~/${own}`);
-  if (fs.existsSync(to) && !fs.statSync(to).isDirectory()) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${own} is a file — cd into a project folder and run koder there`);
+  if (fs.existsSync(to) && !fs.statSync(to).isDirectory()) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${own} is a file — cd into a project folder and run ${agentName()} there`);
   fs.mkdirSync(to, { recursive: true });
   // It must be a folder of its own: not a link back to the home folder, nor one holding the sign-in (Codex).
   const lands = real(to);
-  if (lands === home || lands === creds || insideFolder(lands, creds)) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${own} leads back to it — cd into a project folder and run koder there`);
-  console.log(`  ${c.grey("◆")} ${c.dim(sessionWords(`your home folder holds foldrun's sign-in, so koder works in ~/${sayData(own)} — cd into a project to work on it`))}`);
+  if (lands === home || lands === creds || insideFolder(lands, creds)) throw new Error(`this is your home folder, which holds foldrun's sign-in, and ~/${own} leads back to it — cd into a project folder and run ${agentName()} there`);
+  console.log(`  ${c.grey("◆")} ${c.dim(sessionWords(`your home folder holds foldrun's sign-in, so foldrun code works in ~/${sayData(own)} — cd into a project to work on it`))}`);
   return to;
 }
 
@@ -29392,7 +29392,7 @@ export function ownFolderCall(/** @type {any} */ s, /** @type {string} */ name, 
       }
       const esc = (/** @type {string} */ x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const re = new RegExp(`(?:^|[\\s'"=:(<>]|\\./)(?:${[...spelled].map(esc).join("|")})(?=$|[\\s'"/;|&)<>])`);
-      if (re.test(command)) return `This command names foldrun's own folder (its sign-in, settings or cache), which the agent never reads or changes. ${name === OUTSIDE_TOOL ? "A command outside the sandbox" : "With the sandbox off, a command"} runs with no walls, so koder cannot keep it from that folder — only refuse one that names it. Do not reach it another way; say what you needed it for.`;
+      if (re.test(command)) return `This command names foldrun's own folder (its sign-in, settings or cache), which the agent never reads or changes. ${name === OUTSIDE_TOOL ? "A command outside the sandbox" : "With the sandbox off, a command"} runs with no walls, so ${agentName()} cannot keep it from that folder — only refuse one that names it. Do not reach it another way; say what you needed it for.`;
     }
     return "";
   }
@@ -30233,7 +30233,7 @@ export function withParent(/** @type {string} */ task, /** @type {unknown} */ pa
   if (!id) return task;
   const project = typeof ws === "string" && ws && !/[\p{C}"]/u.test(ws) ? ` in project "${ws}"` : "";
   const back = o.watched === false ? "Nobody is waiting for your final answer: to report back, message that session id." : "Your final answer goes back to it by itself; to tell it something before then, message that session id.";
-  return `[You were started by the koder session ${id}${project}. ${back}]\n\n${task}`;
+  return `[You were started by the ${agentName()} session ${id}${project}. ${back}]\n\n${task}`;
 }
 
 /**
@@ -31381,7 +31381,7 @@ async function codeLocalTurn(s, text) {
     // folder before it begins (homeFolderChoice); one that got here anyway is refused.
     const creds = path.resolve(credentialsDir());
     if (bothInside(s.dir, creds) || insideFolder(s.dir, creds)) {
-      console.log(`  ${c.red("✗")} ${c.dim(sessionWords(`foldrun keeps its sign-in in ${sayData(homeTilde(credentialsDir()))}, inside this folder — the agent could read it; work from a project folder (koder ~/koder), or move FOLDRUN_HOME`))}\n`);
+      console.log(`  ${c.red("✗")} ${c.dim(sessionWords(`foldrun keeps its sign-in in ${sayData(homeTilde(credentialsDir()))}, inside this folder — the agent could read it; work from a project folder (foldrun code ~/my-project), or move FOLDRUN_HOME`))}\n`);
       return;
     }
     /** @type {{ id: string, key: string, gatewayUrl: string, kind?: string } | null} */
@@ -31533,7 +31533,7 @@ async function codeLocalTurn(s, text) {
         const reading = !change || /^(accent|band)$/i.test(change);
         // So does a turn whose sandbox did not start: the person was told no file would change (Codex r2).
         const holds = s.planOnly ? "a plan-only turn" : Boolean(s.headless) && s.headless.yes !== true ? "a script's turn without --yes" : s.wallsDown ? "no sandbox this turn" : "";
-        if (!reading && holds) return { behavior: /** @type {const} */ ("deny"), message: `This turn changes nothing (${holds}): koder's colours are not changed. Tell the person to type /theme ${change.slice(0, 40)} themselves.` };
+        if (!reading && holds) return { behavior: /** @type {const} */ ("deny"), message: `This turn changes nothing (${holds}): ${agentName()}'s colours are not changed. Tell the person to type /theme ${change.slice(0, 40)} themselves.` };
         // /permissions strict asks before a change the model chose is kept for every session (Codex r3); reading is not asked.
         if (reading || s.strict !== true) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       }
@@ -32278,7 +32278,7 @@ async function codeLocalTurn(s, text) {
     // sandbox and runs it outside (a browser that cannot start inside), and "$TMPDIR/x" must name the same file.
     // The person's own TMPDIR stays (a command outside keeps its temporary files where the sandbox cannot touch them,
     // Codex); the sandbox's is named, so a script written there inside is run as "$KODER_SANDBOX_TMP/x" outside.
-    const outsideEnv = () => (walls && typeof walls.tmp === "string" && walls.tmp ? { ...own, KODER_SANDBOX_TMP: walls.tmp } : own);
+    const outsideEnv = () => (walls && typeof walls.tmp === "string" && walls.tmp ? { ...own, [SANDBOX_TMP]: walls.tmp } : own);
     /** What commands inside the sandbox left running, ended: said in the answer (Codex). */
     const endSandboxGroups = (/** @type {any} */ ctx) => {
       const mine = new Set([...outsidePgids]);
@@ -33135,12 +33135,12 @@ async function codeLocalTurn(s, text) {
                     const { where, ...rest } = input ?? {};
                     const place = isThisComputer(rest.url) ? "here" : where === "here" || where === "cloud" ? where : webCloud ? "cloud" : "here";
                     if (place === "here") {
-                      if (!localWebRun) return { text: `${isThisComputer(rest.url) ? `${String(rest.url)} is on this computer, and a browser in foldrun's cloud cannot reach it. ` : ""}The browser on this computer is not ready (${"error" in webHere ? webHere.error : "it could not be read"}): tell the person to run \`koder browser setup\` once.`, isError: true };
+                      if (!localWebRun) return { text: `${isThisComputer(rest.url) ? `${String(rest.url)} is on this computer, and a browser in foldrun's cloud cannot reach it. ` : ""}The browser on this computer is not ready (${"error" in webHere ? webHere.error : "it could not be read"}): tell the person to run \`foldrun browser setup\` once.`, isError: true };
                       // A call written in the cloud tool's words (steps) reads as the local program's (actions).
                       const { steps, ...own } = rest;
                       const actions = Array.isArray(steps) && steps.length && own.actions === undefined ? { actions: steps } : {};
                       const r = await localWebRun({ action: "browse", ...own, ...actions }, ctx);
-                      return { ...r, text: `[browsed here: the Chrome window on this computer${("paths" in webHere && windowSetting(webHere.paths) === "hidden") ? ", hidden (koder browser window hidden)" : ", which the person can see"}]\n${r.text}` };
+                      return { ...r, text: `[browsed here: the Chrome window on this computer${("paths" in webHere && windowSetting(webHere.paths) === "hidden") ? ", hidden (foldrun browser window hidden)" : ", which the person can see"}]\n${r.text}` };
                     }
                     if (!canCloud) return { text: "this session keeps everything on this computer (/where local): no cloud browser — browse here (where: here)", isError: true };
                     // A call written in the local program's words: actions are the cloud's steps; anything else it does not take is named.
@@ -33202,7 +33202,7 @@ async function codeLocalTurn(s, text) {
                 name: DISPLAY_TOOL, description: DISPLAY_DESCRIPTION, input_schema: DISPLAY_SCHEMA, readOnly: false,
                 run: async (/** @type {any} */ input) => {
                   const r = displayChoice(typeof input?.change === "string" ? input.change.slice(0, 40) : "");
-                  said(() => console.log(`    ${c.grey(`koder's colours — ${r.text}`)}`));
+                  said(() => console.log(`    ${c.grey(`${agentName()}'s colours — ${r.text}`)}`));
                   return { text: r.text, isError: !r.ok };
                 },
               },
@@ -33394,7 +33394,7 @@ async function codeLocalTurn(s, text) {
         cancel.asked = true;
         ttHow = "quiet";
         stopTicker();
-        console.log(`\n  ${c.amber("■")} ${c.dim(`stopped: the engine sent nothing for ${Math.round(hangLimits.quietMs() / 60_000)} minutes (FOLDRUN_KODER_QUIET_MS)`)}`);
+        console.log(`\n  ${c.amber("■")} ${c.dim(`stopped: the engine sent nothing for ${Math.round(hangLimits.quietMs() / 60_000)} minutes (${shownSetting("FOLDRUN_KODER_QUIET_MS")})`)}`);
         abort.abort();
       },
     });
@@ -33835,7 +33835,7 @@ export function turnEndReason(result, steps = null) {
   if (Array.isArray(result?.errors) && typeof result.errors[0] === "string" && result.errors[0].trim()) return result.errors[0];
   switch (result?.subtype) {
     // Only a turn with no one to ask meets it: at a terminal the limit asks instead (FOL-600).
-    case "error_max_turns": return `it used the ${steps ?? "set number of"} model steps (requests to the model) a turn with no one to ask may take (/permissions steps <n> or off, in koder at a terminal, changes it for every session)`;
+    case "error_max_turns": return `it used the ${steps ?? "set number of"} model steps (requests to the model) a turn with no one to ask may take (/permissions steps <n> or off, in ${agentName()} at a terminal, changes it for every session)`;
     case "error_max_output": return "the reply was cut off at the output limit";
     case "error_refusal": return "the model declined to answer";
     case "error_context_full": return "the conversation filled the model's context window";
@@ -34194,7 +34194,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   // Never from under a test runner: a test at a pseudo-terminal must not write the real home (it did, 29 Nov 2026).
   if (asking && !process.env.NODE_TEST_CONTEXT && readCodePrefs().agentSkills !== false) {
     const wrote = writeAgentHomeFiles(os.homedir()).filter((r) => r.result === "created");
-    if (wrote.length) console.log(`  ${c.dim(sessionWords(`taught ${wrote.map((r) => r.for).join(" and ")} to message koder sessions (a skill: ${wrote.map((r) => homeTilde(r.file)).join(", ")}) · \`foldrun guide --home --off\` takes it out`))}`);
+    if (wrote.length) console.log(`  ${c.dim(sessionWords(`taught ${wrote.map((r) => r.for).join(" and ")} to message foldrun code sessions (a skill: ${wrote.map((r) => homeTilde(r.file)).join(", ")}) · \`foldrun guide --home --off\` takes it out`))}`);
   }
   /** @type {"local" | "cloud" | null} */
   let mode = flags.local === true || onlyHere ? "local" : flags.cloud === true ? "cloud" : chosen?.mode ?? null;
@@ -34276,7 +34276,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       throw new Error(
         names.length
           ? `which project? this organization has ${names.slice(0, 10).map((n) => plainText(n)).join(", ")}${names.length > 10 ? ` and ${names.length - 10} more` : ""} — add --to <project>, or set a default with \`foldrun projects use <project>\``
-          : "this organization has no project yet — start koder once in a terminal to make one, or `foldrun code --to <new-name>`",
+          : "this organization has no project yet — start foldrun code once in a terminal to make one, or `foldrun code --to <new-name>`",
       );
     }
   }
@@ -35112,14 +35112,14 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           return go;
         }
         if (!plan.freeAt || !(Date.parse(plan.freeAt) > Date.now())) {
-          console.log(`  ${c.dim(sessionWords("the platform still says the allowance is used — nothing was sent; `koder billing plans` shows when it resets"))}\n`);
+          console.log(`  ${c.dim(sessionWords("the platform still says the allowance is used — nothing was sent; `foldrun billing plans` shows when it resets"))}\n`);
           return null;
         }
         // Another of the plan's windows is still used: it says a later time.
         at = Date.parse(plan.freeAt);
         console.log(`  ${c.dim(`the platform says there is no room yet — it now says ${when()}`)}`);
       }
-      console.log(`  ${c.dim(stopped ? "stopped waiting — nothing was sent" : sessionWords("the platform still says the allowance is used — nothing was sent; `koder billing plans` shows when it resets"))}\n`);
+      console.log(`  ${c.dim(stopped ? "stopped waiting — nothing was sent" : sessionWords("the platform still says the allowance is used — nothing was sent; `foldrun billing plans` shows when it resets"))}\n`);
       return null;
     } finally {
       process.off("SIGINT", onStop);
@@ -36139,7 +36139,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     }
     // Words a command does not take are said back, never dropped (Codex).
     if (name === "/status" && rest && !/^(?:attribution|compact|recap)(?:\s+(?:on|off))?$/i.test(rest)) {
-      say(`/status has no ${sayData(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · attribution on|off · recap on|off (how koder looks and sounds is /theme)`);
+      say(`/status has no ${sayData(rest)} — /status cost · explain · usage · context · tips on|off · compact on|off · attribution on|off · recap on|off (how foldrun code looks and sounds is /theme)`);
       continue;
     }
     if (name === "/sessions" && rest) {
@@ -36445,18 +36445,18 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
         say(`/theme bell on|off — not ${sayData(rest.trim().slice(4).trim())}`);
         continue;
       }
-      if (!want) say(`the sound is ${prefs.bell === false ? "off" : "on"} — the terminal's bell when koder asks you something during a turn · /theme bell ${prefs.bell === false ? "on" : "off"}`);
+      if (!want) say(`the sound is ${prefs.bell === false ? "off" : "on"} — the terminal's bell when foldrun code asks you something during a turn · /theme bell ${prefs.bell === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, bell: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
-      else say(want === "on" ? "sound on — the terminal's bell rings when koder asks you something during a turn" : "sound off — for you, in every folder");
+      else say(want === "on" ? "sound on — the terminal's bell rings when foldrun code asks you something during a turn" : "sound off — for you, in every folder");
       continue;
     }
     if (name === "/status" && /^attribution(\s|$)/i.test(rest)) {
       // koder's mark on commits, pull requests, issues and exports (FOL-415): a choice of /status, as jobs and line are.
       const want = /^attribution\s+(on|off)$/i.exec(rest)?.[1]?.toLowerCase();
       const prefs = readCodePrefs();
-      if (!want) say(`koder's mark is ${prefs.attribution === false ? "off" : "on"} · /status attribution ${prefs.attribution === false ? "on" : "off"}`);
+      if (!want) say(`foldrun code's mark is ${prefs.attribution === false ? "off" : "on"} · /status attribution ${prefs.attribution === false ? "on" : "off"}`);
       else if (!writeCodePrefs({ ...prefs, attribution: want === "on" })) say(`that could not be saved — ${homeTilde(configDir())} is not writable`);
-      else say(want === "on" ? `${agentName()}'s mark on — commits end with ${KODER_TRAILER}, pull requests and issues with a "Generated with foldrun from ${brandNow().site}" line, from the next turn` : "koder's mark off — for you, in every folder, from the next turn");
+      else say(want === "on" ? `${agentName()}'s mark on — commits end with ${KODER_TRAILER}, pull requests and issues with a "Generated with foldrun from ${brandNow().site}" line, from the next turn` : "foldrun code's mark off — for you, in every folder, from the next turn");
       continue;
     }
     if (name === "#theme" && /^jobs(\s|$)/i.test(rest)) {
@@ -36677,7 +36677,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
             const seenKeys = new Set([...here, ...joined].map((x) => `${x.account}/${x.project}`));
             const fromPlatform = reach.filter((r) => r && !seenKeys.has(`${r.organization ?? r.team}/${r.project}`)).map((r) => ({ account: String(r.organization ?? r.team), project: String(r.project) }));
             const all = [...here, ...fromPlatform, ...joined];
-            if (!all.length) throw new Error("no shared session here — open koder in a project's folder, or `/sessions join <organization>/<project>` with the line you were sent");
+            if (!all.length) throw new Error("no shared session here — open foldrun code in a project's folder, or `/sessions join <organization>/<project>` with the line you were sent");
             const noteOf = (/** @type {any} */ x, /** @type {number} */ i) => {
               const r = newOf(x.account, x.project);
               const where = i === 0 && here.length ? "this folder's project" : joined.includes(x) ? "joined" : "shared with you";
@@ -36749,9 +36749,9 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
           const age = `${tickerSecs((Date.now() - j.startedAt) / 1000)}${usage.get(identOf(j)) ? ` · ${usage.get(identOf(j))}` : ""}`;
           console.log(`  ${c.grey(String(k + 1).padStart(2))} ${word}${more} ${c.grey("·")} ${clipLine(plainText(j.label))} ${c.grey(`· ${age}${j.id && j.place === "cloud" ? ` · ${j.id}` : ""}`)}${placeTag(j.place === "here" ? sessionPlace() || "sandbox" : j.place)}`);
         });
-        // This computer's share: sub-agents here run inside koder, so their memory and processor are koder's (one line,
+        // This computer's share: sub-agents here run inside foldrun code, so their memory and processor are foldrun code's (one line,
         // never a made-up split).
-        if (running.some((j) => j.place !== "cloud")) console.log(`  ${c.grey(`   koder on this computer: ${processLoad()} — sub-agents here run inside it`)}`);
+        if (running.some((j) => j.place !== "cloud")) console.log(`  ${c.grey(`   ${agentName()} on this computer: ${processLoad()} — sub-agents here run inside it`)}`);
         say("/sessions jobs stop <n> stops one; the turn goes on");
       }
       const log = Array.isArray(s.cloudLog) ? s.cloudLog : [];
@@ -37103,7 +37103,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
       const [kind = "feedback", ...words] = rest.split(/\s+/);
       const text = words.join(" ").trim();
       if (!text) {
-        say(`/help ${kind} <what to tell us> — ${kind === "bug" ? "your words, with koder's own record of this session's last turns (times, steps, errors; never your messages, files or commands)" : "your words go to the foldrun organization"}`);
+        say(`/help ${kind} <what to tell us> — ${kind === "bug" ? "your words, with foldrun code's own record of this session's last turns (times, steps, errors; never your messages, files or commands)" : "your words go to the foldrun organization"}`);
         continue;
       }
       const fb = await import("./code-feedback.mjs");
@@ -37124,7 +37124,7 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
     if (name === "#reports") {
       if (rest === "on" || rest === "off") {
         const saved = setCrashReports(rest === "on");
-        say(saved ? `crash reports ${rest === "on" ? "on: a crash is sent to the foldrun organization at the next start (its kind and where in koder it happened, with koder's own timings — never your messages, files, commands or the error's text)" : "off: nothing is sent unless you send it (/help bug)"}` : "could not keep that choice");
+        say(saved ? `crash reports ${rest === "on" ? "on: a crash is sent to the foldrun organization at the next start (its kind and where in foldrun code it happened, with foldrun code's own timings — never your messages, files, commands or the error's text)" : "off: nothing is sent unless you send it (/help bug)"}` : "could not keep that choice");
       } else say(`crash reports: ${crashReportsOn() ? "on" : "off"} · /status reports on|off`);
       continue;
     }
@@ -40422,7 +40422,7 @@ async function usageRatesCmd(flags) {
     // this listed are gone (FOL-396).
     const subs = cat.subscriptions ?? [];
     const inCredits = subs.some((/** @type {any} */ p) => typeof p.creditsPerMonth === "number");
-    if (subs.length) console.log(`\n  ${c.bold("plans")}  ${c.dim(inCredits ? "every 30 days, in credits that pay for everything; `koder billing plans` has yours" : "`foldrun billing plans` for your allowance")}`);
+    if (subs.length) console.log(`\n  ${c.bold("plans")}  ${c.dim(inCredits ? "every 30 days, in credits that pay for everything; `foldrun billing plans` has yours" : "`foldrun billing plans` for your allowance")}`);
     for (const p of subs) {
       if (typeof p.creditsPerMonth === "number") {
         console.log(`  ${d.plan?.id === p.id ? c.green("●") : c.dim("○")} ${pad(p.name, 8)} ${pad(`$${p.priceUsd}`, 6)} ${planInCredits(p)}${typeof p.storageGb === "number" ? c.dim(` · ${p.storageGb} GB`) : ""}`);
@@ -41276,7 +41276,7 @@ const LIMIT_TITLES = {
   schedule_min_minutes: "shortest schedule",
   a2a_publish: "publish over A2A",
   runs_at_once: "runs at once",
-  koder_sessions_at_once: "cloud koder sessions at once",
+  koder_sessions_at_once: "cloud coding sessions at once",
   browsers_at_once: "cloud browsers at once",
   compute_vcpu: "vCPU at once",
   compute_memory_gib: "memory at once",
@@ -44874,7 +44874,7 @@ function a2aKey(flags) {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`--key-env takes the NAME of an environment variable that holds the A2A key — got "${name}"`);
   // KODER_A2A_KEY … were read into their FOLDRUN_ names at start (brand-words.mjs foldKoderEnv): read them there (Codex).
   // Only a KODER_ name that was set: an unset one must not fall through to another credential (Codex).
-  const folded = GIVEN_KODER.has(name) ? KODER_ENV.find(([k]) => k === name)?.[1] : undefined;
+  const folded = GIVEN_KODER.has(name) ? givenSetting(name)?.read : undefined;
   const token = process.env[name]?.trim() || (folded ? process.env[folded]?.trim() : undefined) || undefined;
   if (named && !token) throw new Error(`--key-env ${name}: $${name} is not set — export the A2A key in it (a key is never read from the command line)`);
   return { name, token };

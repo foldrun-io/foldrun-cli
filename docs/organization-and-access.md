@@ -343,4 +343,4 @@ dashboard's theme. foldrun code, the coding agent in your terminal, has colours 
 its own: `/theme` sets the band behind your messages (`auto`, `dark`,
 `light`, or any colour with `band #rrggbb`) and its accent, and on a turn on this
 computer foldrun code changes them itself when you ask it
-([foldrun code's commands](koder#where-and-how-it-works)).
+([foldrun code's commands](code#where-and-how-it-works)).

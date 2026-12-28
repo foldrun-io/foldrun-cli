@@ -2,21 +2,21 @@
 // package beside it, by the self-update it already has (foldrun-infra/docs/cloudagent-koder-plan.md §2).
 //
 // The old launcher only knows how to stage a newer `foldrun`, so that is what brings this file here. Then, once a
-// day in the background (and on `koder update`), this fetches cloudagent from cloudagent.ir — never by name from
+// day in the background (and on its `update`), this fetches cloudagent from cloudagent.ir — never by name from
 // npm —, checks it as every site update is checked, and puts it in place (src/place.mjs). The old package
 // stays, and hands over to the new one (forwardTo, bin/foldrun.mjs), so what holds its path (Claude Desktop's
-// settings) goes on working; the `koder` command, which status lines and MCP entries name, is the new one's. Until the new
-// one is there, everything runs as before.
+// settings) goes on working; an old `koder` command, which scripts name, starts the new one. Until the new one is
+// there, everything runs as before.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { foldrunDirs } from "./dirs.mjs";
-import { IS_CLOUDAGENT, packageAt, typedAsKoder } from "./package.mjs";
-import { modulesOf, stagingName } from "./place.mjs";
-import { readSavedSite } from "./site.mjs";
-import { keepCloudagentsAccount, legacySite } from "./credentials.mjs";
+import { IS_CLOUDAGENT, PACKAGE, commandPackage, packageAt, typedAsKoder } from "./package.mjs";
+import { binOf, modulesOf, stagingName } from "./place.mjs";
+import { readSavedSite, wordsBrand } from "./site.mjs";
+import { keepCloudagentsAccount } from "./credentials.mjs";
 
 /** What `koder` of the foldrun package at `root` hands over to: the cloudagent package's program beside it, or null. */
 export const forwardTo = (/** @type {string} */ root) => (IS_CLOUDAGENT || !typedAsKoder() ? null : cloudagentBeside(root));
@@ -34,37 +34,50 @@ export function cloudagentBeside(/** @type {string} */ root) {
   }
 }
 
-/** Whether the cloudagent package at `root` is beside a CloudAgent computer's foldrun package from before the split. */
-export const cameFromKoder = (/** @type {string} */ root, env = process.env) => {
-  try {
-    return IS_CLOUDAGENT && legacySite(env) === "cloudagent" && fs.existsSync(path.join(path.dirname(fs.realpathSync(root)), "foldrun", "bin", "koder.mjs"));
-  } catch {
-    return false;
-  }
-};
+const SAID_MS = 24 * 60 * 60_000;
+/** What starts by itself, and what a program reads: nothing is said there. */
+const quietCommand = (/** @type {string[]} */ args) =>
+  args[0] === "mcp" || (args[0] === "browser" && args.includes("mcp")) || args.includes("status-line") || args.some((a) => a === "--json" || a === "--hook" || a.startsWith("--output-format"));
 
-/** Said once, at the first start of the new package in the old one's place: the program has a name of its own now. */
-export function movedNote(/** @type {string} */ root, env = process.env) {
+/**
+ * `koder` typed by a person: the command is `cloudagent` now. Once a day, on stderr, and only at a terminal with a
+ * person at it: an MCP server, a hook, a status line, a pipe and CI see nothing (their output is read by programs).
+ */
+export function sayRenamed(/** @type {string[]} */ args, env = process.env, tty = Boolean(process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY), now = Date.now()) {
+  if (!IS_CLOUDAGENT || /** @type {any} */ (globalThis)[Symbol.for("cloudagent.typed")] || !typedAsKoder()) return false;
+  if (!tty || env.CI || quietCommand(args)) return false;
   try {
     const dir = path.join(path.resolve(foldrunDirs(env).cache), "updates");
+    const file = path.join(dir, "said-cloudagent");
+    try {
+      const age = now - fs.statSync(file).mtimeMs;
+      if (age >= 0 && age < SAID_MS) return false;
+    } catch {
+      /* never said */
+    }
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(dir, "said-cloudagent"), `${root}\n`, { flag: "wx", mode: 0o600 });
-    return "koder is now the cloudagent command; koder goes on working as a second name for it";
+    fs.writeFileSync(file, "", { mode: 0o600 });
+    fs.utimesSync(file, new Date(now), new Date(now));
   } catch {
-    return null;
+    // Not kept, so it would be said every time: not at all.
+    return false;
   }
+  process.stderr.write("  the command is now cloudagent — koder still starts it on this computer\n");
+  return true;
 }
 
 /**
  * At every start of either package (`root`: the installed copy). CloudAgent's account is its own from the first start
- * with its package here, before this command can change the shared one (src/credentials.mjs); the new name is said
- * once. Returns what this command hands over to, or null.
+ * with its package here, before this command can change the shared one (src/credentials.mjs); what this CLI wrote into
+ * Claude Code's and Claude Desktop's settings under the old name gets the new one (src/old-name.mjs). Returns what
+ * this command hands over to, or null.
  */
-export function moveAtStart(/** @type {string} */ root, { say = false } = {}) {
+export async function moveAtStart(/** @type {string} */ root, /** @type {string[]} */ args = []) {
   if (IS_CLOUDAGENT || cloudagentBeside(root)) keepCloudagentsAccount();
   const to = forwardTo(root);
-  const note = say && (to || cameFromKoder(root)) ? movedNote(root) : null;
-  if (note) process.stderr.write(`  ${note}\n`);
+  if (IS_CLOUDAGENT) sayRenamed(args);
+  // The foldrun package's part is foldrun.io's computers: CloudAgent's keep koder until the cloudagent package is there.
+  if (installed(root) && (IS_CLOUDAGENT || (!cloudagentBeside(root) && wordsBrand().id === "foldrun"))) await import("./old-name.mjs").then((m) => m.renameAtStart(root)).catch(() => {});
   return to;
 }
 
@@ -79,6 +92,13 @@ export function prefixOf(/** @type {string} */ root) {
   } catch {
     return null;
   }
+}
+
+/** Whether `root` is an npm global installation whose command is there: never a checkout, npx or a project's own copy,
+ *  which may not write into a person's settings by being started. */
+function installed(/** @type {string} */ root) {
+  const prefix = prefixOf(root);
+  return prefix !== null && commandPackage(path.join(binOf(prefix), process.platform === "win32" ? `${PACKAGE}.cmd` : PACKAGE)) === PACKAGE;
 }
 
 /** Whether the installation at `root` is CloudAgent's from before the split, with no cloudagent package yet. */

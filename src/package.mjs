@@ -3,7 +3,8 @@
 //
 //   foldrun     package.json as committed: the `foldrun` command, foldrun.io.
 //   cloudagent  the same files under another package.json (scripts/brand-package.mjs): the `cloudagent`
-//               command and its alias `koder`, cloudagent.ir.
+//               command, cloudagent.ir. ("we can retire koder and use cloudagent", owner, the same day: the
+//               `koder` command of installs from before goes on as a forwarder, src/place.mjs, src/move.mjs.)
 //
 // The package's own name is the only thing that tells them apart at run time. This file imports nothing of
 // ours: everything else may import it.
@@ -42,8 +43,27 @@ export const typedAsKoder = () => /** @type {any} */ (globalThis)[Symbol.for("fo
 
 /** The coding agent's name where text is not passed through brandWords (a script's stderr, a window's badge):
  *  this package's word for it. */
-export const agentName = () => (IS_CLOUDAGENT ? "cloudagent" : typedAsKoder() ? "koder" : "foldrun code");
+export const agentName = () => (IS_CLOUDAGENT ? "cloudagent" : typedAsKoder() && /** @type {any} */ (globalThis)[WORDS_OF] === "cloudagent" ? "koder" : "foldrun code");
+
+/** Whose words this process prints, as bin/foldrun.mjs found it: `koder` typed on a foldrun.io computer (the
+ *  foldrun package had that command too before the split) is answered in foldrun's. */
+export const WORDS_OF = Symbol.for("foldrun.words");
 
 /** A file of this package's own in a folder both packages use (~/.foldrun): foldrun's keeps the name it always
  *  had, cloudagent's says whose it is ("site.json" → "site.cloudagent.json"). */
 export const ownFile = (/** @type {string} */ name, /** @type {PackageName} */ pkg = PACKAGE) => (pkg === "cloudagent" ? name.replace(/\.json$/, ".cloudagent.json") : name);
+
+/** The package folder a command file starts: npm's link on macOS and Linux, its small wrapper on Windows; "" when
+ *  it is neither. */
+export function commandPackage(/** @type {string} */ file) {
+  try {
+    if (fs.lstatSync(file).isSymbolicLink()) {
+      const to = path.resolve(path.dirname(file), fs.readlinkSync(file));
+      return path.basename(path.dirname(to)) === "bin" ? path.basename(path.dirname(path.dirname(to))) : "";
+    }
+    if (fs.statSync(file).size > 4096) return "";
+    return /node_modules[\\/]((?:foldrun|cloudagent))[\\/]bin[\\/]/.exec(fs.readFileSync(file, "utf8"))?.[1] ?? "";
+  } catch {
+    return "";
+  }
+}

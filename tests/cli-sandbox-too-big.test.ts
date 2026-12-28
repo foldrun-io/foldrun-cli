@@ -16,7 +16,7 @@ test("a folder too big to search is refused once and the answer kept — not wal
   assert.equal(await box.open(), null);
   const first = box.refusal();
   if (!/deeper than|more than/.test(String(first?.refused))) return t.skip(`refused for another reason here: ${first?.refused}`);
-  assert.match(String(first?.hint), /too big to search on each message.*start koder inside one repository/);
+  assert.match(String(first?.hint), /too big to search on each message.*start foldrun code inside one repository/);
   // The walk is gone: deleting the deep folders would let it open, but the kept answer stands for now.
   fs.rmSync(path.join(dir, "d"), { recursive: true, force: true });
   const at = performance.now();

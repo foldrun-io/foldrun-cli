@@ -64,7 +64,7 @@ Claude Desktop, Cursor and other apps that take a JSON config:
 
 `cloudagent mcp` forwards each message to the platform the CLI is signed in to,
 as the organization `cloudagent whoami` names — `--profile <name>` picks another
-signed-in profile, `--url` and `--token` (or `KODER_URL`, `KODER_TOKEN`)
+signed-in profile, `--url` and `--token` (or `CLOUDAGENT_URL`, `CLOUDAGENT_TOKEN`)
 another platform or key. The organization is pinned when it starts — `cloudagent use`
 in another terminal never moves a running session — and the key is read again
 for every message, so a sign-in another command renews is picked up; the

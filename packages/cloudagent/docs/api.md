@@ -226,9 +226,9 @@ closing the organization stay a signed-in session's.
 ## Quick start
 
 ```sh
-export KODER_TOKEN=...  KODER_URL=https://api.cloudagent.ir  WS=my-project    # the API host
-api() { p=$1; shift; curl -sS -H "authorization: Bearer $KODER_TOKEN" \
-        "$KODER_URL/v1/$p" "$@"; }
+export CLOUDAGENT_TOKEN=...  CLOUDAGENT_URL=https://api.cloudagent.ir  WS=my-project   # the API host
+api() { p=$1; shift; curl -sS -H "authorization: Bearer $CLOUDAGENT_TOKEN" \
+        "$CLOUDAGENT_URL/v1/$p" "$@"; }
 
 api projects/$WS/runs                        # what has run
 api projects/$WS/runs/<id>                   # every agent in one

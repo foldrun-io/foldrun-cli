@@ -23,6 +23,7 @@
 // Not here: SSE servers, pushed authorization requests, revoking at the
 // issuer on logout, a client metadata document for koder.
 
+import { agentName } from "./package.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -220,7 +221,7 @@ export async function loginServer(row, o) {
   const begun = Date.now();
   const fetcher = o.fetcher ?? signInFetcher(endpoint, o.fetchServer);
   const signIn = await core.discoverMcpSignIn(endpoint, fetcher);
-  if (signIn.client.par_required) throw new Error(`${signIn.client.issuer} requires pushed authorization requests (PAR), which koder does not send yet`);
+  if (signIn.client.par_required) throw new Error(`${signIn.client.issuer} requires pushed authorization requests (PAR), which ${agentName()} does not send yet`);
   o.say(`${row.name} signs in at ${signIn.client.issuer} · for ${signIn.resource}${signIn.scopes ? ` · asks for: ${signIn.scopes}` : ""}`);
   const issuer = signIn.client.issuer;
   const kept = readStore().clients[issuer];
@@ -237,9 +238,9 @@ export async function loginServer(row, o) {
   if (!lb) lb = await loopback(check, { ...(o.signal ? { signal: o.signal } : {}), ...(o.ms ? { ms: o.ms } : {}) });
   try {
     if (!clientId) {
-      if (!regEndpoint) throw new Error(`${issuer} takes no registration from koder — register an app there with the redirect http://127.0.0.1/callback, then /setup mcp login ${row.name} --client-id <its id>`);
+      if (!regEndpoint) throw new Error(`${issuer} takes no registration from ${agentName()} — register an app there with the redirect http://127.0.0.1/callback, then /setup mcp login ${row.name} --client-id <its id>`);
       const reg = await core.registerMcpClient(regEndpoint, [lb.redirectUri], fetcher, { name: "foldrun code", ...(signIn.scopes ? { scope: signIn.scopes } : {}) });
-      if (reg.client_secret) throw new Error(`${issuer} gave koder a client secret; koder signs in as a public client only`);
+      if (reg.client_secret) throw new Error(`${issuer} gave ${agentName()} a client secret; ${agentName()} signs in as a public client only`);
       clientId = reg.client_id;
       await withLock(async (commit) => {
         const st = readStore();

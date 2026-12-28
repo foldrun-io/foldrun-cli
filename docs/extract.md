@@ -128,7 +128,7 @@ Either waits for a long recording until it is done ([cli](cli.md)).
 
 In `foldrun code`, a file named in a message (`@scan.pdf`, or one dropped on
 the terminal) is read the same way, and the agent is given its text — or you
-are, with no model call ([foldrun code](koder.md#files-in-a-message)).
+are, with no model call ([foldrun code](code.md#files-in-a-message)).
 
 ## For an agent
 

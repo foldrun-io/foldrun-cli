@@ -3,7 +3,7 @@
 // foldrun-infra/docs/cloudagent-koder-plan.md §2). Never a second copy of the code: the foldrun package exactly
 // as npm would publish it, with what names it changed:
 //
-//   package.json   name, description, homepage, keywords, bin (cloudagent, and koder as its second name)
+//   package.json   name, description, homepage, keywords, bin (cloudagent)
 //   README.md      packages/cloudagent/README.md
 //   docs/          packages/cloudagent/docs (scripts/sync-docs.mjs writes both from ../foldrun-docs)
 //   bin/           with bin/cloudagent.mjs, which foldrun's package leaves out
@@ -33,7 +33,7 @@ export function cloudagentManifest(pkg) {
     ...pkg,
     name: "cloudagent",
     description: "CloudAgent's command line: a coding agent in your terminal, and your agents and flows on the platform.",
-    bin: { cloudagent: "bin/cloudagent.mjs", koder: "bin/koder.mjs" },
+    bin: { cloudagent: "bin/cloudagent.mjs" },
     homepage: "https://cloudagent.ir",
     bugs: { url: "https://cloudagent.ir/contact/" },
     keywords: ["cloudagent", ...pkg.keywords],

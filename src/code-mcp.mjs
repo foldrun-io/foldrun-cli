@@ -39,6 +39,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { credentialsDir, configDir } from "./credentials.mjs";
 import { writePrivate } from "./code-session.mjs";
+import { shownSetting } from "./brand-words.mjs";
 import { trace } from "./code-trace.mjs";
 import { bearerFor, signInFetcher, signInOf, logoutServer } from "./code-mcp-oauth.mjs";
 
@@ -57,7 +58,7 @@ const PLAIN_NAMES = new Set(["HOME", "USER", "FOLDRUN_PROJECT_DIR", "CLAUDE_PROJ
 /** What a stdio server starts with, before its own entry's `env`. */
 const BASE_ENV = /^(PATH|HOME|USER|LOGNAME|SHELL|TERM|LANG|LC_[A-Z_]+|TMPDIR|TZ)$/;
 /** The session's own keys: never handed on, even by reference. */
-const OWN_KEYS = /^(ANTHROPIC_|CLAUDE_CODE_)|^FOLDRUN_.*(KEY|TOKEN|SECRET)/;
+const OWN_KEYS = /^(ANTHROPIC_|CLAUDE_CODE_)|^(FOLDRUN|KODER|CLOUDAGENT)_.*(KEY|TOKEN|SECRET)/;
 
 const sha = (/** @type {string | Buffer} */ x) => crypto.createHash("sha256").update(x).digest("hex");
 
@@ -791,7 +792,7 @@ async function connectWithin(/** @type {any} */ o, /** @type {string} */ name, /
       ac.abort(new Error("start timed out"));
       // Whatever arrives after is closed, never left running.
       attempt.then((conn) => conn?.close?.(), () => undefined).catch(() => undefined);
-      reject(new Error(`it did not start within ${Math.round(ms / 1000)} seconds (FOLDRUN_KODER_MCP_START_MS)`));
+      reject(new Error(`it did not start within ${Math.round(ms / 1000)} seconds (${shownSetting("FOLDRUN_KODER_MCP_START_MS")})`));
     }, ms);
     timer.unref?.();
   });

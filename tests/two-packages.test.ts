@@ -1,5 +1,5 @@
 // Two npm packages from one source (owner, 28 Dec 2026): foldrun installs `foldrun`, cloudagent installs
-// `cloudagent` and its second name `koder`. foldrun-infra/docs/cloudagent-koder-plan.md §2.
+// `cloudagent`; `koder`, its old name, stays only where it was installed. foldrun-infra/docs/cloudagent-koder-plan.md §2.
 //
 // What these hold: the second package is this source with another name, no person of one brand reads the other's
 // words, both live on one computer, and nobody's working command is ever taken away before the new one runs.
@@ -34,7 +34,7 @@ function link(prefix: string, name: string, bins: Record<string, string>) {
   for (const [cmd, file] of Object.entries(bins)) fs.symlinkSync(path.join("..", "lib", "node_modules", name, file), path.join(prefix, "bin", cmd));
 }
 const inPrefix = (prefix: string, name: string) => path.join(prefix, "lib", "node_modules", name);
-const CA_BINS = { cloudagent: "bin/cloudagent.mjs", koder: "bin/koder.mjs" };
+const CA_BINS = { cloudagent: "bin/cloudagent.mjs" };
 
 function run(file: string, args: string[], home: string, env: Record<string, string> = {}) {
   const r = spawnSync(process.execPath, [file, ...args], { encoding: "utf8", input: "", cwd: fs.mkdtempSync(path.join(home, "work-")), env: { PATH: process.env.PATH, HOME: home, TMPDIR: os.tmpdir(), FOLDRUN_HOME: path.join(home, ".foldrun"), FOLDRUN_NO_AUTO_UPDATE: "1", FOLDRUN_NO_AGENT_FILES: "1", NO_COLOR: "1", ...env } });
@@ -53,7 +53,7 @@ test("the cloudagent package is this one with its own name, commands and words; 
   assert.doesNotMatch([pkg.description, ...(pkg.keywords ?? []), fs.readFileSync(path.join(ROOT, "README.md"), "utf8")].join(" "), /koder|cloudagent/i);
 });
 
-test("each package shows its own command and brand; koder is the same program as cloudagent", unix, () => {
+test("each package shows its own command and brand; an old koder command is the same program as cloudagent", unix, () => {
   const home = tmp();
   try {
     const f = packageAt(path.join(home, "f"), "foldrun"), c = packageAt(path.join(home, "c"), "cloudagent");
@@ -68,7 +68,7 @@ test("each package shows its own command and brand; koder is the same program as
     assert.doesNotMatch(ca.replace(/foldrun-call-id|X-Foldrun-Delivery|\.foldrun\b/g, ""), /foldrun/i);
     // Nothing typed after the name: the coding agent. A platform verb: the platform.
     for (const args of [[], ["code"]]) assert.match(run(path.join(c, "bin/cloudagent.mjs"), args, home).out, /`cloudagent` reads a running platform — `cloudagent login`/);
-    assert.match(run(path.join(c, "bin/cloudagent.mjs"), ["whoami"], home).out, /not signed in — run `cloudagent login`, or set KODER_TOKEN/);
+    assert.match(run(path.join(c, "bin/cloudagent.mjs"), ["whoami"], home).out, /not signed in — run `cloudagent login`, or set CLOUDAGENT_TOKEN/);
     assert.match(run(path.join(f, "bin/foldrun.mjs"), ["whoami"], home).out, /not signed in — run `foldrun login`, or set FOLDRUN_TOKEN/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
@@ -114,6 +114,17 @@ test("place: put in over a foldrun from before the split, whose koder becomes it
       return staged;
     };
     const koder = path.join(prefix, "bin", "koder");
+    // A computer that never had koder gets none, at the first install or a later one.
+    const fresh = path.join(home, "fresh");
+    for (let i = 0; i < 2; i++) {
+      const staged = path.join(fresh, "lib", "node_modules", ".cloudagent-new");
+      packageAt(inPrefix(staged, "cloudagent"), "cloudagent");
+      link(staged, "cloudagent", CA_BINS);
+      const r = place({ staged, prefix: fresh, version: pkg.version });
+      fs.rmSync(staged, { recursive: true, force: true }); // the installer's own to take away
+      assert.deepEqual([r.ok, r.koder, r.error], [true, false, undefined]);
+      assert.deepEqual(fs.readdirSync(path.join(fresh, "bin")), ["cloudagent"]);
+    }
     for (let i = 0; i < 2; i++) {
       const r = place({ staged: stage(), prefix, version: pkg.version });
       assert.deepEqual([r.ok, r.koder, r.error], [true, true, undefined]);
@@ -143,7 +154,7 @@ test("place: a copy that does not start, a name someone else holds, or a record 
     const { place } = await import(packageAt(path.join(home, "from"), "cloudagent") + "/src/place.mjs");
     const prefix = path.join(home, "p"), here = inPrefix(prefix, "cloudagent");
     packageAt(here, "cloudagent");
-    link(prefix, "cloudagent", CA_BINS);
+    link(prefix, "cloudagent", { ...CA_BINS, koder: "bin/koder.mjs" });
     fs.writeFileSync(path.join(here, "this-is-the-old-one"), "");
     const works = (why: string) => {
       assert.ok(fs.existsSync(path.join(here, "this-is-the-old-one")), why);
@@ -337,12 +348,19 @@ test("koder, taken away by npm, is back at the next start of either package, wit
     link(prefix, "foldrun", { foldrun: "bin/foldrun.mjs" });
     start("foldrun");
     assert.ok(!fs.existsSync(koder), "a foldrun computer gets no koder");
+    // Nor does one whose sign-in to CloudAgent this release saved: it never had the command.
+    run(path.join(inPrefix(prefix, "foldrun"), "bin/foldrun.mjs"), ["--version"], home);
+    const save = (dir: string) => spawnSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(path.join(dir, "src/site.mjs"))}); m.saveSite("cloudagent.ir", "sign-in"); console.log(m.hadKoder())`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, FOLDRUN_HOME: fr } }).stdout.trim();
+    assert.equal(save(inPrefix(prefix, "foldrun")), "false");
+    start("foldrun");
+    assert.ok(!fs.existsSync(koder), "koder is never newly made");
     // CloudAgent's computer, before the cloudagent package came: as it was before npm took it.
     fs.mkdirSync(fr, { recursive: true });
     fs.writeFileSync(path.join(fr, "site.json"), JSON.stringify({ site: "cloudagent.ir", by: "sign-in" }));
     start("foldrun");
     assert.match(fs.readlinkSync(koder), /foldrun\/bin\/koder\.mjs$/);
-    assert.match(start("koder"), new RegExp(`${pkg.version}$`));
+    assert.equal(start("koder"), `koder (CloudAgent) ${pkg.version}`);
+    assert.equal(save(inPrefix(prefix, "foldrun")), "true", "saved again: still a computer that had it");
     // With the cloudagent package there, it is that one's, whichever starts.
     packageAt(inPrefix(prefix, "cloudagent"), "cloudagent");
     link(prefix, "cloudagent", { cloudagent: "bin/cloudagent.mjs" });
@@ -629,7 +647,7 @@ test("place: one at a time in a prefix; the second waits, keeps what the first p
     const holder = spawn(process.execPath, ["-e", `const fs = require("fs"); fs.writeFileSync(${JSON.stringify(lock)}, process.pid + ":x"); console.log("held"); setTimeout(() => fs.rmSync(${JSON.stringify(lock)}), 1500)`], { stdio: ["ignore", "pipe", "inherit"] });
     await once(holder.stdout!, "data");
     const r3 = place({ staged: second, prefix, version: pkg.version });
-    assert.deepEqual([r3.ok, r3.koder], [true, true]);
+    assert.deepEqual([r3.ok, r3.koder], [true, false]);
     assert.ok(fs.existsSync(path.join(inPrefix(prefix, "cloudagent"), "the-first-one")));
     // Left by a process that is gone; and by one whose number something else has now.
     const gone = spawnSync(process.execPath, ["-e", ""]).pid;
@@ -675,7 +693,7 @@ test("koder --version of a foldrun package beside the cloudagent one names the p
     const prefix = path.join(home, "p"), koder = path.join(prefix, "bin", "koder");
     packageAt(inPrefix(prefix, "foldrun"), "foldrun", "1.2.3", { foldrun: "bin/foldrun.mjs", koder: "bin/koder.mjs" });
     link(prefix, "foldrun", { foldrun: "bin/foldrun.mjs", koder: "bin/koder.mjs" });
-    assert.match(run(koder, ["--version"], home).out, /^koder \(\w+\) 1\.2\.3$/m);
+    assert.equal(run(koder, ["--version"], home).out.trim(), "foldrun 1.2.3", "foldrun.io's computer");
     packageAt(inPrefix(prefix, "cloudagent"), "cloudagent");
     for (const v of ["--version", "-v"]) assert.equal(run(koder, [v], home).out.trim(), `cloudagent ${pkg.version}`);
     assert.equal(run(path.join(prefix, "lib/node_modules/foldrun/bin/foldrun.mjs"), ["--version"], home).out.trim(), "foldrun 1.2.3");

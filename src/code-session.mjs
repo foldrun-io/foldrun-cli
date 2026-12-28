@@ -6,6 +6,7 @@
 // colored diff before applying, and the last conversation of a folder kept
 // so `--continue` picks it up. Pure helpers here; commands.mjs wires them.
 
+import { agentName } from "./package.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -49,7 +50,7 @@ export const CODE_GROUPS = [
     ["/queue [rm <n>|clear]", "messages waiting for the turn to end — while a turn runs, type one and press Tab; they are sent in order, each after the turn before it finished"],
   ] },
   { group: "Status", commands: [
-    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|attribution on|off|recap on|off]", "this session: turns, model, where it works, the organization — reports: whether a crash is sent to the foldrun organization at the next start (on by default; the error and koder's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); recap on|off: where a conversation stood, when you come back to it; attribution on|off: koder's mark on what it writes — the trailer Co-Authored-By: koder <noreply@foldrun.io> on commits, a line Generated with koder from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
+    ["/status [cost|explain|usage|context|reports on|off|tips on|off|compact on|off|attribution on|off|recap on|off]", "this session: turns, model, where it works, the organization — reports: whether a crash is sent to the foldrun organization at the next start (on by default; the error and foldrun code's own record, never your messages or files); cost: what it spent; explain: where it went, row by row; usage: your foldrun plan and the credit left; context: what fills the agent's context; tips on|off: a line before a turn that re-reads the whole conversation; compact on|off: while you are away, summarise a long conversation just before its cache expires (on by default); recap on|off: where a conversation stood, when you come back to it; attribution on|off: foldrun code's mark on what it writes — the trailer Co-Authored-By: foldrun code <noreply@foldrun.io> on commits, a line Generated with foldrun code from foldrun.io on pull requests and issues, a line on an exported conversation; on by default"],
     ["/sessions [list|jobs [stop <n>]|send <id> <text>|read|trust <id>|untrust <id>]", "jobs: what runs now, numbered — each sub-agent (here or in the cloud), cloud job and background command, where it runs and for how long; jobs stop <n> stops one agent or cloud job while the turn goes on; then this session's cloud jobs, each with its run id, state, age and last event, and where a patch that did not apply was kept; this session's id and the other sessions of this project on this computer — send messages one (the agent can too, when you ask it); read shows what they sent this one; trust lets one's messages in without asking (into a running turn, or a turn of their own), its answer sent back"],
   ] },
   { group: "App", commands: [
@@ -57,8 +58,8 @@ export const CODE_GROUPS = [
     // for model selection and its setting"): koder's colours left /model for a command of their own. Later that day
     // (the owner's yes to the /theme design): everything about how koder looks and sounds — the status line, the
     // session box, the job rows and the bell came over from /status.
-    ["/theme [auto|dark|light|band <colour>|off|accent <colour>|mono|line on|off|box on|off|jobs on|off|bell on|off]", "how koder looks and sounds: auto|dark|light — the band behind your messages (auto follows the terminal, COLORFGBG); band <colour>: that colour behind your messages instead (#rrggbb or a name; band off is the theme's grey again); accent <colour>: koder's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb; line on|off: the status line under the prompt; box on|off: the session box under the prompt, about 90% of the width — project, model, plan used, tokens, cost and your last message (on by default; on a terminal under 60 columns, or off, the status line instead); jobs on|off: a row with a spinner for each background command under the working line (on by default; off hides command rows, never agent rows); bell on|off: the terminal's bell when koder needs you (on by default). Typed alone: a list that shows each change on a sample message and reply as you move; Enter keeps it, Esc keeps nothing"],
-    ["/help [feedback <text>|bug <text>]", "these commands — feedback: your words to the foldrun organization; bug: your words with koder's own record of this session's last turns (times, steps, errors — never your messages, files or commands)"],
+    ["/theme [auto|dark|light|band <colour>|off|accent <colour>|mono|line on|off|box on|off|jobs on|off|bell on|off]", "how foldrun code looks and sounds: auto|dark|light — the band behind your messages (auto follows the terminal, COLORFGBG); band <colour>: that colour behind your messages instead (#rrggbb or a name; band off is the theme's grey again); accent <colour>: foldrun code's one colour — mono, the default, is black and white; or violet, cyan, blue, teal, green, amber, orange, yellow, pink, red, or any #rrggbb; line on|off: the status line under the prompt; box on|off: the session box under the prompt, about 90% of the width — project, model, plan used, tokens, cost and your last message (on by default; on a terminal under 60 columns, or off, the status line instead); jobs on|off: a row with a spinner for each background command under the working line (on by default; off hides command rows, never agent rows); bell on|off: the terminal's bell when foldrun code needs you (on by default). Typed alone: a list that shows each change on a sample message and reply as you move; Enter keeps it, Esc keeps nothing"],
+    ["/help [feedback <text>|bug <text>]", "these commands — feedback: your words to the foldrun organization; bug: your words with foldrun code's own record of this session's last turns (times, steps, errors — never your messages, files or commands)"],
     ["/update [now|check|auto on|off|restart]", "foldrun itself: now takes the latest release (a new major too) and starts again on this conversation; check only asks; auto on|off is whether it updates itself once a day; restart starts again on this folder, place, organization, agent and conversation (typed during a turn, now and restart wait for it to end)"],
     ["/quit", "leave — exit or quit typed alone too (Ctrl-D too)"],
   ] },
@@ -260,7 +261,7 @@ export function themeLook(line, now) {
   }
   if (word === "accent") {
     const a = arg ? accentColour(arg) : null;
-    return a ? { look: { ...look, accent: a }, note: a === "mono" ? "black and white: the terminal's own text" : `${arg}: the mark on your messages and koder's words` } : { look, note: "the accent as it is now" };
+    return a ? { look: { ...look, accent: a }, note: a === "mono" ? "black and white: the terminal's own text" : `${arg}: the mark on your messages and foldrun code's words` } : { look, note: "the accent as it is now" };
   }
   const on = arg === "on";
   if (word === "line" && arg) return { look: { ...look, line: on }, note: on ? "the status line under the prompt: the conversation, model, its size, the cache and the cost" : "no status line under the prompt" };
@@ -268,7 +269,7 @@ export function themeLook(line, now) {
   if (word === "box" && arg) return { look: { ...look, box: on }, note: on ? `the session box under the prompt; under 60 columns ${now.line ? "the status line shows instead (none under 23)" : "nothing (the status line is off)"}` : now.line ? "the status line under the prompt instead of the box" : "nothing under the prompt: the status line is off too (/theme line on)" };
   if (word === "jobs" && arg) return { look: { ...look, jobs: on }, note: on ? "a row for each background command under the working line" : "command rows hidden; agent rows still show" };
   // The bell is only said: it never rings while the list is open.
-  if (word === "bell" && arg) return { look: { ...look, bell: on }, note: on ? "the terminal's bell when koder needs you (it does not ring while you choose)" : "no bell when koder needs you" };
+  if (word === "bell" && arg) return { look: { ...look, bell: on }, note: on ? "the terminal's bell when foldrun code needs you (it does not ring while you choose)" : "no bell when foldrun code needs you" };
   return { look, note: "" };
 }
 
@@ -295,18 +296,18 @@ export function commandMenu(name, st) {
       // only Enter keeps it. The theme in use is ticked, and the cursor starts on it.
       const theme = ["dark", "light"].includes(st.theme) ? st.theme : "auto";
       return {
-        title: "How koder looks and sounds",
+        title: "How foldrun code looks and sounds",
         subtitle: "/theme auto|dark|light · band <colour>|off · accent <colour>|mono · line|box|jobs|bell on|off types it straight away",
         choices: [
           { v: "/theme auto", name: "Auto", note: "the band behind your messages follows the terminal" },
           { v: "/theme dark", name: "Dark", note: "a dark band behind your messages" },
           { v: "/theme light", name: "Light", note: "a light band behind your messages" },
           { v: "/theme band", name: "Band colour…", note: st.band ? `now ${st.band}` : "any colour behind your messages, or the theme's grey" },
-          { v: "/theme accent", name: "Accent…", note: st.accent && st.accent !== "mono" ? `now ${st.accent}` : "koder's one colour; now mono (black and white)" },
+          { v: "/theme accent", name: "Accent…", note: st.accent && st.accent !== "mono" ? `now ${st.accent}` : "foldrun code's one colour; now mono (black and white)" },
           { v: st.line === false ? "/theme line on" : "/theme line off", name: st.line === false ? "Status line on" : "Status line off", note: "the line under the prompt" },
           { v: st.box === false ? "/theme box on" : "/theme box off", name: st.box === false ? "Session box on" : "Session box off", note: st.line === false ? "under the prompt; on a terminal under 60 columns nothing (the status line is off)" : "under the prompt; under 60 columns the status line instead (none under 23)" },
           { v: st.jobs === false ? "/theme jobs on" : "/theme jobs off", name: st.jobs === false ? "Job rows on" : "Job rows off", note: "a row per background command; off hides command rows, not agent rows" },
-          { v: st.bell === false ? "/theme bell on" : "/theme bell off", name: st.bell === false ? "Sound on" : "Sound off", note: "the terminal's bell when koder needs you" },
+          { v: st.bell === false ? "/theme bell on" : "/theme bell off", name: st.bell === false ? "Sound on" : "Sound off", note: "the terminal's bell when foldrun code needs you" },
         ],
         tick: `/theme ${theme}`,
         start: `/theme ${theme}`,
@@ -323,7 +324,7 @@ export function commandMenu(name, st) {
       // A colour of the person's own (#rrggbb) is a row too, first, so Enter on it keeps it (Codex).
       const own = now !== "off" && now !== "mono" && !THEME_COLOURS.includes(now) ? [{ v: `/theme ${word} ${now}`, name: now, note: "yours, in use" }] : [];
       return {
-        title: band ? "The band behind your messages" : "koder's accent",
+        title: band ? "The band behind your messages" : "foldrun code's accent",
         subtitle: band ? "/theme band <colour>|off types it straight away" : "/theme accent <colour>|mono types it straight away",
         choices: [
           band ? { v: "/theme band off", name: "The theme's grey", note: "dark or light, as /theme says" } : { v: "/theme accent mono", name: "Mono", note: "black and white, the default" },
@@ -442,7 +443,7 @@ export function commandMenu(name, st) {
       // One command for what the session is, has spent and holds (FOL-263: /cost, /usage, /context went in).
       return {
         title: "This session",
-        subtitle: "/status cost · explain · usage · context · tips on|off · compact on|off · attribution on|off · recap on|off types it straight away (how koder looks and sounds is /theme)",
+        subtitle: "/status cost · explain · usage · context · tips on|off · compact on|off · attribution on|off · recap on|off types it straight away (how foldrun code looks and sounds is /theme)",
         choices: [
           { v: "/status", name: "The session", note: "turns, model, where it works, the organization" },
           { v: "/status cost", name: "What it spent", note: "turns here and in the cloud" },
@@ -451,7 +452,7 @@ export function commandMenu(name, st) {
           { v: "/status context", name: "What fills the context", note: "instructions, skills, the conversation" },
           { v: st.tips === false ? "/status tips on" : "/status tips off", name: st.tips === false ? "Token hints on" : "Token hints off", note: "a line before a turn that re-reads the conversation" },
           { v: st.compact === false ? "/status compact on" : "/status compact off", name: st.compact === false ? "Idle compact on" : "Idle compact off", note: "summarise a long conversation before its cache expires, while you are away" },
-          { v: st.attribution === false ? "/status attribution on" : "/status attribution off", name: st.attribution === false ? "koder's mark on" : "koder's mark off", note: "Co-Authored-By: koder on commits, a koder line on pull requests and issues" },
+          { v: st.attribution === false ? "/status attribution on" : "/status attribution off", name: st.attribution === false ? "foldrun code's mark on" : "foldrun code's mark off", note: "Co-Authored-By: foldrun on commits, a foldrun line on pull requests and issues" },
           { v: st.recap === false ? "/status recap on" : "/status recap off", name: st.recap === false ? "Recap on" : "Recap off", note: "where it stood, when you come back to a conversation" },
         ],
         tick: null,
@@ -1815,7 +1816,7 @@ export function attributionNote(/** @type {boolean} */ on = true) {
 
 export function localPrompt(/** @type {string} */ dir, /** @type {string} */ about = "", /** @type {boolean} */ cloudAgents = true) {
   return [
-    "You are foldrun code, a coding agent working directly in the person's own folder on their computer:",
+    `You are ${agentName()}, a coding agent working directly in the person's own folder on their computer:`,
     dir,
     "",
     "Work in that folder. Read before you change; make the smallest change that does the job; run the project's own checks (tests, a build, a quick run) when there are any, and say what you ran and what it showed.",
