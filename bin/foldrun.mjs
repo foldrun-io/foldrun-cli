@@ -143,6 +143,14 @@ const handedOverFrom = process.env.FOLDRUN_HANDED_OVER_FROM;
 const launcherRoot = handedOverFrom && path.isAbsolute(handedOverFrom) ? handedOverFrom : path.resolve(HERE, "..");
 // koder, when an npm install took it away: put back here, at any start and with updates off (src/place.mjs).
 await Promise.all([import("../src/place.mjs"), import("../src/site.mjs")]).then(([p, s]) => p.aliasAtStart(launcherRoot, () => s.readSavedSite()?.brand === "cloudagent"));
+// CloudAgent's account is its own from the first start with its package here, before this command can change the
+// shared one (src/credentials.mjs).
+if (IS_CLOUDAGENT || (await import("../src/move.mjs")).cloudagentBeside(launcherRoot)) (await import("../src/credentials.mjs")).keepCloudagentsAccount();
+if (IS_CLOUDAGENT && process.stderr.isTTY && process.argv.length < 4 && !handedOverFrom) {
+  const m = await import("../src/move.mjs");
+  const note = m.cameFromKoder(launcherRoot) ? m.movedNote(launcherRoot) : null;
+  if (note) process.stderr.write(`  ${note}\n`);
+}
 const beside = IS_CLOUDAGENT ? null : await import("../src/move.mjs").then((m) => {
   const root = launcherRoot;
   const to = m.forwardTo(root);
@@ -1204,7 +1212,9 @@ try {
   // One branding pass, so kept words stay kept: the stream's own when it is wrapped (Codex).
   // A pinned install the platform asked for (a version, not @latest) is kept as written: the brand's installer
   // would fetch the latest.
-  const said = explain(err).replace(/npm i -g foldrun@(?:<[^>]*>|\d[\w.+-]*)/g, (m) => keepData(m));
+  // An error naming what a person chose (a profile called koder) carries it marked, to be printed as it is.
+  const marked = /** @type {any} */ (err)?.marked;
+  const said = explain(err).replace(String(/** @type {any} */ (err)?.message ?? ""), (m) => (typeof marked === "string" ? marked : m)).replace(/npm i -g foldrun@(?:<[^>]*>|\d[\w.+-]*)/g, (m) => keepData(m));
   console.error(`\n  ${streamWords() ? said : brandWords(said, WORDS)}\n`);
   await exitDrained(1);
 }

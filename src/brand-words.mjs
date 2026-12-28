@@ -143,7 +143,7 @@ export function brandWords(text, brand) {
 
 /** `text` marked to pass brandWords as written: only where the brand is not foldrun and the streams take the
  *  marks off again (else a mark would show). @param {string} text @param {{ id: string } | null | undefined} brand */
-export const keepLiteral = (text, brand) => (!brand || brand.id === "foldrun" || !branded ? text : `\u0001${text}\u0002`);
+export const keepLiteral = (text, brand) => (!brand || !branded ? text : `\u0001${text}\u0002`);
 
 /** Data marked to pass brandWords as written, for text that always goes through brandWords (the coding
  *  session's `say`), whatever the brand: brandWords takes the marks off for foldrun too. @param {unknown} text */

@@ -938,6 +938,28 @@ console.log("loaded");
 `;
 
 /**
+ * Whether the package folder `dir` runs as `pkg` `version`, offline: the program names itself, and the code every
+ * ordinary command loads (its commands, and the core it was built with) loads: `--version` alone ends before any of it.
+ * @param {string} dir @param {string} pkg @param {string} version @param {NodeJS.ProcessEnv} env
+ * @param {string} [bin] the program in its bin folder
+ */
+export function runsAs(dir, pkg, version, env, bin = `${pkg}.mjs`) {
+  const run = (/** @type {string[]} */ args) => spawnSync(process.execPath, args, { encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL", cwd: os.homedir(), windowsHide: true, env });
+  const v = run([path.join(dir, "bin", bin), "--version"]);
+  if (v.status !== 0 || v.error || String(v.stdout ?? "").trim() !== `${pkg} ${version}`) return false;
+  const probe = path.join(dir, `.load-probe-${crypto.randomBytes(4).toString("hex")}.mjs`);
+  try {
+    fs.writeFileSync(probe, LOAD_PROBE, { mode: 0o600 });
+    const l = run([probe]);
+    return l.status === 0 && !l.error && String(l.stdout ?? "").trim() === "loaded";
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(probe, { force: true });
+  }
+}
+
+/**
  * Install `version` into this installation's versions/<version> and make it
  * active, after its own `--version` exits 0 naming it. A version folder,
  * once there, is never replaced. Keeps the active version, the one before
@@ -1021,24 +1043,7 @@ export function stage(version, env = process.env, pkgRoot = PKG_ROOT) {
   const final = path.join(root, version);
   const pkg = packageAt(pkgRoot);
   const binOf = (/** @type {string} */ d) => binIn(d, pkgRoot);
-  const run = (/** @type {string[]} */ args) =>
-    spawnSync(process.execPath, args, { encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL", cwd: os.homedir(), env: { ...process.env, FOLDRUN_NO_AUTO_UPDATE: "1", ...homeEnv(env) } });
-  // It names itself, and the code every ordinary command loads — its
-  // commands and the core it was built with — loads, offline (Codex).
-  const says = (/** @type {string} */ d) => {
-    const v = run([binOf(d), "--version"]);
-    if (v.status !== 0 || v.error || String(v.stdout ?? "").trim() !== `${pkg} ${version}`) return false;
-    const probe = path.join(d, "node_modules", pkg, `.load-probe-${crypto.randomBytes(4).toString("hex")}.mjs`);
-    try {
-      fs.writeFileSync(probe, LOAD_PROBE, { mode: 0o600 });
-      const l = run([probe]);
-      return l.status === 0 && !l.error && String(l.stdout ?? "").trim() === "loaded";
-    } catch {
-      return false;
-    } finally {
-      fs.rmSync(probe, { force: true });
-    }
-  };
+  const says = (/** @type {string} */ d) => runsAs(path.join(d, "node_modules", pkg), pkg, version, { ...process.env, FOLDRUN_NO_AUTO_UPDATE: "1", ...homeEnv(env) }, "foldrun.mjs");
   // A release that asks for a newer Node is never made active: npm only warns, and the probes above do not reach
   // every API a command uses (Codex, 16 Dec 2026). Bun is judged by startsHere instead.
   const needsNode = (/** @type {string} */ d) => {

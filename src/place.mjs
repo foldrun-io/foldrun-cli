@@ -12,13 +12,14 @@
 // Run from the staged copy itself by the site's installers (scripts/install-site.sh, .ps1) and by
 // src/move.mjs. Prints one line of JSON: { ok, bin, koder } or { ok: false, error }.
 
-import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { tryFileLock } from "./credentials.mjs";
 import { PACKAGE, packageAt } from "./package.mjs";
+import { nodeTooOld, runsAs, semverNewer } from "./self-update.mjs";
 
 const WIN = process.platform === "win32";
 /** Where npm keeps global packages and their commands under `prefix`. */
@@ -50,15 +51,44 @@ function commandPackage(/** @type {string} */ file) {
   }
 }
 
-/** The program at `pkg` starts and names itself. */
+/** The program at `pkg` starts, names itself and loads what every command needs (src/self-update.mjs). */
 function answers(/** @type {string} */ pkg, /** @type {string} */ version) {
   /** @type {NodeJS.ProcessEnv} */
   const env = { ...process.env, FOLDRUN_NO_AUTO_UPDATE: "1", FOLDRUN_HOME: path.join(os.tmpdir(), `cloudagent-probe-${process.pid}`) };
   delete env.KODER_HOME;
-  const r = spawnSync(process.execPath, [path.join(pkg, "bin", "cloudagent.mjs"), "--version"], { encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL", cwd: os.homedir(), windowsHide: true, env });
-  fs.rmSync(String(env.FOLDRUN_HOME), { recursive: true, force: true });
-  return r.status === 0 && String(r.stdout).trim() === `${PACKAGE} ${version}`;
+  try {
+    return runsAs(pkg, PACKAGE, version, env);
+  } finally {
+    fs.rmSync(String(env.FOLDRUN_HOME), { recursive: true, force: true });
+  }
 }
+
+// One at a time in a prefix, from the first look at what is there until it is in place or put back: of two at once
+// (two installers; one, and the background move) the loser's way back took the winner's commands (Codex). The lock is
+// in the prefix, because two people's home folders may share one.
+const PLACE_WAIT_MS = 2 * 60_000;
+/** Past four probes of at most two 30-second runs: nothing that lives holds it so long. */
+const PLACE_STALE_MS = 10 * 60_000;
+const placeLock = (/** @type {string} */ modules) => path.join(modules, ".cloudagent-place");
+
+/** The prefix's lock; `waited`: another had it first. Null: still held after `waitMs`. */
+function lockPrefix(/** @type {string} */ modules, /** @type {number} */ waitMs) {
+  const until = Date.now() + waitMs;
+  for (let waited = false; ; waited = true) {
+    const lock = tryFileLock(placeLock(modules), PLACE_STALE_MS);
+    if (lock) return { waited, release: lock.release };
+    if (Date.now() > until) return null;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+}
+
+const versionAt = (/** @type {string} */ pkg) => {
+  try {
+    return String(JSON.parse(fs.readFileSync(path.join(pkg, "package.json"), "utf8")).version ?? "");
+  } catch {
+    return "";
+  }
+};
 
 const ABANDONED_MS = 60 * 60_000;
 /** A folder of ours beside the global packages: `new` one being put in, or the `old` one kept until it is. */
@@ -70,7 +100,7 @@ export function sweepStaged(/** @type {string} */ modules, now = Date.now()) {
   /** @type {string[]} */
   let names = [];
   try {
-    names = fs.readdirSync(modules).filter((n) => /^\.cloudagent-(?:new|old)-/.test(n));
+    names = fs.readdirSync(modules).filter((n) => /^\.cloudagent-(?:(?:new|old)-|place\.lock\..+\.(?:own|tmp)$)/.test(n));
   } catch {}
   for (const n of names) {
     try {
@@ -82,6 +112,9 @@ export function sweepStaged(/** @type {string} */ modules, now = Date.now()) {
   }
 }
 
+/** One command file as it is: a link stays a link. */
+const copyCommand = (/** @type {string} */ from, /** @type {string} */ to) => (fs.lstatSync(from).isSymbolicLink() ? fs.symlinkSync(fs.readlinkSync(from), to) : fs.copyFileSync(from, to));
+
 /** Copy one command npm made for the staged package (`from`: its command folder) to `to`: a link or a wrapper that
  *  names its package from its own folder, so it means the same there. Replaced in one step. */
 function putCommand(/** @type {string} */ from, /** @type {string} */ to, /** @type {string} */ name) {
@@ -89,8 +122,7 @@ function putCommand(/** @type {string} */ from, /** @type {string} */ to, /** @t
     const src = path.join(from, f);
     if (!lexists(src)) continue;
     const tmp = path.join(to, `.${f}.${crypto.randomBytes(4).toString("hex")}`);
-    if (fs.lstatSync(src).isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(src), tmp);
-    else fs.copyFileSync(src, tmp);
+    copyCommand(src, tmp);
     try {
       fs.renameSync(tmp, path.join(to, f));
     } catch (e) {
@@ -103,11 +135,29 @@ function putCommand(/** @type {string} */ from, /** @type {string} */ to, /** @t
 /**
  * Move the package staged under `staged` (a folder npm installed it into with --prefix, inside the global
  * node_modules) into `prefix`. `record` runs once the program answers from its place, before the way back is
- * thrown away.
- * @param {{ staged: string, prefix: string, version: string, record?: (pkg: string) => void }} o
+ * thrown away. One at a time in a prefix (lockPrefix).
+ * @param {{ staged: string, prefix: string, version: string, record?: (pkg: string) => void, waitMs?: number }} o
  * @returns {{ ok: true, pkg: string, bin: string, koder: boolean } | { ok: false, error: string }}
  */
-export function place({ staged, prefix, version, record = () => {} }) {
+export function place({ staged, prefix, version, record = () => {}, waitMs = PLACE_WAIT_MS }) {
+  const modules = modulesOf(prefix);
+  /** @type {ReturnType<typeof lockPrefix>} */
+  let lock;
+  try {
+    lock = lockPrefix(modules, waitMs);
+  } catch (e) {
+    return { ok: false, error: String(/** @type {Error} */ (e).message ?? e).slice(0, 300) };
+  }
+  if (!lock) return { ok: false, error: "another install of it is running on this computer; try again when it has ended" };
+  try {
+    return placeLocked({ staged, prefix, version, record }, lock.waited);
+  } finally {
+    lock.release();
+  }
+}
+
+/** place, with the prefix's lock held. @returns {ReturnType<typeof place>} */
+function placeLocked(/** @type {{ staged: string, prefix: string, version: string, record: (pkg: string) => void }} */ { staged, prefix, version, record }, /** @type {boolean} */ waited) {
   const modules = modulesOf(prefix);
   const bin = binOf(prefix);
   const from = path.join(modulesOf(staged), PACKAGE);
@@ -116,19 +166,27 @@ export function place({ staged, prefix, version, record = () => {} }) {
   // What starts it: npm makes none with bin-links=false, and a package nobody can type is not installed.
   const primary = commandFiles(PACKAGE)[0];
   if (!lexists(path.join(binOf(staged), primary))) return { ok: false, error: `npm made no ${PACKAGE} command (its bin-links setting is off)` };
+  // The one waited for put this version in, or a newer one: that is the install, never replaced by an older one.
+  if (waited && commandFiles(PACKAGE).every((f) => commandPackage(path.join(bin, f)) === PACKAGE)) {
+    const there = versionAt(to);
+    if (there && !semverNewer(version, there) && answers(to, there)) return { ok: true, pkg: to, bin, koder: commandFiles("koder").every((f) => commandPackage(path.join(bin, f)) === PACKAGE) };
+  }
+  const node = nodeTooOld(path.join(from, "bin", `${PACKAGE}.mjs`));
+  if (node) return { ok: false, error: `${PACKAGE} ${version} needs Node ${node}; this computer runs ${process.version}` };
   if (!answers(from, version)) return { ok: false, error: `the new copy does not answer as ${PACKAGE} ${version}` };
   for (const f of commandFiles(PACKAGE)) {
     const at = path.join(bin, f);
     if (lexists(at) && commandPackage(at) !== PACKAGE) return { ok: false, error: `${at} is another program called ${PACKAGE}` };
   }
-  // koder: the alias, only where no koder is yet, or where it is this package's. One that starts a foldrun
-  // package from before the split stays: it hands over to this one (bin/foldrun.mjs).
+  // koder: the alias, where no koder is yet, or where it is this package's or a foldrun package's from before the
+  // split. That one would hand over to this one anyway (bin/foldrun.mjs), but its own `koder --version` names the
+  // last foldrun it staged, for ever (Codex). The old package stays, for what holds its path.
   const koders = commandFiles("koder").map((f) => path.join(bin, f)).filter(lexists);
-  const koder = koders.every((f) => commandPackage(f) === PACKAGE);
+  const koder = koders.every((f) => commandPackage(f) !== "");
   const old = path.join(modules, stagingName("old"));
   const had = lexists(to);
   const hadCommand = commandFiles(PACKAGE).some((f) => lexists(path.join(bin, f)));
-  const hadKoder = koders.length > 0;
+  const kept = path.join(modules, stagingName("old"));
   let moved = false;
   try {
     fs.mkdirSync(bin, { recursive: true });
@@ -139,7 +197,11 @@ export function place({ staged, prefix, version, record = () => {} }) {
     fs.renameSync(from, to);
     moved = true;
     putCommand(binOf(staged), bin, PACKAGE);
-    if (koder) putCommand(binOf(staged), bin, "koder");
+    if (koder) {
+      fs.mkdirSync(kept);
+      for (const f of koders) copyCommand(f, path.join(kept, path.basename(f)));
+      putCommand(binOf(staged), bin, "koder");
+    }
     if (commandPackage(path.join(bin, primary)) !== PACKAGE) throw new Error(`${path.join(bin, primary)} was not made`);
     if (!answers(to, version)) throw new Error(`${PACKAGE} ${version} does not answer from ${to}`);
     record(to);
@@ -148,11 +210,18 @@ export function place({ staged, prefix, version, record = () => {} }) {
       if (moved) fs.rmSync(to, { recursive: true, force: true });
       if (had && lexists(old)) fs.renameSync(old, to);
       if (!hadCommand) for (const f of commandFiles(PACKAGE)) fs.rmSync(path.join(bin, f), { force: true });
-      if (koder && !hadKoder) for (const f of commandFiles("koder")) fs.rmSync(path.join(bin, f), { force: true });
+      if (koder && lexists(kept)) {
+        for (const f of commandFiles("koder")) {
+          if (lexists(path.join(kept, f))) fs.renameSync(path.join(kept, f), path.join(bin, f));
+          else fs.rmSync(path.join(bin, f), { force: true });
+        }
+      }
+      fs.rmSync(kept, { recursive: true, force: true });
     } catch {}
     return { ok: false, error: String(/** @type {Error} */ (e).message ?? e).slice(0, 300) };
   }
   try {
+    fs.rmSync(kept, { recursive: true, force: true });
     fs.rmSync(old, { recursive: true, force: true });
   } catch {
     /* a program still open on Windows: the next install clears npm's and our leftovers (.cloudagent-…) */
@@ -213,8 +282,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   // <staged>[/lib]/node_modules/cloudagent
   const staged = path.resolve(own, "..", "..", ...(WIN ? [] : [".."]));
   const { recordInstall } = await import("./site.mjs");
+  const { keepCloudagentsAccount } = await import("./credentials.mjs");
   // Loaded before the folder moves: nothing is read from the staged place after it.
-  const r = place({ staged, prefix: path.resolve(prefix), version, record: () => void recordInstall({ site, source, prefix, version }) });
+  const r = place({ staged, prefix: path.resolve(prefix), version, record: () => {
+    recordInstall({ site, source, prefix, version });
+    // From here on the account it uses is its own, whatever `foldrun login` or `foldrun use` does.
+    keepCloudagentsAccount();
+  } });
   console.log(JSON.stringify(r));
   process.exit(r.ok ? 0 : 1);
 }

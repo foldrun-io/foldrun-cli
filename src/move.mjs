@@ -3,9 +3,9 @@
 //
 // The old launcher only knows how to stage a newer `foldrun`, so that is what brings this file here. Then, once a
 // day in the background (and on `koder update`), this fetches cloudagent from cloudagent.ir — never by name from
-// npm —, checks it as every site update is checked, and puts it in place (src/place.mjs). The old package and
-// its `koder` command stay: from then on they hand over to the new one (forwardTo, bin/foldrun.mjs), so a status
-// line, an MCP entry or Claude Desktop's absolute path that names the old one goes on working. Until the new
+// npm —, checks it as every site update is checked, and puts it in place (src/place.mjs). The old package
+// stays, and hands over to the new one (forwardTo, bin/foldrun.mjs), so what holds its path (Claude Desktop's
+// settings) goes on working; the `koder` command, which status lines and MCP entries name, is the new one's. Until the new
 // one is there, everything runs as before.
 
 import { spawnSync } from "node:child_process";
@@ -16,10 +16,13 @@ import { foldrunDirs } from "./dirs.mjs";
 import { IS_CLOUDAGENT, packageAt, typedAsKoder } from "./package.mjs";
 import { modulesOf, stagingName } from "./place.mjs";
 import { readSavedSite } from "./site.mjs";
+import { legacySite } from "./credentials.mjs";
+
+/** What `koder` of the foldrun package at `root` hands over to: the cloudagent package's program beside it, or null. */
+export const forwardTo = (/** @type {string} */ root) => (IS_CLOUDAGENT || !typedAsKoder() ? null : cloudagentBeside(root));
 
 /** The cloudagent package's program beside the foldrun package at `root`, or null. */
-export function forwardTo(/** @type {string} */ root) {
-  if (IS_CLOUDAGENT || !typedAsKoder()) return null;
+export function cloudagentBeside(/** @type {string} */ root) {
   try {
     const real = fs.realpathSync(root);
     if (path.basename(path.dirname(real)) !== "node_modules") return null;
@@ -31,7 +34,16 @@ export function forwardTo(/** @type {string} */ root) {
   }
 }
 
-/** Said once, at the first start that hands over: the program has a name of its own now. */
+/** Whether the cloudagent package at `root` is beside a CloudAgent computer's foldrun package from before the split. */
+export const cameFromKoder = (/** @type {string} */ root, env = process.env) => {
+  try {
+    return IS_CLOUDAGENT && legacySite(env) === "cloudagent" && fs.existsSync(path.join(path.dirname(fs.realpathSync(root)), "foldrun", "bin", "koder.mjs"));
+  } catch {
+    return false;
+  }
+};
+
+/** Said once, at the first start of the new package in the old one's place: the program has a name of its own now. */
 export function movedNote(/** @type {string} */ root, env = process.env) {
   try {
     const dir = path.join(path.resolve(foldrunDirs(env).cache), "updates");
@@ -91,7 +103,7 @@ export async function moveToCloudagent({ root, current, env = process.env }) {
     const got = fetchBundle(source, m, file) ?? installBundle(staged, file, env);
     if (got) return { did: "failed", error: got };
     fs.rmSync(file, { force: true });
-    const r = spawnSync(process.execPath, [path.join(modulesOf(staged), "cloudagent", "src", "place.mjs"), prefix, "cloudagent.ir", source, m.version], { encoding: "utf8", cwd: os.homedir(), timeout: 3 * 60_000, killSignal: "SIGKILL", windowsHide: true, env: { ...env, FOLDRUN_NO_AUTO_UPDATE: "1" } });
+    const r = spawnSync(process.execPath, [path.join(modulesOf(staged), "cloudagent", "src", "place.mjs"), prefix, "cloudagent.ir", source, m.version], { encoding: "utf8", cwd: os.homedir(), timeout: 7 * 60_000, killSignal: "SIGKILL", windowsHide: true, env: { ...env, FOLDRUN_NO_AUTO_UPDATE: "1" } });
     /** @type {any} */
     let said = null;
     try {

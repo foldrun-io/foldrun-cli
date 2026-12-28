@@ -23,7 +23,14 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 (await import("../src/brand-words.mjs")).foldKoderEnv(process.env);
 const args = process.argv.slice(2);
 
+/** @type {any} */ (globalThis)[Symbol.for("foldrun.entry")] = "koder";
+
 if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) {
+  // A foldrun package from before the split hands every koder over to the cloudagent package beside it
+  // (bin/foldrun.mjs): that one says its own name and version, and ends the process.
+  const { forwardTo } = await import("../src/move.mjs");
+  const to = forwardTo(path.resolve(HERE, ".."));
+  if (to) await import(pathToFileURL(to).href);
   let v = "";
   try {
     v = String(JSON.parse(fs.readFileSync(path.join(HERE, "../package.json"), "utf8")).version);
@@ -60,7 +67,6 @@ if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) {
 // The words go over as typed: bin/foldrun.mjs — this copy's, or a newer staged one it hands over to in
 // this same process — splits them with its own verb list (src/koder-args.mjs), so an older installed
 // koder never decides for a newer release (Codex). It reads both marks from globalThis.
-/** @type {any} */ (globalThis)[Symbol.for("foldrun.entry")] = "koder";
 /** @type {any} */ (globalThis)[Symbol.for("foldrun.koderRaw")] = true;
 process.argv = [process.argv[0], path.join(HERE, "foldrun.mjs"), ...args];
 await import(pathToFileURL(path.join(HERE, "foldrun.mjs")).href);
