@@ -54,9 +54,9 @@ test("the Git helper selects the saved key for the requested Organization and br
   });
   saveCredential("https://api.foldrun.dev", { account: "first", token: "fixture-first" });
   saveCredential("https://api.cloudagent.ir", { account: "second", token: "fixture-second" });
-  const get = (host: string, org: string) => credential("get", "protocol=https\nhost=" + host + "\npath=" + org + ".git\n\n");
+  const get = (host: string, org: string, under = "") => credential("get", "protocol=https\nhost=" + host + "\npath=" + under + org + ".git\n\n");
   assert.match(get("git.foldrun.dev", "first"), /password=fixture-first\n/);
-  assert.match(get("git.cloudagent.ir", "second"), /password=fixture-second\n/);
+  assert.match(get("api.cloudagent.ir", "second", "v1/git/"), /password=fixture-second\n/);
   assert.equal(get("git.foldrun.dev", "second"), "");
   assert.equal(get("elsewhere.invalid", "first"), "");
 });
@@ -67,8 +67,9 @@ test("signed-in flat init sets the Organization origin and helper without adding
   fs.writeFileSync(path.join(dir, "AGENTS.md"), "Instructions\n");
   await initOrganizationGit(dir, ["AGENTS.md"], { account: "flat", url: "https://api.cloudagent.ir", brand: "cloudagent", token: "fixture-only" }, { flat: true, request: async () => new Response() });
   const config = fs.readFileSync(path.join(dir, ".git/config"), "utf8");
-  assert.match(config, /https:\/\/git\.cloudagent\.ir\/flat\.git/);
-  assert.match(config, /koder project repo credential/);
+  assert.match(config, /https:\/\/api\.cloudagent\.ir\/v1\/git\/flat\.git/);
+  // Ours alone: the empty one first drops the computer's own helpers, which would keep the key.
+  assert.match(config, /helper = *\n\s*helper = !koder project repo credential/);
   assert.doesNotMatch(config, /fixture-only/);
 });
 

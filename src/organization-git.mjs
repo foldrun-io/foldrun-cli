@@ -10,7 +10,9 @@ export function repositoryUrl(profile) {
   const url = new URL(profile.url);
   if (url.username || url.password || (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) return null;
   const branded = { "api.foldrun.io": "git.foldrun.io", "dash.foldrun.io": "git.foldrun.io", "api.foldrun.dev": "git.foldrun.dev",
-    "dash.foldrun.dev": "git.foldrun.dev", "api.cloudagent.ir": "git.cloudagent.ir", "dash.cloudagent.ir": "git.cloudagent.ir" }[url.hostname];
+    "dash.foldrun.dev": "git.foldrun.dev",
+    // CloudAgent has no git. host: its API address serves the same repository.
+    "api.cloudagent.ir": "api.cloudagent.ir/v1/git", "dash.cloudagent.ir": "api.cloudagent.ir/v1/git" }[url.hostname];
   return (branded && !url.port ? "https://" + branded + "/" : url.origin + "/v1/git/") + profile.account + ".git";
 }
 
@@ -27,6 +29,8 @@ export function credential(operation, input) {
   return "username=git\npassword=" + profile.token + "\n\n";
 }
 
+// An empty helper goes first in every clone: without it the computer's own (the macOS Keychain, Git Credential
+// Manager) is asked before ours and is handed the key to keep.
 const helper = (brand) => "!" + (brand === "cloudagent" ? "koder" : "foldrun") + " project repo credential";
 function git(cwd, args) {
   return execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", timeout: 120000,
@@ -36,7 +40,7 @@ function git(cwd, args) {
 export function cloneOrganization(profile, dir) {
   const url = repositoryUrl(profile);
   if (!url) throw new Error("Sign in to the Organization before cloning its repository.");
-  git(process.cwd(), ["clone", "--config", "credential.useHttpPath=true", "--config", "credential.helper=" + helper(profile.brand), "--", url, dir ?? profile.account]);
+  git(process.cwd(), ["clone", "--config", "credential.useHttpPath=true", "--config", "credential.helper=", "--config", "credential.helper=" + helper(profile.brand), "--", url, dir ?? profile.account]);
 }
 
 function containsRepository(root) {
@@ -66,7 +70,7 @@ export async function initOrganizationGit(root, written, profile, { flat = false
   const temp = fs.mkdtempSync(path.join(root, ".git-init-"));
   try {
     if (!flat) {
-      git(temp, ["clone", "--no-checkout", "--config", "credential.useHttpPath=true", "--config", "credential.helper=" + helper(profile.brand), "--", url, "."]);
+      git(temp, ["clone", "--no-checkout", "--config", "credential.useHttpPath=true", "--config", "credential.helper=", "--config", "credential.helper=" + helper(profile.brand), "--", url, "."]);
       git(temp, ["read-tree", "HEAD"]);
       // Materialize only absent remote files. Existing local files belong
       // to the user. A symlink in a parent is never followed.
@@ -82,7 +86,8 @@ export async function initOrganizationGit(root, written, profile, { flat = false
       git(temp, ["init", "--initial-branch=main", "."]);
       git(temp, ["remote", "add", "origin", url]);
       git(temp, ["config", "credential.useHttpPath", "true"]);
-      git(temp, ["config", "credential.helper", helper(profile.brand)]);
+      git(temp, ["config", "credential.helper", ""]);
+      git(temp, ["config", "--add", "credential.helper", helper(profile.brand)]);
     }
     const options = ["--git-dir=" + path.join(temp, ".git"), "--work-tree=" + root];
     git(root, [...options, "add", "--", ...written]);
