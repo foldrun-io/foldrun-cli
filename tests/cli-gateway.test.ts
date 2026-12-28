@@ -1470,3 +1470,26 @@ test("/login: a CloudAgent computer on the front foldrun's API also has signs in
   assert.equal(at("https://api.foldrun.dev", "cloudagent.ir", true), "https://api.foldrun.dev", "dev stays dev");
   assert.equal(at("https://llm.example.com", "cloudagent.ir", true), "undefined", "not ours");
 });
+
+test("on Windows without Git Bash our hooks name PowerShell, and an earlier setup's are corrected", async () => {
+  const { hookShell, withCommands, putPlugin } = await import("../src/claude-commands.mjs");
+  const has = (...files: string[]) => (f: any) => files.includes(String(f));
+  const mingit = { Path: "C:\\MinGit\\cmd", ProgramFiles: "C:\\Program Files" };
+  assert.deepEqual(hookShell(mingit, "win32", has("C:\\MinGit\\cmd\\git.exe")), { shell: "powershell" });
+  assert.deepEqual(hookShell(mingit, "win32", has("C:\\Program Files\\Git\\bin\\bash.exe")), {});
+  assert.deepEqual(hookShell({ Path: "D:\\Git\\cmd\\" }, "win32", has("D:\\Git\\cmd\\git.exe", "D:\\Git\\bin\\bash.exe")), {});
+  assert.deepEqual(hookShell(mingit, "linux", has()), {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-shell-"));
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const old = withCommands({}, dir, "koder gateway", "CloudAgent").settings;
+  assert.equal(old.hooks.UserPromptExpansion[0].hooks[0].shell, undefined);
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  try {
+    const now = withCommands(old, dir, "koder gateway", "CloudAgent").settings.hooks.UserPromptExpansion;
+    assert.equal(now.length, old.hooks.UserPromptExpansion.length);
+    assert.ok(now.every((g: any) => g.hooks.length === 1 && g.hooks[0].shell === "powershell"));
+    putPlugin({}, dir, "koder gateway", "CloudAgent");
+  } finally { Object.defineProperty(process, "platform", platform); }
+  const plugin = JSON.parse(fs.readFileSync(path.join(dir, "koder-plugin", "cloudagent", "hooks", "hooks.json"), "utf8"));
+  assert.ok(plugin.hooks.UserPromptExpansion.every((g: any) => g.hooks[0].shell === "powershell"));
+});

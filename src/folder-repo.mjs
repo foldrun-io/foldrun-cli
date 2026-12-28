@@ -81,9 +81,10 @@ export function folderRefusal(dir, { home, own }) {
     if (own.some((d) => same(p, d))) return why("this is in foldrun's own folders");
     if (path.basename(p).startsWith(".") && same(path.dirname(p), home)) return why(`${p} can hold settings and keys`);
   }
-  for (const d of ["Library", "AppData", "AppData/Local", "AppData/Roaming"]) {
-    if (same(dir, path.join(home, d))) return why("this folder holds settings and keys");
-  }
+  // Keychains, browser profiles. Two folders under ~/Library are the person's own files: iCloud Drive and the like.
+  const up = [...parents(dir)];
+  const under = (/** @type {string} */ d) => up.some((p) => same(p, path.join(home, d)));
+  if (under("AppData") || (under("Library") && !["Library/Mobile Documents", "Library/CloudStorage"].some((d) => under(d) && !same(dir, path.join(home, d))))) return why("this is where programs keep settings and keys");
   // The sign-in may be reached through a link, even when its last folder is yet to be made.
   if (own.length) {
     const creds = [...parents(path.resolve(own[0]))];
@@ -105,7 +106,9 @@ const exclude = `node_modules/ bower_components/ jspm_packages/ .pnpm-store/ .ve
 .pytest_cache/ .ruff_cache/ .gradle/ .terraform/ .next/ .nuxt/ .turbo/ .parcel-cache/ .cache/
 .env .env.* !.env.example !.env.sample !.env.template .envrc *.pem *.key *.p12 *.pfx *.jks *.keystore *.kdbx *.ovpn *.gpg *.asc
 id_rsa* id_dsa* id_ecdsa* id_ed25519* ${KEY_FOLDERS.map((d) => `${d}/`).join(" ")} .npmrc .pypirc .netrc _netrc
-.git-credentials .htpasswd .DS_Store Thumbs.db desktop.ini`.split(/\s+/).join("\n") + "\n";
+.git-credentials .htpasswd .DS_Store Thumbs.db desktop.ini`.split(/\s+/).join("\n")
+  // Any case, on every system: SERVER.KEY is a key too.
+  .replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`) + "\n";
 
 const unset = ["GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX"];
 

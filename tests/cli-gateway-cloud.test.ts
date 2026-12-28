@@ -823,7 +823,7 @@ test("a plain folder goes twice at once, untouched, and its patch comes back onc
   fs.mkdirSync(file("node_modules"));
   fs.mkdirSync(file("sub"));
   git(dir, "init", "-q", "nested");
-  for (const [name, body] of Object.entries({ ".gitignore": "skip.txt\n!.env\n!node_modules/\n", ".env": "private", ".env.example": "sample", "server.key": "private", "node_modules/a": "dep", "skip.txt": "ignored", ".DS_Store": "junk", "a.txt": "one\r\ntwo\r\n", "gone": "old\n", "mixed": "1\r\n2\n", "me.gpg": "\0private" })) fs.writeFileSync(file(name), body);
+  for (const [name, body] of Object.entries({ ".gitignore": "skip.txt\n!.env\n!node_modules/\n", ".env": "private", ".env.example": "sample", "server.key": "private", "node_modules/a": "dep", "skip.txt": "ignored", ".DS_Store": "junk", "a.txt": "one\r\ntwo\r\n", "gone": "old\n", "mixed": "1\r\n2\n", "me.gpg": "\0private", "client.P12": "\0private" })) fs.writeFileSync(file(name), body);
   const before = list();
   const archives: Buffer[] = [];
   let patch = Buffer.alloc(0);
@@ -853,7 +853,7 @@ test("a plain folder goes twice at once, untouched, and its patch comes back onc
   for (const r of await Promise.all([start(), start()])) {
     assert.equal(r.code, 0, r.out);
     assert.ok(r.out.includes(`Sent: 5 files of ${dir}.`), r.out);
-    assert.match(r.out, /left out: .*\.env.*me\.gpg.*node_modules\/.*server\.key.*never sent from a folder without git/);
+    assert.match(r.out, /left out: .*\.env.*client\.P12.*me\.gpg.*node_modules\/.*server\.key.*never sent from a folder without git/);
     assert.match(r.out, /nested\/ \(a git repository of its own/);
     assert.doesNotMatch(r.out, /\.DS_Store|as git would commit/);
   }
@@ -909,19 +909,20 @@ test("home, settings, foldrun's own folders, damaged repositories and secrets ne
   const own = path.join(home, "state", "cli");
   const dir = path.join(home, "project");
   const kube = path.join(dir, ".kube", "sub");
-  for (const d of [own, dir, kube, path.join(parent, "other"), path.join(home, ".ssh", "sub"), path.join(home, "AppData", "Local")]) fs.mkdirSync(d, { recursive: true });
+  for (const d of [own, dir, kube, path.join(parent, "other"), path.join(home, ".ssh", "sub"), path.join(home, "AppData", "Local", "Chrome"), path.join(home, "Library", "Keychains"), path.join(home, "Library", "Mobile Documents", "work")]) fs.mkdirSync(d, { recursive: true });
   const link = path.join(dir, "link");
   fs.symlinkSync(home, link, "junction");
   const s = await serve({});
   t.after(s.close);
   const env = { ANTHROPIC_BASE_URL: "", FOLDRUN_URL: s.url, FOLDRUN_TOKEN: "k", FOLDRUN_HOME: own, HOME: home, USERPROFILE: home };
   const start = (cwd: string) => cli(["gateway", "cloud", "start", "x"], { cwd, env });
-  for (const cwd of [home, parent, link, kube, path.parse(home).root, own, path.dirname(own), path.join(parent, "other"), path.join(home, ".ssh", "sub"), path.join(home, "AppData", "Local")]) {
+  for (const cwd of [home, parent, link, kube, path.parse(home).root, own, path.dirname(own), path.join(parent, "other"), path.join(home, ".ssh", "sub"), path.join(home, "AppData", "Local"), path.join(home, "AppData", "Local", "Chrome"), path.join(home, "Library", "Keychains"), path.join(home, "Library", "Mobile Documents")]) {
     const r = await start(cwd);
     assert.equal(r.code, 1, r.out);
     assert.match(r.out, /go into the folder of one project/, r.out);
   }
   assert.equal(folderRefusal(dir, { home, own: [own] }), null);
+  assert.equal(folderRefusal(path.join(home, "Library", "Mobile Documents", "work"), { home, own: [own] }), null, "iCloud Drive");
   // A bare container: no home folder is there, or it is /root, beside which are /srv and the like.
   assert.equal(folderRefusal(dir, { home: path.join(parent, "none", "x"), own: [] }), null);
   if (process.platform !== "win32") assert.equal(folderRefusal("/usr", { home: "/root", own: [] }), null);
@@ -975,7 +976,7 @@ test("a half-made repository is repaired, and a failed send gives back the git e
     fs.unlinkSync(path.join(repo.git, "HEAD"));
     fs.writeFileSync(repo.file, "old\n");
     assert.deepEqual(folderRepo(dir), repo);
-    assert.match(fs.readFileSync(repo.file, "utf8"), /^\.env$/m);
+    assert.match(fs.readFileSync(repo.file, "utf8"), /^\.\[eE\]\[nN\]\[vV\]$/m);
     if (process.platform !== "win32") assert.equal(fs.statSync(repo.git).mode & 0o777, 0o700);
     const saved = { ...process.env };
     await assert.rejects(withFolderRepo(repo, async () => {
