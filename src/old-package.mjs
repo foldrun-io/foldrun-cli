@@ -27,11 +27,12 @@ import { runsAs } from "./self-update.mjs";
 import { readSavedSite } from "./site.mjs";
 
 const WIN = process.platform === "win32";
-const read = (/** @type {string} */ f) => {
+/** Whether this settings file starts the old package. One that is there and cannot be read may. */
+const holds = (/** @type {string} */ f) => {
   try {
-    return fs.readFileSync(f, "utf8");
-  } catch {
-    return "";
+    return startsOld(fs.readFileSync(f, "utf8"));
+  } catch (e) {
+    return !["ENOENT", "ENOTDIR"].includes(String(/** @type {NodeJS.ErrnoException} */ (e).code));
   }
 };
 const listed = (/** @type {string} */ d) => {
@@ -67,7 +68,7 @@ function holders(/** @type {NodeJS.ProcessEnv} */ env) {
     const at = "/Library/Managed Preferences";
     for (const d of [at, path.join(at, os.userInfo().username)]) files.push(...listed(d).filter((f) => f.startsWith("com.anthropic.")).map((f) => path.join(d, f)));
   }
-  const held = files.filter((f) => startsOld(read(f)));
+  const held = files.filter(holds);
   if (WIN) for (const key of ["HKLM\\SOFTWARE\\Policies\\Claude", "HKCU\\SOFTWARE\\Policies\\Claude"]) {
     if (startsOld(String(spawnSync("reg.exe", ["query", key, "/s"], { encoding: "utf8", windowsHide: true, timeout: 30_000 }).stdout ?? ""))) held.push(key);
   }
@@ -129,7 +130,7 @@ export function removeOldPackage(/** @type {string} */ root, env = process.env) 
       renameOldEntries({ root, env });
       const held = holders(env);
       if (held.length) {
-        stays(`${held[0]} still starts it`);
+        stays(`${held[0]} still starts it, or could not be read`);
         continue;
       }
       const bin = binOf(prefix);

@@ -889,6 +889,11 @@ test("the setup's last step takes the old koder package out by npm, once nothing
       fs.writeFileSync(servers, JSON.stringify({ mcpServers: { mine: s } }));
       stays(/was left where it is \(.*\): .*\.claude\.json still starts it/);
     }
+    // One that is there and cannot be read may start it too (root reads every file).
+    if (process.getuid?.() !== 0) {
+      fs.writeFileSync(servers, "{}"); fs.chmodSync(servers, 0);
+      stays(/\.claude\.json still starts it, or could not be read/); fs.chmodSync(servers, 0o600);
+    }
     // One of ours is given its new name first, and does not hold it.
     fs.writeFileSync(servers, JSON.stringify({ projects: { "/x/foldrun": {} }, mcpServers: { koder: { command: process.execPath, args: [path.join(old, "bin/koder.mjs"), "mcp"] } } }));
     // A session that runs from it is not stopped.
