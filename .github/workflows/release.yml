@@ -324,7 +324,7 @@ jobs:
           if [ -f "$RUNNER_TEMP/at-tag/scripts/brand-package.mjs" ]; then node scripts/bundle.mjs --brand cloudagent --from "$RUNNER_TEMP/at-tag" --out dist-koder; fi
           { echo "files<<EOF"; for f in dist-koder/*; do echo "$f"; done; echo "EOF"; } >> "$GITHUB_OUTPUT"
 
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         if: steps.what.outputs.go == 'true'
         with:
           tag_name: v${{ steps.what.outputs.version }}
