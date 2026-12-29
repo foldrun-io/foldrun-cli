@@ -9609,10 +9609,12 @@ async function writeBatchResults(body, out) {
   const dir = fs.mkdtempSync(path.join(path.dirname(out), ".foldrun-batch-"));
   const tmp = path.join(dir, "results");
   try {
-    await pipeline(batchResultChunks(body), fs.createWriteStream(tmp, { mode: 0o600 }));
+    // Opened here, not by the stream a moment later: a download refused at once then left the file being made while the
+    // folder was being removed (ENOTEMPTY, and the folder stayed).
+    await pipeline(batchResultChunks(body), fs.createWriteStream(tmp, { fd: fs.openSync(tmp, "wx", 0o600) }));
     fs.renameSync(tmp, out);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
@@ -14687,11 +14689,14 @@ async function sessionsCmd(positional, flags, layout) {
   if (verb === "join") return joinCmd(positional.slice(1), pf, { ...sharedDeps, ws: "" });
   // Every shared session the person can reach, in every team (FOL-688): needs no project.
   if (verb === "shared" && positional[1] === "all") return sharedCmd(["all"], pf, { ...sharedDeps, ws: "" });
+  // `--to "$PROJECT"` with nothing in it is a missing target, not a wish for any project (Codex).
+  if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("which project? `--to <project>` has no name after it");
   let ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
   // No project named, saved or worked in (FOL-528): the organization's only one; else the one that holds the session
   // named; else, for the list, every project.
   /** @type {string[]} */
   let every = [];
+  let exact = false; // the id was found whole among the projects: used as it is, never matched again
   if (!ws) {
     const names = await projectNames(url, flags);
     const said = `${names.slice(0, 10).map((n) => plainText(n)).join(", ")}${names.length > 10 ? ` and ${names.length - 10} more` : ""}`;
@@ -14706,6 +14711,7 @@ async function sessionsCmd(positional, flags, layout) {
       if (unsure.length) throw new Error(`${unread.length ? `could not read ${list(unread)}` : `${list(unsure)} list${unsure.length === 1 ? "s" : ""} only the newest sessions`}, so which project holds ${plainText(context)} is not certain — add --to <project>`);
       if (!found.length) throw new Error(`no session ${plainText(context)} is listed in this organization's projects (${said}) — give its whole id, or add --to <project>; it may also be under another sign-in (its own status line says which)`);
       ws = found[0];
+      exact = true;
       if (flags.json !== true) console.error(`  ${c.dim(`project ${plainText(ws)}`)}`);
     } else if (!verb) every = names;
     else if (verb === "send" && peerRef(context ?? "")) ws = names[0]; // a Claude Code or Codex session is on this computer: no project is read
@@ -14720,6 +14726,7 @@ async function sessionsCmd(positional, flags, layout) {
   const mine = () => keptHere(url, flags).list.filter((x) => x.ws === ws);
   // An id, the start of one, or the name a session was given (FOL-529).
   const resolve = async (/** @type {string | undefined} */ ref) => {
+    if (exact && ref === context) return String(ref);
     let ids = [];
     try {
       const got = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/sessions?limit=200`);
@@ -14890,7 +14897,8 @@ async function sessionsCmd(positional, flags, layout) {
         ...(all[i]?.sessions ?? []).map((/** @type {any} */ x) => ({ context: String(x?.context ?? ""), at: x?.lastAt ?? null, about: x?.lastSummary ?? null })),
         ...(all[i]?.registered ?? []).map((/** @type {any} */ x) => ({ context: String(x?.context ?? ""), at: x?.lastSeenAt ?? null, about: x?.name ?? null })),
         ...kept.filter((x) => x.ws === name).map((x) => ({ context: x.context, at: x.at, about: x.name ?? null })),
-      ].filter((x) => x.context && !seen.has(x.context) && seen.add(x.context));
+      ].filter((x) => x.context && !seen.has(x.context) && seen.add(x.context))
+        .sort((a, b) => (Date.parse(String(b.at)) || 0) - (Date.parse(String(a.at)) || 0));
       return { project: name, sessions: rows, ...(all[i] ? {} : { unread: true }) };
     }).filter((g) => g.sessions.length || g.unread);
     const unread = groups.filter((g) => g.unread).map((g) => plainText(g.project));

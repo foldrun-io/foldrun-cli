@@ -250,6 +250,26 @@ test("sessions with no --to: a part of an id or a Claude session picks no projec
   assert.equal(s.seen.some((x) => x.url.includes("/messages")), false);
 });
 
+test("sessions: --to with nothing in it is refused, never any project; an id found whole is used as it is (FOL-528, Codex)", async () => {
+  const one = await serve({ "GET /v1/projects": () => ({ projects: [{ name: "shop" }] }) });
+  const r = await at(one.url, "sessions", "share", "someone@example.com", "--to", "");
+  one.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /which project\?/);
+  assert.equal(one.seen.length, 0);
+  let asked = 0;
+  const s = await serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
+    "GET /v1/projects/desk/sessions": () => ({ sessions: [], registered: [] }),
+    "GET /v1/projects/shop/sessions": () => (asked++ ? { sessions: [{ context: "code-shop-extra" }], registered: [] } : { sessions: [{ context: "code-shop" }], registered: [] }),
+    "GET /v1/projects/shop/sessions/code-shop/messages": () => ({ context: "code-shop", messages: [waitingNote] }),
+  });
+  const m = await at(s.url, "sessions", "messages", "code-shop");
+  s.close();
+  assert.equal(m.code, 0, m.out);
+  assert.equal(s.seen.some((x) => x.url.includes("code-shop-extra")), false);
+});
+
 test("sessions: a long list does not prove an older session is gone (FOL-528, Codex)", async () => {
   const s = await serve({
     "GET /v1/projects/desk/sessions": () => ({ sessions: Array.from({ length: 200 }, (_, i) => ({ context: `code-n${i}` })), registered: [] }),
