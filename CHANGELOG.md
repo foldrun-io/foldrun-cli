@@ -20,6 +20,46 @@ edited by a person.
 
 <!-- releases -->
 
+## [88.2.0] — 2026-12-29
+
+- koder on a computer offers code_execution again: the rename from code_run had hidden it (FOL-759) ([b183cd7](https://github.com/foldrun-io/foldrun-cli/commit/b183cd7))
+
+### deps
+
+- @foldrun/core 101.0.0 ([9201f46](https://github.com/foldrun-io/foldrun-cli/commit/9201f46))
+
+### docs
+
+- sessions without --to, from foldrun-docs ([f4fa54c](https://github.com/foldrun-io/foldrun-cli/commit/f4fa54c))
+
+### generate
+
+- tar and gz take files, as zip does (FOL-288) ([ab2cfec](https://github.com/foldrun-io/foldrun-cli/commit/ab2cfec))
+
+### koder
+
+- code_execution is denied by either of its old names, whichever the gateway says (Codex) ([3014de4](https://github.com/foldrun-io/foldrun-cli/commit/3014de4))
+
+### session_send
+
+- a session of this computer alone is known by its whole id; the lookup ends with the request (Codex) ([e8a36b5](https://github.com/foldrun-io/foldrun-cli/commit/e8a36b5))
+- looked up before the person is asked; terminal tests no longer depend on this computer's free memory ([03d8113](https://github.com/foldrun-io/foldrun-cli/commit/03d8113))
+- a name or the start of an id is answered with the id; a message no listed session will read is said so (FOL-529) ([aec4a51](https://github.com/foldrun-io/foldrun-cli/commit/aec4a51))
+
+### sessions
+
+- an empty --to is refused, an id found whole is used as it is; batches: no temporary folder left by a refused download ([a3cdcaa](https://github.com/foldrun-io/foldrun-cli/commit/a3cdcaa))
+- no uniqueness from an id's look; a local session counts only when it is this organization's (Codex) ([5360a4d](https://github.com/foldrun-io/foldrun-cli/commit/5360a4d))
+- only a whole id picks its project; parts of ids and names need --to (Codex) ([2248a7f](https://github.com/foldrun-io/foldrun-cli/commit/2248a7f))
+- one sign-in throughout; a part that fits several, or a Claude session's inbox, is refused (Codex) ([61ca64e](https://github.com/foldrun-io/foldrun-cli/commit/61ca64e))
+- an unlisted inbox stays readable, with a note; no aim by an uncertain match (Codex) ([1629bf5](https://github.com/foldrun-io/foldrun-cli/commit/1629bf5))
+- only this sign-in's local sessions; no guess past an unread project; --take uses the whole id; a long list proves nothing (Codex) ([df50d95](https://github.com/foldrun-io/foldrun-cli/commit/df50d95))
+- no --to finds the project that holds the session, lists every project, and says when nobody knows the id (FOL-528) ([fc0a749](https://github.com/foldrun-io/foldrun-cli/commit/fc0a749))
+
+### test
+
+- code_execution is shown as Run, core's title for it ([ac40d1b](https://github.com/foldrun-io/foldrun-cli/commit/ac40d1b))
+
 ## [88.1.3] — 2026-12-29
 
 - fix(deps): node-forge 1.4.4 -> 1.5.0 (CVE-2026-159117, CVE-2026-161164) ([2a95934](https://github.com/foldrun-io/foldrun-cli/commit/2a95934))
