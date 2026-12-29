@@ -15792,7 +15792,7 @@ async function webServerToolsFor(s, gateway, why) {
     // Dedicated grants above and in docsToolFor/secondToolsFor must never fall through here.
     if (area === "web" || area === "foldrun" || name === "docs_read" || Object.values(secondNames).includes(name)) continue;
     if (["text_editor", "computer_use", "tool_search"].includes(name) || name.endsWith("_toolset")) continue;
-    if (offOther.has("*") || offOther.has(name) || offOther.has(area) || (name === "code_execution" && (offOther.has("code_run") || offOther.has("foldrun_code")))) continue;
+    if (offOther.has("*") || offOther.has(name) || offOther.has(area) || ((name === "code_execution" || name === "code_run") && ["code_execution", "code_run", "foldrun_code"].some((x) => offOther.has(x)))) continue;
     if (name === "file_generate" && offOther.has("generate")) continue;
     if (name === "file_extract" && (offOther.has("extract") || offOther.has("foldrun_extract") || !may("fetch", true))) continue;
     out.push({ type, name });
