@@ -24,7 +24,7 @@ export function onTerminal(args: string[], home: string, extra: Record<string, s
   // Callers skip on hasPty too; this keeps a helper call from opening a pty where nobody has a terminal.
   if (!hasPty) throw new Error("no terminal here: skip this test on hasPty");
   const cli = path.join(import.meta.dirname, "..", "bin/foldrun.mjs");
-  const env: NodeJS.ProcessEnv = { ...process.env, FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_RESOURCES: "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", COLUMNS: "160", ...extra };
+  const env: NodeJS.ProcessEnv = { ...process.env, FOLDRUN_CODE_SANDBOX: "off", FOLDRUN_CODE_CLOUD_AT_MEMORY: "0", FOLDRUN_CODE_RESOURCES: "off", FOLDRUN_HOME: home, FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", SHELL: "/bin/sh", TERM: "dumb", COLUMNS: "160", ...extra };
   delete env.BASH_ENV;
   delete env.ENV;
   const child = spawn("python3", ["-c", "import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)", (process.env.KODER_RUNTIME || process.execPath), cli, ...args], { env });
