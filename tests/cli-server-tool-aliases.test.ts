@@ -30,20 +30,20 @@ test("file_extract obeys fetch and extraction restrictions", async (t) => {
   }
 });
 
-test("discovery ignores retired names, native execution and ungranted second opinions, selecting one newest version", async (t) => {
+test("discovery ignores retired names and ungranted second opinions, selecting one newest version", async (t) => {
   const offers = gateway(t, [
     "foldrun_extract_20261129", "foldrun_web_browse_20251125", "foldrun_docs_20261201", "foldrun_code_20261201",
     "foldrun_debate_20261127", "foldrun_review_20261127", "model_debate_20261127", "code_review_20261127",
     "web_search_20250305", "web_search_20260318", "web_fetch_20260318", "web_fetch_20250910",
-    "code_execution_20260521", "code_run_20261201", "code_run_20261201", "docs_read_20261130", "docs_read_20261201",
+    "code_execution_20250825", "code_execution_20260521", "code_execution_20260120", "docs_read_20261130", "docs_read_20261201",
   ]);
   assert.deepEqual(await offers(), [
     { type: "web_search_20260318", name: "web_search" },
     { type: "web_fetch_20260318", name: "web_fetch" },
-    { type: "code_run_20261201", name: "code_run" },
+    { type: "code_execution_20260521", name: "code_execution" },
     { type: "docs_read_20261201", name: "docs_read" },
   ]);
-  assert.deepEqual((await offers("disallowedTools: [foldrun_docs, foldrun_code]")).map(x => x.name), ["web_search", "web_fetch"]);
+  for (const deny of ["foldrun_code", "code_run", "code_execution", "code"]) assert.deepEqual((await offers(`disallowedTools: [foldrun_docs, ${deny}]`)).map(x => x.name), ["web_search", "web_fetch"], deny);
 });
 
 test("a streamed announcement offers only the newest tool versions on the next turn", async (t) => {

@@ -15791,8 +15791,8 @@ async function webServerToolsFor(s, gateway, why) {
     const [, name, area] = match;
     // Dedicated grants above and in docsToolFor/secondToolsFor must never fall through here.
     if (area === "web" || area === "foldrun" || name === "docs_read" || Object.values(secondNames).includes(name)) continue;
-    if (["code_execution", "text_editor", "computer_use", "tool_search"].includes(name) || name.endsWith("_toolset")) continue;
-    if (offOther.has("*") || offOther.has(name) || offOther.has(area) || (name === "code_run" && offOther.has("foldrun_code"))) continue;
+    if (["text_editor", "computer_use", "tool_search"].includes(name) || name.endsWith("_toolset")) continue;
+    if (offOther.has("*") || offOther.has(name) || offOther.has(area) || (name === "code_execution" && (offOther.has("code_run") || offOther.has("foldrun_code")))) continue;
     if (name === "file_generate" && offOther.has("generate")) continue;
     if (name === "file_extract" && (offOther.has("extract") || offOther.has("foldrun_extract") || !may("fetch", true))) continue;
     out.push({ type, name });
