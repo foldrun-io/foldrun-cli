@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { serve, at, raw } from "./fake-platform.ts";
+import { serve, at, raw, failing } from "./fake-platform.ts";
 
 const WS = "/v1/projects/desk";
 const ID = "c".repeat(64);
@@ -191,6 +191,46 @@ test("sessions messages and send with no --to find the project that holds the se
   assert.match(m.out, /for the shop/);
   assert.equal(w.code, 0, w.out);
   assert.equal(s.seen.filter((x) => x.method === "POST").map((x) => x.url).join(), "/v1/projects/shop/sessions/code-shop/messages");
+});
+
+test("sessions: a project that cannot be read is never guessed past; --json says the list is short (FOL-528, Codex)", async () => {
+  const s = await serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
+    "GET /v1/projects/desk/sessions": () => failing(500, { error: "down" }),
+    "GET /v1/projects/shop/sessions": () => ({ sessions: [{ context: "code-shop" }], registered: [] }),
+  });
+  const send = await at(s.url, "sessions", "send", "code-sh", "hello");
+  const j = await at(s.url, "sessions", "--json");
+  s.close();
+  assert.notEqual(send.code, 0);
+  assert.match(send.out, /could not read desk, so which project holds code-sh is not certain \(shop has one\)/);
+  assert.equal(s.seen.some((x) => x.method === "POST"), false);
+  assert.equal(j.code, 1);
+  assert.match(j.out, /could not read desk/);
+});
+
+test("sessions messages --take with no --to claims from the whole id's inbox, not the part typed (FOL-528, Codex)", async () => {
+  const s = await serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
+    "GET /v1/projects/desk/sessions": () => ({ sessions: [], registered: [] }),
+    "GET /v1/projects/shop/sessions": () => ({ sessions: [{ context: "code-shop" }], registered: [] }),
+    "GET /v1/projects/shop/sessions/code-shop/messages": () => ({ context: "code-shop", messages: [] }),
+  });
+  const r = await at(s.url, "sessions", "messages", "code-sh", "--take");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /nothing waiting for code-shop/);
+});
+
+test("sessions: a long list does not prove an older session is gone (FOL-528, Codex)", async () => {
+  const s = await serve({
+    "GET /v1/projects/desk/sessions": () => ({ sessions: Array.from({ length: 200 }, (_, i) => ({ context: `code-n${i}` })), registered: [] }),
+    "GET /v1/projects/desk/sessions/code-old12345/messages": () => ({ context: "code-old12345", messages: [] }),
+  });
+  const r = await at(s.url, "sessions", "messages", "code-old12345", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /nothing sent to code-old12345/);
 });
 
 test("sessions: an id no project holds, or one of another project, is said — never 'nothing sent to' it (FOL-528)", async () => {
