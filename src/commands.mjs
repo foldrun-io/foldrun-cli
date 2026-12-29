@@ -29767,9 +29767,29 @@ function noteCarried(/** @type {any} */ s, /** @type {any[]} */ list) {
   if (list.some((m) => m?.outside !== false || m?.sameOwner !== true)) s.outsideSeen = true;
 }
 
+/**
+ * What the project's list says of `to` (FOL-529): the id when it is listed; the ids whose name or start it is; or
+ * that no session listed goes by it. A list that could not be read, or was cut at its 200, says nothing.
+ * @param {any} got the answer of GET …/sessions?limit=200 @param {string} to
+ * @returns {{ known: boolean, ids: string[], sure: boolean }}
+ */
+export function sendTarget(got, to) {
+  const lists = [got?.sessions, got?.registered];
+  const rows = lists.flatMap((l) => (Array.isArray(l) ? l : [])).filter((x) => typeof x?.context === "string" && SESSION_ID.test(x.context));
+  const want = to.trim().toLowerCase();
+  const ids = [...new Set(rows.filter((x) => (typeof x.name === "string" && x.mine === true && x.name.trim().toLowerCase() === want) || (want.length >= 6 && x.context.toLowerCase().startsWith(want))).map((x) => x.context))];
+  return { known: rows.some((x) => x.context === to), ids, sure: Array.isArray(got?.sessions) && lists.every((l) => !Array.isArray(l) || l.length < 200) };
+}
+
 /** @returns {Promise<{ text: string, isError?: boolean }>} */
 async function sessionSendCall(/** @type {any} */ s, /** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ signal) {
   if (asksSessionList(input)) return sessionListCall(s, signal);
+  const typed = String(/** @type {any} */ (input)?.to ?? "");
+  const list = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions?limit=200`, { signal }).catch(() => null);
+  const target = sendTarget(list, typed);
+  // A name or the start of an id: the id is given back and nothing is sent, so what goes out always names the session the
+  // person was shown (FOL-529).
+  if (!target.known && target.ids.length) return { text: `Not sent: ${JSON.stringify(typed.slice(0, 80))} is not a whole session id. ${target.ids.length === 1 ? `It is ${target.ids[0]}: send again with that id.` : `It fits ${target.ids.slice(0, 10).join(", ")}: ask the person which, then send with that id.`}`, isError: true };
   const msg = sessionMessageOf(input, s.context);
   if ("problem" in msg) return { text: msg.problem, isError: true };
   const { to, text } = msg;
@@ -29779,6 +29799,9 @@ async function sessionSendCall(/** @type {any} */ s, /** @type {unknown} */ inpu
     if (s.turnSentTo instanceof Set) s.turnSentTo.add(to);
     // In this session's own transcript, as a line of the thread with that session (FOL-307).
     console.log(threadLine({ direction: "out", text, at: new Date().toISOString() }, to));
+    // Stored, and no one is known to be there: said, not left to be waited for (FOL-529). A computer that never opened
+    // the session on the platform is not listed either, so it is a warning and not a refusal.
+    if (!target.known && target.sure && !sent?.delivery?.for) return { text: `Left for ${to}, but the project ${s.ws} lists no session with that id, so it may never be read. Check the id with the person, or call session_send with no \`to\` and no \`text\` for the project's sessions.` };
     return { text: `Left for ${to}, ${deliveryText(sent)}. An answer, if one comes, arrives here as a message from that session.` };
   } catch (err) {
     return { text: `Not sent: ${explain(err)}`, isError: true };

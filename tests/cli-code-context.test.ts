@@ -14,7 +14,7 @@ import { serve, raw } from "./fake-platform.ts";
 import {
   folderInstructions, folderSkills, folderCommands, frontmatterLines, expandCommand, skillMessage, skillTurnRefusal, skillsNote, personSkill, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, readBody, readOnlyCommand } from "../src/code-context.mjs";
 import { CODE_COMMANDS, helpText, codeCompleter, friendlyTool, localCallSummary, localPrompt, commandMenu, MENU_COMMANDS, formatSecs, tickerSecs, wrappedRows } from "../src/code-session.mjs";
-import { asksSessionList, deliveryText, sessionMessageOf, sessionSendDescription, withParent, goalVerdict, goalLeft, withoutGoalLine, usageBlock, startTicker } from "../src/commands.mjs";
+import { asksSessionList, deliveryText, sendTarget, sessionMessageOf, sessionSendDescription, withParent, goalVerdict, goalLeft, withoutGoalLine, usageBlock, startTicker } from "../src/commands.mjs";
 
 import { hasPty } from "./pty-support.ts";
 
@@ -1280,4 +1280,18 @@ test("FOL-521: the agent knows its own session id, project and account — its r
   const lone = withParent("Fix it.", "code-1a2b3c4d5e6f7a8b", "desk", { watched: false });
   assert.match(lone, /Nobody is waiting for your final answer: to report back, message that session id\./);
   assert.doesNotMatch(lone, /goes back to it by itself/);
+});
+
+test("sendTarget: a listed id is known; a name of the person's own or the start of an id gives the ids; another's name does not (FOL-529)", () => {
+  const got = {
+    sessions: [{ context: "code-aaaa1111" }],
+    registered: [{ context: "code-bbbb2222", name: "Billing work", mine: true }, { context: "code-bbbb3333", name: "secret plan", mine: false }],
+  };
+  assert.deepEqual(sendTarget(got, "code-aaaa1111"), { known: true, ids: ["code-aaaa1111"], sure: true });
+  assert.deepEqual(sendTarget(got, "billing work").ids, ["code-bbbb2222"]);
+  assert.deepEqual(sendTarget(got, "code-bbbb").ids, ["code-bbbb2222", "code-bbbb3333"]);
+  assert.deepEqual(sendTarget(got, "secret plan"), { known: false, ids: [], sure: true });
+  assert.deepEqual(sendTarget(got, "code"), { known: false, ids: [], sure: true }, "too short to mean one");
+  assert.equal(sendTarget(null, "code-aaaa1111").sure, false, "a list that could not be read says nothing");
+  assert.equal(sendTarget({ sessions: Array.from({ length: 200 }, (_, i) => ({ context: `code-${i}` })) }, "code-zzzz").sure, false, "nor one cut at its limit");
 });
