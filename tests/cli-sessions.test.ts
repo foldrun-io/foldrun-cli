@@ -157,6 +157,62 @@ test("sessions: a wrong call says how to use it", async () => {
   assert.match(r.out, /foldrun sessions send <conversation>/);
 });
 
+/** An organization with two projects: `desk` holds code-me, `shop` holds code-shop. */
+function twoProjects() {
+  const of = (context: string) => ({ sessions: [{ context, turns: 1, agent: "coder", lastAt: "2026-12-29T10:00:00.000Z", lastStatus: "completed", lastRun: "r1", startedBy: null, lastSummary: `about ${context}` }], registered: [] });
+  return serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
+    "GET /v1/projects/desk/sessions": () => of("code-me"),
+    "GET /v1/projects/shop/sessions": () => of("code-shop"),
+    "GET /v1/projects/shop/sessions/code-shop/messages": () => ({ context: "code-shop", messages: [{ ...waitingNote, workspace: "shop", context: "code-shop", text: "for the shop" }] }),
+    "GET /v1/projects/desk/sessions/code-shop/messages": () => ({ context: "code-shop", messages: [] }),
+    "GET /v1/projects/desk/sessions/code-me/messages": () => ({ context: "code-me", messages: [] }),
+    "GET /v1/projects/desk/sessions/code-nobody1/messages": () => ({ context: "code-nobody1", messages: [] }),
+    "POST /v1/projects/shop/sessions/code-shop/messages": (body) => ({ ok: true, message: { ...waitingNote, id: "sm-new", context: "code-shop", text: JSON.parse(body).text } }),
+  });
+}
+
+test("sessions with no --to: every project's, under its name; --json says which project (FOL-528)", async () => {
+  const s = await twoProjects();
+  const r = await at(s.url, "sessions");
+  const j = await at(s.url, "sessions", "--json");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /desk\n\s+code-me[^\n]*about code-me[\s\S]*shop\n\s+code-shop/);
+  assert.match(j.out, /"project": "shop",\s+"context": "code-shop"/);
+});
+
+test("sessions messages and send with no --to find the project that holds the session (FOL-528)", async () => {
+  const s = await twoProjects();
+  const m = await at(s.url, "sessions", "messages", "code-sh"); // the start of the id is enough
+  const w = await at(s.url, "sessions", "send", "code-shop", "hello");
+  s.close();
+  assert.equal(m.code, 0, m.out);
+  assert.match(m.out, /for the shop/);
+  assert.equal(w.code, 0, w.out);
+  assert.equal(s.seen.filter((x) => x.method === "POST").map((x) => x.url).join(), "/v1/projects/shop/sessions/code-shop/messages");
+});
+
+test("sessions: an id no project holds, or one of another project, is said — never 'nothing sent to' it (FOL-528)", async () => {
+  const s = await twoProjects();
+  const none = await at(s.url, "sessions", "messages", "code-nobody1");
+  const sent = await at(s.url, "sessions", "send", "code-nobody1", "hello");
+  const wrong = await at(s.url, "sessions", "messages", "code-shop", "--to", "desk");
+  const noneIn = await at(s.url, "sessions", "messages", "code-nobody1", "--to", "desk");
+  const empty = await at(s.url, "sessions", "messages", "code-me", "--to", "desk");
+  s.close();
+  assert.notEqual(none.code, 0);
+  assert.match(none.out, /no session code-nobody1 in this organization's projects \(desk, shop\)/);
+  assert.notEqual(sent.code, 0);
+  assert.notEqual(wrong.code, 0);
+  assert.match(wrong.out, /no session code-shop is known in desk — it is in shop: add --to shop/);
+  assert.notEqual(noneIn.code, 0);
+  assert.match(noneIn.out, /nor in the other projects/);
+  assert.equal(empty.code, 0, empty.out);
+  assert.match(empty.out, /nothing sent to code-me/);
+  assert.equal(s.seen.some((x) => x.method === "POST"), false);
+});
+
 test("code --task: waiting messages are shown and NOT included unless --include-messages (--yes is not consent to read them)", async () => {
   const d = repo();
   const s = await platform([waitingNote]);
