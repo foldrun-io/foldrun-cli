@@ -29791,6 +29791,8 @@ async function sendTargetFor(s, input, signal) {
   const typed = String(/** @type {any} */ (input)?.to ?? "");
   const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions?limit=200`, { signal }).catch(() => null);
   const target = sendTarget(got, typed);
+  // One worked on this computer alone is not on the platform's list: its whole id is known all the same.
+  if (listedConversations().some((x) => x.context === typed && x.ws === s.ws && sameUrl(x.url, s.url))) target.known = true;
   if (target.known || !target.ids.length) return { target };
   const one = target.ids.length === 1 && target.sure;
   return { target, problem: `Not sent: ${JSON.stringify(typed.slice(0, 80))} is not a whole session id listed here. ${one ? `It is ${target.ids[0]}: send again with that id.` : `It may be ${target.ids.slice(0, 10).join(", ")}${target.sure ? "" : ", or an older one not listed"}: ask the person which, then send with the whole id.`}` };
@@ -31978,7 +31980,7 @@ async function codeLocalTurn(s, text) {
           // Exactly what will be sent, to exactly where: checked by the same
           // function the send uses, shown whole and wrapped, never cleaned
           // for the screen only (Codex).
-          s.sendLooked = { input, ...(await sendTargetFor(s, input)) };
+          s.sendLooked = { input, ...(await sendTargetFor(s, input, signal)) };
           if (s.sendLooked.problem) return { behavior: /** @type {const} */ ("deny"), message: s.sendLooked.problem };
           const msg = sessionMessageOf(input, s.context);
           if ("problem" in msg) {
