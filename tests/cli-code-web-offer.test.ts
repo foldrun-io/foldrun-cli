@@ -211,12 +211,12 @@ test("docs_read (FOL-303, FOL-628): the one docs tool — offered by its own nam
     ["web.actions: [search] — docs is not a fetch, so it stays", { account: "---\nweb:\n  actions: [search]\n---\n" }, ["web_search", "docs_read"], undefined],
     ["disallowedTools: [web] — foldrun's own docs only", { project: "---\ndisallowedTools: [web]\n---\n" }, ["docs_read"], ["foldrun"]],
   ];
-  // code_run (FOL-303) rides the same path: offered by its own name when the gateway says it runs it; [code] or [code_run] takes it away.
-  const withCode = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},code_run_20261201` });
+  // code_execution (FOL-303) rides the same path: offered by its own name when the gateway says it runs it; [code] or [code_execution] takes it away.
+  const withCode = () => raw("{}", "application/json", { "foldrun-server-tools": `${ANNOUNCED},code_execution_20260521` });
   for (const [why, files, want] of [
-    ["code_run offered", {}, ["web_search", "web_fetch", "code_run"]],
+    ["code_execution offered", {}, ["web_search", "web_fetch", "code_execution"]],
     ["disallowedTools: [code]", { project: "---\ndisallowedTools: [code]\n---\n" }, ["web_search", "web_fetch"]],
-    ["disallowedTools: [code_run]", { account: "---\ndisallowedTools: [code_run]\n---\n" }, ["web_search", "web_fetch"]],
+    ["disallowedTools: [code_execution]", { account: "---\ndisallowedTools: [code_execution]\n---\n" }, ["web_search", "web_fetch"]],
   ] as [string, { project?: string; account?: string | null }, string[]][]) {
     const x = await session(plain, withCode, files);
     try {
