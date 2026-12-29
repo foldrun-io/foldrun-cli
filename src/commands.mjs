@@ -29767,9 +29767,43 @@ function noteCarried(/** @type {any} */ s, /** @type {any[]} */ list) {
   if (list.some((m) => m?.outside !== false || m?.sameOwner !== true)) s.outsideSeen = true;
 }
 
+/**
+ * What the project's list says of `to` (FOL-529): the id when it is listed; the ids whose name or start it is; or
+ * that no session listed goes by it. A list that could not be read, or was cut at its 200, says nothing.
+ * @param {any} got the answer of GET …/sessions?limit=200 @param {string} to
+ * @returns {{ known: boolean, ids: string[], sure: boolean }}
+ */
+export function sendTarget(got, to) {
+  const lists = [got?.sessions, got?.registered];
+  const rows = lists.flatMap((l) => (Array.isArray(l) ? l : [])).filter((x) => typeof x?.context === "string" && SESSION_ID.test(x.context));
+  const want = to.trim().toLowerCase();
+  const ids = [...new Set(rows.filter((x) => (typeof x.name === "string" && x.mine === true && x.name.trim().toLowerCase() === want) || (want.length >= 6 && x.context.toLowerCase().startsWith(want))).map((x) => x.context))];
+  return { known: rows.some((x) => x.context === to), ids, sure: Array.isArray(got?.sessions) && lists.every((l) => !Array.isArray(l) || l.length < 200) };
+}
+
+/**
+ * Whom a send is for, looked up before the person is asked: a name or the start of an id is answered with the id and
+ * nothing is sent, so what they say yes to always names the whole session (FOL-529).
+ * @param {any} s @param {unknown} input @param {AbortSignal} [signal]
+ * @returns {Promise<{ target: ReturnType<typeof sendTarget>, problem?: string }>}
+ */
+async function sendTargetFor(s, input, signal) {
+  const typed = String(/** @type {any} */ (input)?.to ?? "");
+  const got = await remoteCall(s.url, s.flags, `/v1/projects/${enc(s.ws)}/sessions?limit=200`, { signal }).catch(() => null);
+  const target = sendTarget(got, typed);
+  // One worked on this computer alone is not on the platform's list: its whole id is known all the same.
+  if (listedConversations().some((x) => x.context === typed && x.ws === s.ws && sameUrl(x.url, s.url))) target.known = true;
+  if (target.known || !target.ids.length) return { target };
+  const one = target.ids.length === 1 && target.sure;
+  return { target, problem: `Not sent: ${JSON.stringify(typed.slice(0, 80))} is not a whole session id listed here. ${one ? `It is ${target.ids[0]}: send again with that id.` : `It may be ${target.ids.slice(0, 10).join(", ")}${target.sure ? "" : ", or an older one not listed"}: ask the person which, then send with the whole id.`}` };
+}
+
 /** @returns {Promise<{ text: string, isError?: boolean }>} */
 async function sessionSendCall(/** @type {any} */ s, /** @type {unknown} */ input, /** @type {AbortSignal | undefined} */ signal) {
   if (asksSessionList(input)) return sessionListCall(s, signal);
+  const { target, problem } = s.sendLooked?.input === input ? s.sendLooked : await sendTargetFor(s, input, signal);
+  delete s.sendLooked;
+  if (problem) return { text: problem, isError: true };
   const msg = sessionMessageOf(input, s.context);
   if ("problem" in msg) return { text: msg.problem, isError: true };
   const { to, text } = msg;
@@ -29779,6 +29813,9 @@ async function sessionSendCall(/** @type {any} */ s, /** @type {unknown} */ inpu
     if (s.turnSentTo instanceof Set) s.turnSentTo.add(to);
     // In this session's own transcript, as a line of the thread with that session (FOL-307).
     console.log(threadLine({ direction: "out", text, at: new Date().toISOString() }, to));
+    // Stored, and no one is known to be there: said, not left to be waited for (FOL-529). A computer that never opened
+    // the session on the platform is not listed either, so it is a warning and not a refusal.
+    if (!target.known && target.sure && !sent?.delivery?.for) return { text: `Left for ${to}, ${deliveryText(sent)}. But the project ${s.ws} lists no session with that id, so it may never be read: check the id with the person, or call session_send with no \`to\` and no \`text\` for the project's sessions.` };
     return { text: `Left for ${to}, ${deliveryText(sent)}. An answer, if one comes, arrives here as a message from that session.` };
   } catch (err) {
     return { text: `Not sent: ${explain(err)}`, isError: true };
@@ -31943,6 +31980,8 @@ async function codeLocalTurn(s, text) {
           // Exactly what will be sent, to exactly where: checked by the same
           // function the send uses, shown whole and wrapped, never cleaned
           // for the screen only (Codex).
+          s.sendLooked = { input, ...(await sendTargetFor(s, input, signal)) };
+          if (s.sendLooked.problem) return { behavior: /** @type {const} */ ("deny"), message: s.sendLooked.problem };
           const msg = sessionMessageOf(input, s.context);
           if ("problem" in msg) {
             console.log(`      ${c.amber(`a message that cannot be shown as it would be sent — not sent`)}`);
