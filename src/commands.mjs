@@ -14616,7 +14616,8 @@ async function projectNames(url, flags) {
 async function projectSessions(url, flags, ws, limit = "?limit=200") {
   try {
     const got = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/sessions${limit}`);
-    return { ws, sessions: Array.isArray(got?.sessions) ? got.sessions : [], registered: Array.isArray(got?.registered) ? got.registered : [] };
+    if (!Array.isArray(got?.sessions)) return null; // a proxy's page, not an empty project (Codex)
+    return { ws, sessions: got.sessions, registered: Array.isArray(got?.registered) ? got.registered : [] };
   } catch {
     return null;
   }
@@ -14706,14 +14707,20 @@ async function sessionsCmd(positional, flags, layout) {
     const said = `${names.slice(0, 10).map((n) => plainText(n)).join(", ")}${names.length > 10 ? ` and ${names.length - 10} more` : ""}`;
     if (!names.length) throw new Error("this organization has no project yet — `foldrun code` makes the first one");
     const seeks = (verb === "send" || verb === "messages" || verb === "ls") && context && !peerRef(context);
-    if (names.length === 1) ws = names[0];
-    else if (seeks) {
+    if (names.length === 1) {
+      ws = names[0];
+      // The start of an id or a name here, made whole; one the project does not list is used as typed.
+      const { found } = seeks ? await sessionProjects(url, flags, context, names) : { found: [] };
+      if (found[0]?.id) context = found[0].id;
+    } else if (seeks) {
       const { found, unread, unsure } = await sessionProjects(url, flags, context, names);
       const list = (/** @type {string[]} */ l) => l.map((n) => plainText(n)).join(", ");
       if (found.length > 1) throw new Error(`"${plainText(context)}" is in ${found.length} projects: ${list(found.map((f) => f.ws))} — add --to <project>`);
-      // One project holds it as far as could be read: another might too, so a message or a claim is not aimed by a guess (Codex).
-      if (unread.length) throw new Error(`could not read ${list(unread)}, so which project holds ${plainText(context)} is not certain${found.length ? ` (${plainText(found[0].ws)} has one)` : ""} — add --to <project>`);
-      if (!found.length) throw new Error(`no session ${plainText(context)} in this organization's projects (${said})${unsure.length ? ` — ${list(unsure)} list${unsure.length === 1 ? "s" : ""} only the newest ones: for an older session add --to <project>` : " — it may be under another sign-in: its own status line says which"}`);
+      // One project holds it as far as could be seen: another might too, so nothing is aimed by a guess (Codex). A whole
+      // id foldrun code made is one of a kind, wherever it is found.
+      const certain = found.length === 1 && found[0].id === context && /^code-[0-9a-f]{16,}$/.test(context);
+      if (unsure.length && !certain) throw new Error(`${unread.length ? `could not read ${list(unread)}` : `${list(unsure)} list${unsure.length === 1 ? "s" : ""} only the newest sessions`}, so which project holds ${plainText(context)} is not certain${found.length ? ` (${plainText(found[0].ws)} has one)` : ""} — add --to <project>`);
+      if (!found.length) throw new Error(`no session ${plainText(context)} is listed in this organization's projects (${said}) — it may be under another sign-in (its own status line says which); for an outside agent's inbox add --to <project>`);
       if (!found[0].id) throw new Error(`"${plainText(context)}" matches several sessions in ${plainText(found[0].ws)} — give more of the id: \`foldrun sessions --to ${plainText(found[0].ws)}\` lists them`);
       ws = found[0].ws;
       context = found[0].id;
@@ -14857,16 +14864,6 @@ async function sessionsCmd(positional, flags, layout) {
     // An older platform ignores ?with= and ?sent=: its answer is the inbox, never shown as a thread (Codex).
     if ((other && got?.with !== other) || (flags.sent === true && got?.sent !== true)) throw new Error(`${url} does not answer ${other ? "--with" : "--sent"} yet — an older platform`);
     const messages = Array.isArray(got?.messages) ? got.messages : [];
-    // Nothing there, and the project does not know the session: said, never "nothing sent to it" as if it existed (FOL-528).
-    if (!messages.length) {
-      const here = await sessionProjects(url, flags, context, [ws]);
-      // A project that lists only its newest sessions may hold an older one: then nothing is claimed about it (Codex).
-      if (!here.found.length && !here.unsure.length) {
-        const others = (await projectNames(url, flags).catch(() => [])).filter((n) => n !== ws);
-        const { found, unsure } = await sessionProjects(url, flags, context, others);
-        throw new Error(`no session ${plainText(context)} is known in ${plainText(ws)}${found.length ? ` — it is in ${found.map((f) => plainText(f.ws)).join(", ")}: add --to ${plainText(found[0].ws)}` : unsure.length ? "" : ", nor in the other projects you can open here"}`);
-      }
-    }
     if (flags.json === true) {
       console.log(JSON.stringify(messages, null, 2));
       return 0;
@@ -14880,7 +14877,16 @@ async function sessionsCmd(positional, flags, layout) {
       return 0;
     }
     if (!messages.length) {
-      console.log(`\n  ${c.dim(flags.waiting === true ? `nothing waiting for ${plainText(context)}` : `nothing sent to ${plainText(context)}`)}\n`);
+      // Said when the project does not list it, and where it is if another does (FOL-528). Not an error: an outside agent's
+      // inbox is in no list (Codex).
+      const here = await sessionProjects(url, flags, context, [ws]);
+      let note = "";
+      if (!here.found.length && !here.unsure.length) {
+        const others = (await projectNames(url, flags).catch(() => [])).filter((n) => n !== ws);
+        const { found } = await sessionProjects(url, flags, context, others);
+        note = ` · ${plainText(ws)} lists no session by that id${found.length ? `; it is in ${found.map((f) => plainText(f.ws)).join(", ")}: add --to ${plainText(found[0].ws)}` : ""}`;
+      }
+      console.log(`\n  ${c.dim(`${flags.waiting === true ? `nothing waiting for ${plainText(context)}` : `nothing sent to ${plainText(context)}`}${note}`)}\n`);
       return 0;
     }
     console.log();
