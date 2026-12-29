@@ -9609,10 +9609,12 @@ async function writeBatchResults(body, out) {
   const dir = fs.mkdtempSync(path.join(path.dirname(out), ".foldrun-batch-"));
   const tmp = path.join(dir, "results");
   try {
-    await pipeline(batchResultChunks(body), fs.createWriteStream(tmp, { mode: 0o600 }));
+    // Opened here, not by the stream a moment later: a download refused at once then left the file being made while the
+    // folder was being removed (ENOTEMPTY, and the folder stayed).
+    await pipeline(batchResultChunks(body), fs.createWriteStream(tmp, { fd: fs.openSync(tmp, "wx", 0o600) }));
     fs.renameSync(tmp, out);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
@@ -14605,6 +14607,58 @@ async function readAllStdin() {
   return t;
 }
 
+/** The projects this sign-in may open, by name. @param {string} url @param {any} flags @returns {Promise<string[]>} */
+async function projectNames(url, flags) {
+  const got = /** @type {any} */ (await remoteCall(url, flags, "/v1/projects"));
+  const projects = got?.projects ?? got?.workspaces;
+  return (Array.isArray(projects) ? projects : []).map((/** @type {any} */ w) => (typeof w === "string" ? w : w?.name)).filter((/** @type {unknown} */ n) => typeof n === "string");
+}
+
+/** One project's conversations, or null when it could not be read. @param {string} url @param {any} flags @param {string} ws @param {string} [limit] */
+async function projectSessions(url, flags, ws, limit = "?limit=200") {
+  try {
+    const got = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/sessions${limit}`);
+    if (!Array.isArray(got?.sessions)) return null; // a proxy's page, not an empty project (Codex)
+    return { ws, sessions: got.sessions, registered: Array.isArray(got?.registered) ? got.registered : [] };
+  } catch {
+    return null;
+  }
+}
+
+/** The same for several projects, five at a time, in their order. @param {string} url @param {any} flags @param {string[]} names @param {string} [limit] */
+async function everyProjectSessions(url, flags, names, limit) {
+  /** @type {(Awaited<ReturnType<typeof projectSessions>>)[]} */
+  const out = new Array(names.length).fill(null);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(5, names.length) }, async () => {
+    for (let i = next++; i < names.length; i = next++) out[i] = await projectSessions(url, flags, names[i], limit);
+  }));
+  return out;
+}
+
+/** The conversations kept on this computer that are this platform's and this sign-in's: another organization may have a
+ *  project of the same name. With a key of no profile the organization is not known: `known` false.
+ *  @param {string} url @param {any} flags */
+function keptHere(url, flags) {
+  const account = typeof flags.token === "string" || env("FOLDRUN_TOKEN") ? "" : String(chosenProfile(flags)?.account ?? "");
+  return { known: Boolean(account), list: listedConversations().filter((x) => sameUrl(x.url, url) && (!account || !x.account || x.account === account)) };
+}
+
+/** The projects that list the session of this whole id (FOL-528): never by a part of one or a name, which another
+ *  project may fit too. `unsure`: projects that could not be read, or list only their newest sessions.
+ * @param {string} url @param {any} flags @param {string} id @param {string[]} names
+ * @returns {Promise<{ found: string[], unread: string[], unsure: string[] }>} */
+async function sessionProjects(url, flags, id, names) {
+  const kept = keptHere(url, flags);
+  const all = await everyProjectSessions(url, flags, names);
+  const holds = (/** @type {any} */ x) => x?.context === id;
+  // A local one counts only when it says it is this organization's (Codex).
+  const found = names.filter((ws, i) => all[i]?.sessions.some(holds) || all[i]?.registered.some(holds) || (kept.known && kept.list.some((x) => x.account && x.ws === ws && x.context === id)));
+  const unread = names.filter((_, i) => !all[i]);
+  const full = names.filter((_, i) => (all[i]?.sessions.length ?? 0) >= 200 || (all[i]?.registered.length ?? 0) >= 200);
+  return { found, unread: unread.filter((n) => !found.includes(n)), unsure: [...unread, ...full].filter((n) => !found.includes(n)) };
+}
+
 async function sessionsCmd(positional, flags, layout) {
   // `foldrun sessions search <words>` reads this computer alone: no platform, no project.
   if (positional[0] === "search") return sessionsSearchCmd(positional.slice(1), flags);
@@ -14628,23 +14682,51 @@ async function sessionsCmd(positional, flags, layout) {
   const context = positional[1];
   // The project's shared session (FOL-550): share, join, shared — choices of this command, not commands of their own.
   const pf = pinnedFlags(flags);
+  flags = pf; // one sign-in from finding the project to the last send, whatever `foldrun use` does meanwhile (Codex)
   // What reaches the platform as one sign-in: another team's (a joined session, FOL-689) gets its own.
   const flagDeps = (/** @type {any} */ f) => ({ openStream: sharedStream(url, f), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(url, f, w, "coder") });
   const sharedDeps = { url, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, ...flagDeps(pf), depsFor: flagDeps, teamFlags: (/** @type {string} */ team, /** @type {any} */ f) => teamFlags(url, f, team) };
   if (verb === "join") return joinCmd(positional.slice(1), pf, { ...sharedDeps, ws: "" });
   // Every shared session the person can reach, in every team (FOL-688): needs no project.
   if (verb === "shared" && positional[1] === "all") return sharedCmd(["all"], pf, { ...sharedDeps, ws: "" });
-  const ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
-  if (!ws) throw new Error("which project? `--to <project>` (or run it in the project's folder)");
+  // `--to "$PROJECT"` with nothing in it is a missing target, not a wish for any project (Codex).
+  if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("which project? `--to <project>` has no name after it");
+  let ws = typeof flags.to === "string" ? flags.to : (layout?.kind === "empty" ? null : takeWorkspace([], layout)) ?? savedDefault(flags);
+  // No project named, saved or worked in (FOL-528): the organization's only one; else the one that holds the session
+  // named; else, for the list, every project.
+  /** @type {string[]} */
+  let every = [];
+  let exact = false; // the id was found whole among the projects: used as it is, never matched again
+  if (!ws) {
+    const names = await projectNames(url, flags);
+    const said = `${names.slice(0, 10).map((n) => plainText(n)).join(", ")}${names.length > 10 ? ` and ${names.length - 10} more` : ""}`;
+    if (!names.length) throw new Error("this organization has no project yet — `foldrun code` makes the first one");
+    const seeks = (verb === "send" || verb === "messages" || verb === "ls") && context && !peerRef(context);
+    if (names.length === 1) ws = names[0];
+    else if (seeks) {
+      const list = (/** @type {string[]} */ l) => l.map((n) => plainText(n)).join(", ");
+      const { found, unread, unsure } = await sessionProjects(url, flags, context, names);
+      if (found.length > 1) throw new Error(`${plainText(context)} is in ${found.length} projects: ${list(found)} — add --to <project>`);
+      // Another project may hold it too: nothing is aimed by a guess (Codex).
+      if (unsure.length) throw new Error(`${unread.length ? `could not read ${list(unread)}` : `${list(unsure)} list${unsure.length === 1 ? "s" : ""} only the newest sessions`}, so which project holds ${plainText(context)} is not certain — add --to <project>`);
+      if (!found.length) throw new Error(`no session ${plainText(context)} is listed in this organization's projects (${said}) — give its whole id, or add --to <project>; it may also be under another sign-in (its own status line says which)`);
+      ws = found[0];
+      exact = true;
+      if (flags.json !== true) console.error(`  ${c.dim(`project ${plainText(ws)}`)}`);
+    } else if (!verb) every = names;
+    else if (verb === "send" && peerRef(context ?? "")) ws = names[0]; // a Claude Code or Codex session is on this computer: no project is read
+    else throw new Error(`which project? this organization has ${said} — add --to <project>, or set a default with \`foldrun projects use <project>\``);
+  }
   // The team the sign-in is for, to name the session by (`acme/desk`); unknown for a key from --token or the environment.
   const team = typeof pf.token === "string" || env("FOLDRUN_TOKEN") ? undefined : chosenProfile(pf)?.account;
   if (verb === "share") return shareCmd(positional.slice(1), pf, { ...sharedDeps, ws, team });
   if (verb === "shared") return sharedCmd(positional.slice(1), pf, { ...sharedDeps, ws, team });
   const base = (ctx) => `/v1/projects/${encodeURIComponent(ws)}/sessions/${encodeURIComponent(ctx)}/messages`;
   // Sessions of this project kept on this computer: the platform's list does not hold a laptop-only one (FOL-526/529).
-  const mine = () => listedConversations().filter((x) => x.ws === ws);
+  const mine = () => keptHere(url, flags).list.filter((x) => x.ws === ws);
   // An id, the start of one, or the name a session was given (FOL-529).
   const resolve = async (/** @type {string | undefined} */ ref) => {
+    if (exact && ref === context) return String(ref);
     let ids = [];
     try {
       const got = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/sessions?limit=200`);
@@ -14767,7 +14849,8 @@ async function sessionsCmd(positional, flags, layout) {
     if (flags.with !== undefined && typeof flags.with !== "string") throw new Error("--with names the other conversation: `foldrun sessions messages <conversation> --with <other>`");
     // The thread with another conversation (FOL-307), or what this one sent.
     const q = other ? `?with=${enc(other)}` : flags.sent === true ? "?sent=1" : flags.waiting === true ? "?waiting=1" : "";
-    const got = await remoteCall(url, flags, `${base(await resolve(context))}${q}`);
+    const inbox = await resolve(context);
+    const got = await remoteCall(url, flags, `${base(inbox)}${q}`);
     // An older platform ignores ?with= and ?sent=: its answer is the inbox, never shown as a thread (Codex).
     if ((other && got?.with !== other) || (flags.sent === true && got?.sent !== true)) throw new Error(`${url} does not answer ${other ? "--with" : "--sent"} yet — an older platform`);
     const messages = Array.isArray(got?.messages) ? got.messages : [];
@@ -14784,7 +14867,15 @@ async function sessionsCmd(positional, flags, layout) {
       return 0;
     }
     if (!messages.length) {
-      console.log(`\n  ${c.dim(flags.waiting === true ? `nothing waiting for ${plainText(context)}` : `nothing sent to ${plainText(context)}`)}\n`);
+      // Said when the project does not list it, and where it is if another does (FOL-528). Not an error: an outside agent's
+      // inbox is in no list (Codex).
+      const here = await sessionProjects(url, flags, inbox, [ws]);
+      let note = "";
+      if (!here.found.length && !here.unsure.length && !mine().some((x) => x.context === inbox)) {
+        const { found } = await sessionProjects(url, flags, inbox, (await projectNames(url, flags).catch(() => [])).filter((n) => n !== ws));
+        note = ` · ${plainText(ws)} lists no session by that id${found.length ? `; ${found.map((n) => plainText(n)).join(", ")} does: --to <project>` : ""}`;
+      }
+      console.log(`\n  ${c.dim(`${flags.waiting === true ? `nothing waiting for ${plainText(context)}` : `nothing sent to ${plainText(context)}`}${note}`)}\n`);
       return 0;
     }
     console.log();
@@ -14795,6 +14886,38 @@ async function sessionsCmd(positional, flags, layout) {
   if (verb) throw new Error('`foldrun sessions` lists the project\'s conversations; `foldrun sessions send <conversation> "…"`, `foldrun sessions messages <conversation> [--waiting | --sent | --with <other>]`, `foldrun sessions search <words>`, `foldrun sessions share <email>`, `foldrun sessions join <organization>/<project>`, `foldrun sessions shared [all|send|watch|pull|publish|stop]`');
   // No verb: the project's conversations, the most recently used first (FOL-236).
   const limit = typeof flags.limit === "string" && /^\d+$/.test(flags.limit) ? `?limit=${flags.limit}` : "";
+  // Several projects and none chosen: each that has any, under its name (FOL-528).
+  if (every.length) {
+    const mineHere = keptHere(url, flags);
+    const kept = mineHere.known ? mineHere.list.filter((x) => x.account) : []; // whose they are is not known with a bare key
+    const all = await everyProjectSessions(url, flags, every, limit);
+    const groups = every.map((name, i) => {
+      const seen = new Set();
+      const rows = [
+        ...(all[i]?.sessions ?? []).map((/** @type {any} */ x) => ({ context: String(x?.context ?? ""), at: x?.lastAt ?? null, about: x?.lastSummary ?? null })),
+        ...(all[i]?.registered ?? []).map((/** @type {any} */ x) => ({ context: String(x?.context ?? ""), at: x?.lastSeenAt ?? null, about: x?.name ?? null })),
+        ...kept.filter((x) => x.ws === name).map((x) => ({ context: x.context, at: x.at, about: x.name ?? null })),
+      ].filter((x) => x.context && !seen.has(x.context) && seen.add(x.context))
+        .sort((a, b) => (Date.parse(String(b.at)) || 0) - (Date.parse(String(a.at)) || 0));
+      return { project: name, sessions: rows, ...(all[i] ? {} : { unread: true }) };
+    }).filter((g) => g.sessions.length || g.unread);
+    const unread = groups.filter((g) => g.unread).map((g) => plainText(g.project));
+    if (flags.json === true) {
+      // The list alone would read as the whole of it: what is missing goes to stderr, and the exit status says so (Codex).
+      if (unread.length) console.error(`  could not read ${unread.join(", ")}: not in this list`);
+      console.log(JSON.stringify(groups.flatMap((g) => g.sessions.map((x) => ({ project: g.project, ...x }))), null, 2));
+      return unread.length ? 1 : 0;
+    }
+    console.log();
+    if (!groups.length) console.log(`  ${c.dim(`no conversations in this organization's ${every.length} projects yet`)}`);
+    for (const g of groups) {
+      console.log(`  ${c.bold(plainText(g.project))}${g.unread ? c.dim(" · could not be read") : ""}`);
+      for (const x of g.sessions.slice(0, 10)) console.log(`    ${c.white(plainText(x.context))} ${c.dim(`· ${plainText(String(x.at ?? "—")).slice(0, 16).replace("T", " ")}${x.about ? ` · ${noBidi(plainText(String(x.about))).replace(/\s+/g, " ").slice(0, 80)}` : ""}`)}`);
+      if (g.sessions.length > 10) console.log(`    ${c.dim(`and ${g.sessions.length - 10} more: --to ${plainText(g.project)}`)}`);
+    }
+    console.log(`\n  ${c.dim(ownText`foldrun sessions --to <project> shows one in full · foldrun sessions messages <id> what it was sent`)}\n`);
+    return unread.length ? 1 : 0;
+  }
   const got = await remoteCall(url, flags, `/v1/projects/${encodeURIComponent(ws)}/sessions${limit}`);
   const list = Array.isArray(got?.sessions) ? got.sessions : [];
   // A session worked on this computer alone is not on the platform: listed here, marked, never hidden (FOL-526/527).

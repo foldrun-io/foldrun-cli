@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { serve, at, raw } from "./fake-platform.ts";
+import { serve, at, raw, failing } from "./fake-platform.ts";
 
 const WS = "/v1/projects/desk";
 const ID = "c".repeat(64);
@@ -155,6 +155,150 @@ test("sessions: a wrong call says how to use it", async () => {
   s.close();
   assert.notEqual(r.code, 0);
   assert.match(r.out, /foldrun sessions send <conversation>/);
+});
+
+/** An organization with two projects: `desk` holds code-me, `shop` holds code-shop. */
+function twoProjects() {
+  const of = (context: string) => ({ sessions: [{ context, turns: 1, agent: "coder", lastAt: "2026-12-29T10:00:00.000Z", lastStatus: "completed", lastRun: "r1", startedBy: null, lastSummary: `about ${context}` }], registered: [] });
+  return serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
+    "GET /v1/projects/desk/sessions": () => of("code-me"),
+    "GET /v1/projects/shop/sessions": () => of("code-shop"),
+    "GET /v1/projects/shop/sessions/code-shop/messages": () => ({ context: "code-shop", messages: [{ ...waitingNote, workspace: "shop", context: "code-shop", text: "for the shop" }] }),
+    "GET /v1/projects/desk/sessions/code-shop/messages": () => ({ context: "code-shop", messages: [] }),
+    "GET /v1/projects/desk/sessions/code-me/messages": () => ({ context: "code-me", messages: [] }),
+    "GET /v1/projects/desk/sessions/code-nobody1/messages": () => ({ context: "code-nobody1", messages: [] }),
+    "POST /v1/projects/shop/sessions/code-shop/messages": (body) => ({ ok: true, message: { ...waitingNote, id: "sm-new", context: "code-shop", text: JSON.parse(body).text } }),
+  });
+}
+
+test("sessions with no --to: every project's, under its name; --json says which project (FOL-528)", async () => {
+  const s = await twoProjects();
+  const r = await at(s.url, "sessions");
+  const j = await at(s.url, "sessions", "--json");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /desk\n\s+code-me[^\n]*about code-me[\s\S]*shop\n\s+code-shop/);
+  assert.match(j.out, /"project": "shop",\s+"context": "code-shop"/);
+});
+
+test("sessions messages and send with no --to find the project that holds the session (FOL-528)", async () => {
+  const s = await twoProjects();
+  const m = await at(s.url, "sessions", "messages", "code-shop");
+  const w = await at(s.url, "sessions", "send", "code-shop", "hello");
+  s.close();
+  assert.equal(m.code, 0, m.out);
+  assert.match(m.out, /for the shop/);
+  assert.equal(w.code, 0, w.out);
+  assert.equal(s.seen.filter((x) => x.method === "POST").map((x) => x.url).join(), "/v1/projects/shop/sessions/code-shop/messages");
+});
+
+test("sessions: a project that cannot be read is never guessed past; --json says the list is short (FOL-528, Codex)", async () => {
+  const s = await serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
+    "GET /v1/projects/desk/sessions": () => failing(500, { error: "down" }),
+    "GET /v1/projects/shop/sessions": () => ({ sessions: [{ context: "code-shop" }], registered: [] }),
+  });
+  const send = await at(s.url, "sessions", "send", "code-sh", "hello");
+  const j = await at(s.url, "sessions", "--json");
+  s.close();
+  assert.notEqual(send.code, 0);
+  assert.match(send.out, /could not read desk, so which project holds code-sh is not certain/);
+  assert.equal(s.seen.some((x) => x.method === "POST"), false);
+  assert.equal(j.code, 1);
+  assert.match(j.out, /could not read desk/);
+});
+
+test("sessions with no --to: a project listing only its newest, or answering no list, stops a guess; the project that holds the id may itself be long (FOL-528, Codex)", async () => {
+  const whole = "code-0123456789abcdef";
+  const lists = (desk: unknown, posts: string[]) => serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
+    "GET /v1/projects/desk/sessions": () => desk,
+    "GET /v1/projects/shop/sessions": () => ({ sessions: [{ context: whole }], registered: [] }),
+    [`POST /v1/projects/shop/sessions/${whole}/messages`]: (body) => (posts.push(body), { ok: true, message: { ...waitingNote, context: whole } }),
+  });
+  for (const [desk, why] of [[{ sessions: Array.from({ length: 200 }, (_, i) => ({ context: `code-n${i}` })) }, /desk lists only the newest sessions/], [{}, /could not read desk/]] as const) {
+    const posts: string[] = [];
+    const s = await lists(desk, posts);
+    const full = await at(s.url, "sessions", "send", whole, "hello");
+    s.close();
+    assert.notEqual(full.code, 0);
+    assert.match(full.out, why);
+    assert.equal(posts.length, 0);
+  }
+  const long = await serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
+    "GET /v1/projects/desk/sessions": () => ({ sessions: [], registered: [] }),
+    "GET /v1/projects/shop/sessions": () => ({ sessions: [{ context: whole }, ...Array.from({ length: 199 }, (_, i) => ({ context: `code-n${i}` }))], registered: [] }),
+    [`GET /v1/projects/shop/sessions/${whole}/messages`]: () => ({ context: whole, messages: [] }),
+  });
+  const r = await at(long.url, "sessions", "messages", whole);
+  long.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, new RegExp(`nothing sent to ${whole}`));
+});
+
+test("sessions with no --to: a part of an id or a Claude session picks no project, so no inbox is read or claimed (FOL-528, Codex)", async () => {
+  const s = await twoProjects();
+  const part = await at(s.url, "sessions", "messages", "code-sh", "--take");
+  const peer = await at(s.url, "sessions", "messages", "claude:abcdef", "--take");
+  s.close();
+  assert.notEqual(part.code, 0);
+  assert.match(part.out, /give its whole id, or add --to <project>/);
+  assert.notEqual(peer.code, 0);
+  assert.match(peer.out, /which project\?/);
+  assert.equal(s.seen.some((x) => x.url.includes("/messages")), false);
+});
+
+test("sessions: --to with nothing in it is refused, never any project; an id found whole is used as it is (FOL-528, Codex)", async () => {
+  const one = await serve({ "GET /v1/projects": () => ({ projects: [{ name: "shop" }] }) });
+  const r = await at(one.url, "sessions", "share", "someone@example.com", "--to", "");
+  one.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /which project\?/);
+  assert.equal(one.seen.length, 0);
+  let asked = 0;
+  const s = await serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
+    "GET /v1/projects/desk/sessions": () => ({ sessions: [], registered: [] }),
+    "GET /v1/projects/shop/sessions": () => (asked++ ? { sessions: [{ context: "code-shop-extra" }], registered: [] } : { sessions: [{ context: "code-shop" }], registered: [] }),
+    "GET /v1/projects/shop/sessions/code-shop/messages": () => ({ context: "code-shop", messages: [waitingNote] }),
+  });
+  const m = await at(s.url, "sessions", "messages", "code-shop");
+  s.close();
+  assert.equal(m.code, 0, m.out);
+  assert.equal(s.seen.some((x) => x.url.includes("code-shop-extra")), false);
+});
+
+test("sessions: a long list does not prove an older session is gone (FOL-528, Codex)", async () => {
+  const s = await serve({
+    "GET /v1/projects/desk/sessions": () => ({ sessions: Array.from({ length: 200 }, (_, i) => ({ context: `code-n${i}` })), registered: [] }),
+    "GET /v1/projects/desk/sessions/code-old12345/messages": () => ({ context: "code-old12345", messages: [] }),
+  });
+  const r = await at(s.url, "sessions", "messages", "code-old12345", "--to", "desk");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /nothing sent to code-old12345/);
+});
+
+test("sessions: an id no project holds, or one of another project, is said (FOL-528)", async () => {
+  const s = await twoProjects();
+  const none = await at(s.url, "sessions", "messages", "code-nobody1");
+  const sent = await at(s.url, "sessions", "send", "code-nobody1", "hello");
+  const wrong = await at(s.url, "sessions", "messages", "code-shop", "--to", "desk");
+  const noneIn = await at(s.url, "sessions", "messages", "code-nobody1", "--to", "desk");
+  const empty = await at(s.url, "sessions", "messages", "code-me", "--to", "desk");
+  s.close();
+  assert.notEqual(none.code, 0);
+  assert.match(none.out, /no session code-nobody1 is listed in this organization's projects \(desk, shop\)/);
+  assert.notEqual(sent.code, 0);
+  assert.equal(wrong.code, 0, wrong.out);
+  assert.match(wrong.out, /nothing sent to code-shop · desk lists no session by that id; shop does: --to <project>/);
+  assert.equal(noneIn.code, 0, noneIn.out); // an outside agent's inbox is in no list
+  assert.match(noneIn.out, /nothing sent to code-nobody1 · desk lists no session by that id/);
+  assert.equal(empty.code, 0, empty.out);
+  assert.match(empty.out, /nothing sent to code-me/);
+  assert.equal(s.seen.some((x) => x.method === "POST"), false);
 });
 
 test("code --task: waiting messages are shown and NOT included unless --include-messages (--yes is not consent to read them)", async () => {
