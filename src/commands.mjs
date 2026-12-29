@@ -14650,10 +14650,11 @@ async function sessionProjects(url, flags, id, names) {
   const kept = keptHere(url, flags);
   const all = await everyProjectSessions(url, flags, names);
   const holds = (/** @type {any} */ x) => x?.context === id;
-  const found = names.filter((ws, i) => all[i]?.sessions.some(holds) || all[i]?.registered.some(holds) || (kept.known && kept.list.some((x) => x.ws === ws && x.context === id)));
+  // A local one counts only when it says it is this organization's (Codex).
+  const found = names.filter((ws, i) => all[i]?.sessions.some(holds) || all[i]?.registered.some(holds) || (kept.known && kept.list.some((x) => x.account && x.ws === ws && x.context === id)));
   const unread = names.filter((_, i) => !all[i]);
   const full = names.filter((_, i) => (all[i]?.sessions.length ?? 0) >= 200 || (all[i]?.registered.length ?? 0) >= 200);
-  return { found, unread, unsure: [...unread, ...full] };
+  return { found, unread: unread.filter((n) => !found.includes(n)), unsure: [...unread, ...full].filter((n) => !found.includes(n)) };
 }
 
 async function sessionsCmd(positional, flags, layout) {
@@ -14701,8 +14702,8 @@ async function sessionsCmd(positional, flags, layout) {
       const list = (/** @type {string[]} */ l) => l.map((n) => plainText(n)).join(", ");
       const { found, unread, unsure } = await sessionProjects(url, flags, context, names);
       if (found.length > 1) throw new Error(`${plainText(context)} is in ${found.length} projects: ${list(found)} — add --to <project>`);
-      // Another project may hold it too: nothing is aimed by a guess (Codex). An id foldrun code made is one of a kind.
-      if (unsure.length && !(found.length && /^code-[0-9a-f]{16,}$/.test(context))) throw new Error(`${unread.length ? `could not read ${list(unread)}` : `${list(unsure)} list${unsure.length === 1 ? "s" : ""} only the newest sessions`}, so which project holds ${plainText(context)} is not certain — add --to <project>`);
+      // Another project may hold it too: nothing is aimed by a guess (Codex).
+      if (unsure.length) throw new Error(`${unread.length ? `could not read ${list(unread)}` : `${list(unsure)} list${unsure.length === 1 ? "s" : ""} only the newest sessions`}, so which project holds ${plainText(context)} is not certain — add --to <project>`);
       if (!found.length) throw new Error(`no session ${plainText(context)} is listed in this organization's projects (${said}) — give its whole id, or add --to <project>; it may also be under another sign-in (its own status line says which)`);
       ws = found[0];
       if (flags.json !== true) console.error(`  ${c.dim(`project ${plainText(ws)}`)}`);
@@ -14841,7 +14842,8 @@ async function sessionsCmd(positional, flags, layout) {
     if (flags.with !== undefined && typeof flags.with !== "string") throw new Error("--with names the other conversation: `foldrun sessions messages <conversation> --with <other>`");
     // The thread with another conversation (FOL-307), or what this one sent.
     const q = other ? `?with=${enc(other)}` : flags.sent === true ? "?sent=1" : flags.waiting === true ? "?waiting=1" : "";
-    const got = await remoteCall(url, flags, `${base(await resolve(context))}${q}`);
+    const inbox = await resolve(context);
+    const got = await remoteCall(url, flags, `${base(inbox)}${q}`);
     // An older platform ignores ?with= and ?sent=: its answer is the inbox, never shown as a thread (Codex).
     if ((other && got?.with !== other) || (flags.sent === true && got?.sent !== true)) throw new Error(`${url} does not answer ${other ? "--with" : "--sent"} yet — an older platform`);
     const messages = Array.isArray(got?.messages) ? got.messages : [];
@@ -14860,11 +14862,10 @@ async function sessionsCmd(positional, flags, layout) {
     if (!messages.length) {
       // Said when the project does not list it, and where it is if another does (FOL-528). Not an error: an outside agent's
       // inbox is in no list (Codex).
-      const id = await resolve(context);
-      const here = await sessionProjects(url, flags, id, [ws]);
+      const here = await sessionProjects(url, flags, inbox, [ws]);
       let note = "";
-      if (!here.found.length && !here.unsure.length && !mine().some((x) => x.context === id)) {
-        const { found } = await sessionProjects(url, flags, id, (await projectNames(url, flags).catch(() => [])).filter((n) => n !== ws));
+      if (!here.found.length && !here.unsure.length && !mine().some((x) => x.context === inbox)) {
+        const { found } = await sessionProjects(url, flags, inbox, (await projectNames(url, flags).catch(() => [])).filter((n) => n !== ws));
         note = ` · ${plainText(ws)} lists no session by that id${found.length ? `; ${found.map((n) => plainText(n)).join(", ")} does: --to <project>` : ""}`;
       }
       console.log(`\n  ${c.dim(`${flags.waiting === true ? `nothing waiting for ${plainText(context)}` : `nothing sent to ${plainText(context)}`}${note}`)}\n`);
@@ -14881,7 +14882,7 @@ async function sessionsCmd(positional, flags, layout) {
   // Several projects and none chosen: each that has any, under its name (FOL-528).
   if (every.length) {
     const mineHere = keptHere(url, flags);
-    const kept = mineHere.known ? mineHere.list : []; // whose they are is not known with a bare key
+    const kept = mineHere.known ? mineHere.list.filter((x) => x.account) : []; // whose they are is not known with a bare key
     const all = await everyProjectSessions(url, flags, every, limit);
     const groups = every.map((name, i) => {
       const seen = new Set();

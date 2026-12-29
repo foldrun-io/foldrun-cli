@@ -209,7 +209,7 @@ test("sessions: a project that cannot be read is never guessed past; --json says
   assert.match(j.out, /could not read desk/);
 });
 
-test("sessions with no --to: a project listing only its newest, or answering no list, stops a guess; one whole id does not (FOL-528, Codex)", async () => {
+test("sessions with no --to: a project listing only its newest, or answering no list, stops a guess; the project that holds the id may itself be long (FOL-528, Codex)", async () => {
   const whole = "code-0123456789abcdef";
   const lists = (desk: unknown, posts: string[]) => serve({
     "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
@@ -220,14 +220,22 @@ test("sessions with no --to: a project listing only its newest, or answering no 
   for (const [desk, why] of [[{ sessions: Array.from({ length: 200 }, (_, i) => ({ context: `code-n${i}` })) }, /desk lists only the newest sessions/], [{}, /could not read desk/]] as const) {
     const posts: string[] = [];
     const s = await lists(desk, posts);
-    const part = await at(s.url, "sessions", "send", "code-0123", "hello");
     const full = await at(s.url, "sessions", "send", whole, "hello");
     s.close();
-    assert.notEqual(part.code, 0);
-    assert.match(part.out, why);
-    assert.equal(full.code, 0, full.out);
-    assert.equal(posts.length, 1);
+    assert.notEqual(full.code, 0);
+    assert.match(full.out, why);
+    assert.equal(posts.length, 0);
   }
+  const long = await serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "desk" }, { name: "shop" }] }),
+    "GET /v1/projects/desk/sessions": () => ({ sessions: [], registered: [] }),
+    "GET /v1/projects/shop/sessions": () => ({ sessions: [{ context: whole }, ...Array.from({ length: 199 }, (_, i) => ({ context: `code-n${i}` }))], registered: [] }),
+    [`GET /v1/projects/shop/sessions/${whole}/messages`]: () => ({ context: whole, messages: [] }),
+  });
+  const r = await at(long.url, "sessions", "messages", whole);
+  long.close();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, new RegExp(`nothing sent to ${whole}`));
 });
 
 test("sessions with no --to: a part of an id or a Claude session picks no project, so no inbox is read or claimed (FOL-528, Codex)", async () => {
