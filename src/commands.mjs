@@ -45995,7 +45995,7 @@ async function generateHere(format, sources, flags) {
   const [source] = sources;
   if (!format || sources.length !== 1) throw new Error("foldrun generate <format> <file> --here [--as <file>] [--template <name>] [--replace]");
   if (flags.to !== undefined || flags.from !== undefined) throw new Error("--here saves the file in this folder: leave out --to and --from");
-  if (format === "zip") throw new Error("a .zip of files on this computer is made here for free: use zip or tar");
+  if (["zip", "tar", "gz"].includes(format)) throw new Error(`a .${format} of files on this computer is made here for free: use zip, tar or gzip`);
   if (flags.as !== undefined && (typeof flags.as !== "string" || !flags.as.trim())) throw new Error("--as needs a filename, e.g. --as talk.pptx");
   const { generateName, generateSource } = await import("@foldrun/core/generate-source");
   const out = path.resolve(flags.as ?? `${path.parse(source).name}.${format}`);
@@ -46083,7 +46083,7 @@ async function fileCredits(base, usd) {
 /** @param {string[]} positional @param {Record<string,any>} flags @param {any} layout */
 async function generateCmd([format, ...sources], flags, layout) {
   if (flags.here === true) return generateHere(format, sources, flags);
-  if (!format || (flags.from !== undefined ? typeof flags.from !== "string" || sources.length : !sources.length || (format !== "zip" && sources.length !== 1)))
+  if (!format || (flags.from !== undefined ? typeof flags.from !== "string" || sources.length : !sources.length || (!["zip", "tar"].includes(format) && sources.length !== 1)))
     throw new Error("foldrun generate <format> <file>... --to <project> (or --from <storage-path> instead of local files)");
   if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim()))
     throw new Error("--to requires a project name.");
@@ -46098,7 +46098,7 @@ async function generateCmd([format, ...sources], flags, layout) {
   else {
     if (sources.length > 100 || sources.reduce((n,f) => n + fs.statSync(f.replace(/(\.html?)#[\w-]+$/i, "$1")).size, 0) > 4*1024*1024)
       throw new Error("Generate accepts up to 100 files and a 4 MiB JSON request.");
-    if (format === "zip") body.files = sources.map(f => ({name:path.basename(f),base64:fs.readFileSync(f,"base64")}));
+    if (["zip", "tar", "gz"].includes(format)) body.files = sources.map(f => ({name:path.basename(f),base64:fs.readFileSync(f,"base64")}));
     else {
       const { generateSource } = await import("@foldrun/core/generate-source");
       // A spec, a page or a drawing goes with its pictures; anything else is text.
