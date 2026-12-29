@@ -1109,7 +1109,7 @@ model already knows:
 | Jina | `data[]` | `title, url, description, content, publishedTime` | title · url · snippet · date |
 | Firecrawl | `data.web[]` | `title, url, description` | title · url · snippet |
 | Perplexity | `results[]` | `title, url, snippet, date, last_updated` | title · url · snippet · date |
-| Linkup | `results[]` | `name, url, content, type` | title · url · snippet |
+| Linkup | `results[]` | `name, url, content, publishedAt, type` | title · url · snippet · date |
 | Serper | `organic[]` | `title, link, snippet, date, position` | title · url · snippet · date |
 | SerpApi | `organic_results[]` | `title, link, snippet, date, position` | title · url · snippet · date |
 | DataForSEO | `tasks[0].result[0].items[]` where `type: organic` | `title, url, description, rank_group` | title · url · snippet |
@@ -1157,7 +1157,7 @@ web:
 | `plain` | ours | the page, by one plain request and nothing after it | 1, or up to 20 with `urls=` | — |
 | `jina` | reader | clean markdown, text or html | 1 | **optional** — 20 a minute without one |
 | `firecrawl` | reader | main-content markdown or html, boilerplate stripped | 1 | `FIRECRAWL_API_KEY` |
-| `exa` | extract | text, from Exa's own cache unless told to fetch fresh — the tool tells it | up to 100 | `EXA_API_KEY` |
+| `exa` | extract | text, fetched fresh; Exa's cached copy when the live fetch fails | up to 100 | `EXA_API_KEY` |
 | `tavily` | extract | markdown or text, failures listed beside successes | up to 20 | `TAVILY_API_KEY` |
 | `parallel` | extract | full-page markdown; handles JavaScript pages and PDFs | up to 20 | `PARALLEL_API_KEY` |
 | `zyte` | **unblocker** | the page rendered in a real browser behind a proxy pool; pays per success | 1 | `ZYTE_API_KEY_BASIC` |
@@ -1172,7 +1172,8 @@ Two of these need a word. **Zyte** authenticates with HTTP basic auth, and
 the egress proxy fills a placeholder verbatim, so its vault entry holds the
 encoded form: `printf 'KEY:' | base64`, stored as `ZYTE_API_KEY_BASIC`.
 **Exa** serves a fetch from its own index by default; a fetch is expected to
-be live, so the tool asks for the page as it is now (`maxAgeHours: 0`).
+be live, so the tool asks for the page as it is now (`maxAgeHours: 0`). When that
+live fetch fails, Exa answers with its latest cached copy, whatever its age.
 
 What each hands back, and what the tool turns it into:
 
@@ -1354,14 +1355,14 @@ web:
 | `vendor_session:` | browserbase | steel | hyperbrowser | browserless | brightdata | zenrows |
 |---|---|---|---|---|---|---|
 | `proxy: true` | `proxies` | `useProxy` | `useProxy` | `proxy=residential` | always on | always on |
-| `proxy.country` · `state` · `city` | ✓ ✓ ✓ | ✓ ✓ ✓ | ✓ ✓ ✓ | ✓ — ✓ | ✓ — — (user name) | ✓ — — |
+| `proxy.country` · `state` · `city` | ✓ ✓ ✓ | ✓ ✓ ✓ (country required) | ✓ ✓ ✓ | ✓ — ✓ | ✓ — — (user name) | ✓ — — |
 | `proxy.own` | `external` | `proxyUrl` | `proxyServer` (Enterprise) | `externalProxyServer` (paid) | — | — |
 | `captcha` | `solveCaptchas` (on by default) | `solveCaptcha` | `solveCaptchas` | `solveCaptchas` | `Captcha.setAutoSolve` | — |
-| `stealth` | `verified` (Scale) | humanized input | `useStealth` | the `/stealth` route | built in | built in |
-| `region` | us-west-2 · us-east-1 · eu-central-1 · ap-southeast-1 | — | us · us-central · us-west · us-east · asia-south · europe-west | sfo · lon · ams | — | — |
-| `timeout` | 60s–6h | 15s–24h | 1m–12h | the connection's | — (5 min idle, 60 max) | 1m–15m |
+| `stealth` | `verified` (Scale) | `stealth` (verified accounts) | `useStealth` | the `/stealth` route | built in | built in |
+| `region` | us-west-2 · us-east-1 · eu-central-1 · ap-southeast-1 | us-east · us-west · us-central · eu-west · eu-central · ap-northeast · ap-southeast · sa-east | us · us-central · us-west · us-east · asia-south · europe-west | sfo · lon · ams | — | — |
+| `timeout` | 60s–6h | 15s–24h | 1m–24h | the connection's, up to 60m | — (5 min idle, 60 max) | 1m–15m |
 | `keep` | a context | a profile | a profile | — | — | — |
-| `record` | `recordSession` (on by default) | — | `enableWebRecording` | — | — | — |
+| `record` | `recordSession` (on by default) | `recording` (on by default) | `enableWebRecording` | — | — | — |
 | `block` | ads | ads | ads · trackers · cookies | ads | ads · cookies | — |
 | `options` | into the request | into the request | into the request | query parameters | — | query parameters |
 

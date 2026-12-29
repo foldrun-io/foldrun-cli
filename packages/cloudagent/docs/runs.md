@@ -415,7 +415,7 @@ Three tabs that never mix:
 | tab | what is in it |
 |---|---|
 | **For me** | assigned to you: you are named in the flow's `approvers:`, you own the flow or agent (`owner:`, down to the project's and the organization's), or you asked for the proposal |
-| **Started by me** | runs you started: one that failed or ended BLOCKED or BAD in the last week, a gate on one (someone else must decide it — your own approval is refused), a question one is asking |
+| **Started by me** | runs you started: one that failed or ended BLOCKED or BAD in the last week, a gate on one (someone else must decide it — your own approval is refused; while you are the organization's only member it is yours to decide, and it is under **For me**), a question one is asking |
 | **Organization** | everything else waiting in your projects, for whoever picks it up — a gate anyone may decide, an issue nobody owns |
 
 Nothing is kept in it: each item is read from where it lives and leaves on
@@ -456,7 +456,8 @@ but skip the third one" is an instruction the publisher reads.
 its gates, or `admins` for anyone at admin or above; unset, anyone who can
 run the project can answer. On top of that, and whatever the list says,
 **nobody approves a run they started themselves** — a gate exists so a second
-person looks. Rejecting your own run is always allowed. An `ask:` step is a
+person looks (the organization's only member has no second person, so they
+approve their own). Rejecting your own run is always allowed. An `ask:` step is a
 question, not a sign-off, so whoever started the run may answer it, unless
 `approvers:` leaves them out. An API key carries a
 role but no address, so a key is not caught by the self-approval rule and

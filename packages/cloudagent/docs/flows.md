@@ -944,7 +944,10 @@ gate exists so a second person looks, and a run someone kicked off and then
 waved through is a gate that never happened. Rejecting your own run is
 always allowed — stopping something needs no second opinion. An `ask:` step
 is a question, not a sign-off, so the person who started the run may answer
-it, unless `approvers:` leaves them out. When one step both asks and needs
+it, unless `approvers:` leaves them out. **Working alone?** While you are your
+organization's only member there is no second person, so you approve the runs
+you start yourself; an `approvers:` list still holds. The rule is back the
+moment someone joins. When one step both asks and needs
 approval, it stays a second person's. An API key
 carries a role but no address, so a key passes this rule and only an
 `approvers:` list constrains it.
