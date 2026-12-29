@@ -251,6 +251,23 @@ test("sessions with no --to: a project listing only its newest, or answering no 
   assert.match(r.out, /nothing waiting for code-shop/);
 });
 
+test("sessions messages --take: a part that fits several sessions, or a Claude session with several projects, reads no inbox (FOL-528, Codex)", async () => {
+  const one = await serve({
+    "GET /v1/projects": () => ({ projects: [{ name: "shop" }] }),
+    "GET /v1/projects/shop/sessions": () => ({ sessions: [{ context: "code-shop1" }, { context: "code-shop2" }], registered: [] }),
+  });
+  const r = await at(one.url, "sessions", "messages", "code-sh", "--take");
+  one.close();
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /matches several sessions/);
+  const two = await twoProjects();
+  const p = await at(two.url, "sessions", "messages", "claude:abcdef", "--take");
+  two.close();
+  assert.notEqual(p.code, 0);
+  assert.match(p.out, /which project\?/);
+  assert.equal([...one.seen, ...two.seen].some((x) => x.url.includes("/messages")), false);
+});
+
 test("sessions: a long list does not prove an older session is gone (FOL-528, Codex)", async () => {
   const s = await serve({
     "GET /v1/projects/desk/sessions": () => ({ sessions: Array.from({ length: 200 }, (_, i) => ({ context: `code-n${i}` })), registered: [] }),

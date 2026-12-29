@@ -14691,6 +14691,7 @@ async function sessionsCmd(positional, flags, layout) {
   let context = positional[1];
   // The project's shared session (FOL-550): share, join, shared — choices of this command, not commands of their own.
   const pf = pinnedFlags(flags);
+  flags = pf; // one sign-in from finding the project to the last send, whatever `foldrun use` does meanwhile (Codex)
   // What reaches the platform as one sign-in: another team's (a joined session, FOL-689) gets its own.
   const flagDeps = (/** @type {any} */ f) => ({ openStream: sharedStream(url, f), ensureCoder: (/** @type {string} */ w) => ensureCodeAgent(url, f, w, "coder") });
   const sharedDeps = { url, remoteCall, remoteBytes, packFolder, pushPacked, c, plainText, ...flagDeps(pf), depsFor: flagDeps, teamFlags: (/** @type {string} */ team, /** @type {any} */ f) => teamFlags(url, f, team) };
@@ -14711,7 +14712,8 @@ async function sessionsCmd(positional, flags, layout) {
       ws = names[0];
       // The start of an id or a name here, made whole; one the project does not list is used as typed.
       const { found } = seeks ? await sessionProjects(url, flags, context, names) : { found: [] };
-      if (found[0]?.id) context = found[0].id;
+      if (found[0] && !found[0].id) throw new Error(`"${plainText(context)}" matches several sessions — give more of the id: \`foldrun sessions\` lists them`);
+      if (found[0]) context = found[0].id;
     } else if (seeks) {
       const { found, unread, unsure } = await sessionProjects(url, flags, context, names);
       const list = (/** @type {string[]} */ l) => l.map((n) => plainText(n)).join(", ");
@@ -14726,7 +14728,7 @@ async function sessionsCmd(positional, flags, layout) {
       context = found[0].id;
       if (flags.json !== true) console.error(`  ${c.dim(`project ${plainText(ws)}`)}`);
     } else if (!verb) every = names;
-    else if (peerRef(context ?? "")) ws = names[0]; // a Claude Code or Codex session is on this computer: no project is read
+    else if (verb === "send" && peerRef(context ?? "")) ws = names[0]; // a Claude Code or Codex session is on this computer: no project is read
     else throw new Error(`which project? this organization has ${said} — add --to <project>, or set a default with \`foldrun projects use <project>\``);
   }
   // The team the sign-in is for, to name the session by (`acme/desk`); unknown for a key from --token or the environment.
