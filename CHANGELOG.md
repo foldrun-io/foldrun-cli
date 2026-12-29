@@ -20,6 +20,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [88.1.3] — 2026-12-29
+
+- fix(deps): node-forge 1.4.4 -> 1.5.0 (CVE-2026-159117, CVE-2026-161164) ([2a95934](https://github.com/foldrun-io/foldrun-cli/commit/2a95934))
+
+### Docs
+
+- the bundled copy follows foldrun-docs (approve alone, web vendors) ([2ab1f32](https://github.com/foldrun-io/foldrun-cli/commit/2ab1f32))
+
+### fix
+
+- /usage says what the plan's credits pay for everything but Claude [skip ci] ([364cd14](https://github.com/foldrun-io/foldrun-cli/commit/364cd14))
+
 ## [88.1.2] — 2026-12-28
 
 - build(deps): bump js-yaml from 3.15.2 to 4.3.3 ([737e71e](https://github.com/foldrun-io/foldrun-cli/commit/737e71e))
