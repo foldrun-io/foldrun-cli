@@ -454,7 +454,7 @@ test("a server tool the gateway ran is labelled by its name, and shows its query
   assert.equal(serverToolLabel("docs_read"), "Read docs", "FOL-303: the gateway's library docs");
   assert.equal(serverToolLabel("notes_lookup"), "Notes lookup", "any other tool name: capitalised, underscores as spaces");
   assert.equal(serverToolLabel("code_review"), "Review");
-  assert.equal(serverToolLabel("code_execution"), "Code execution", "not every other name is a search");
+  assert.equal(serverToolLabel("code_execution"), "Run", "not every other name is a search");
   assert.equal(serverToolLabel(undefined), "Search the web", "no name at all: as before");
   assert.equal(serverToolSubject("web_search", { query: "node 22 release", url: "https://x" }), "node 22 release");
   assert.equal(serverToolSubject("web_fetch", { url: "https://example.com/a", query: "q" }), "https://example.com/a");
