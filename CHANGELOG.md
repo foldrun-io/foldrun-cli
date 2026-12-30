@@ -20,6 +20,16 @@ edited by a person.
 
 <!-- releases -->
 
+## [89.2.0] — 2026-12-30
+
+### deps
+
+- @foldrun/core 102.2.0 ([2d22822](https://github.com/foldrun-io/foldrun-cli/commit/2d22822))
+
+### report
+
+- a try that failed because of us says it was not charged; docs synced (FOL-662) ([762b7f8](https://github.com/foldrun-io/foldrun-cli/commit/762b7f8))
+
 ## [89.1.0] — 2026-12-30
 
 - A killed cloud job gives back its last words (FOL-371); -p --yes covers a sub-agent that changes files (FOL-738) ([5fdb8b2](https://github.com/foldrun-io/foldrun-cli/commit/5fdb8b2))
