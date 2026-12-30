@@ -40864,10 +40864,17 @@ async function billingVerbCmd(positional, flags) {
     if (sub !== "set") throw new Error("`foldrun billing details` shows them; `details set --name … --abn … --address … --email …` changes them");
     // --clear-address / --clear-email / --clear-abn: the PUT replaces the
     // details whole, so a field left out of it is gone.
-    for (const k of ["address", "email", "abn"]) {
+    for (const k of ["address", "email", "abn", "national-id", "economic-code"]) {
       if (flags[`clear-${k}`] === true && typeof flags[k] === "string") throw new Error(`--${k} or --clear-${k}, not both`);
     }
     if (flags.buyer !== undefined && flags.buyer !== "person" && flags.buyer !== "company") throw new Error("--buyer person or --buyer company");
+    // An ABN is Australian and a national ID Iranian: one buyer has one of them.
+    const iranian = ["buyer", "national-id", "economic-code"].filter((k) => typeof flags[k] === "string");
+    if (typeof flags.abn === "string" && iranian.length) throw new Error(`--abn or --${iranian[0]}, not both`);
+    // The two go together: a company has both, and with no national ID there is no Iranian buyer.
+    const clearsBuyer = flags["clear-national-id"] === true;
+    if (clearsBuyer && iranian.length) throw new Error(`--clear-national-id or --${iranian[0]}, not both`);
+    if (flags["clear-economic-code"] === true && !clearsBuyer && (flags.buyer ?? d?.buyerType) === "company") throw new Error("a company's invoice needs its economic code — --buyer person, or --clear-national-id to take both off");
     let address = flags["clear-address"] === true ? undefined : d?.address;
     if (typeof flags.address === "string") {
       // line1[, line2], city, state, postcode, country — the last part is the
@@ -40886,9 +40893,9 @@ async function billingVerbCmd(positional, flags) {
       if (!address) throw new Error("--postcode goes with an address: --address \"line1, city, IR\"");
       address = { ...address, postcode: flags.postcode };
     }
-    // An ABN is Australian and a national ID Iranian: naming one drops the other.
+    // Naming the one kind of number drops the other kind.
     const text = (k, was) => (typeof flags[k] === "string" ? flags[k] : was);
-    const iran = typeof flags.abn !== "string" && (typeof flags.buyer === "string" || typeof flags["national-id"] === "string" || typeof flags["economic-code"] === "string" || Boolean(d?.buyerType));
+    const iran = typeof flags.abn !== "string" && !clearsBuyer && (iranian.length > 0 || Boolean(d?.buyerType));
     const buyerType = iran ? text("buyer", d?.buyerType) : undefined;
     const sameBuyer = buyerType === d?.buyerType;
     const buyer = iran
@@ -43493,8 +43500,10 @@ async function billingPlansCmd(verb, arg, flags) {
     const pay = w?.stripe === false ? w.tomanTopUp?.pay : null;
     if (pay) {
       const toman = Math.ceil((Math.round(amount * 100) * pay.tomanPerUsd) / 100);
+      // Said before the order is made: the order holds this price, and paying it is the person's yes.
+      console.log(`\n  ${usd(amount)} is ${c.bold(`${toman.toLocaleString("en-US")} Toman`)} today`);
       const made = await remoteCall(url, flags, "/v1/billing/toman", { method: "POST", body: JSON.stringify({ usd: amount, toman }) });
-      return follow(made.url, `a ${usd(amount)} top-up (${toman.toLocaleString("en-US")} Toman)`, "the bank");
+      return follow(made.url, `a ${usd(amount)} top-up`, "the bank");
     }
     const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/checkout", { method: "POST", body: JSON.stringify({ usd: amount }) }), "a top-up");
     return follow(r.url, `a ${usd(amount)} top-up`);

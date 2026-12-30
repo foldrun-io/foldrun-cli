@@ -589,5 +589,12 @@ test("billing details set writes an Iranian buyer, and an ABN takes its place", 
   await at(s.url, "billing", "details", "set", "--abn", "51824753556");
   assert.equal(details.nationalId, undefined);
   assert.equal(details.abn, "51824753556");
+  const both = await at(s.url, "billing", "details", "set", "--abn", "51824753556", "--national-id", "10101234567");
+  assert.equal(both.code, 1);
+  assert.match(both.out, /--abn or --national-id, not both/);
+  await at(s.url, "billing", "details", "set", "--buyer", "company", "--national-id", "10101234567", "--economic-code", "411111111111");
+  assert.equal((await at(s.url, "billing", "details", "set", "--clear-economic-code")).code, 1, "never a success that kept it");
+  assert.equal((await at(s.url, "billing", "details", "set", "--clear-national-id")).code, 0);
+  assert.deepEqual([details.buyerType, details.nationalId, details.economicCode], [undefined, undefined, undefined]);
   s.close();
 });
