@@ -18096,6 +18096,10 @@ export function stepFailureLines(step) {
   const failed = (Array.isArray(step?.tries) ? step.tries : []).map((t, i) => (t?.failure?.kind ? { kind: t.failure.kind, line: `try ${i + 1}: ${t.failure.kind}` } : null)).filter(Boolean);
   // A lone failed try only when it adds something: no step failure, or another kind.
   if (failed.length > 1 || (failed.length === 1 && (!f?.kind || failed[0].kind !== f.kind))) out.push(failed.map((t) => t.line).join(" · "));
+  // The platform's own failure, not the work's: on the record, off the bill (FOL-662).
+  for (const [i, t] of (Array.isArray(step?.tries) ? step.tries : []).entries()) {
+    if (t?.ours && (t.status === "failed" || t.status === "lost")) out.push(`try ${i + 1}: not charged — it failed because of us`);
+  }
   return out;
 }
 

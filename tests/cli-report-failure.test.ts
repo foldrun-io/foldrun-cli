@@ -63,3 +63,8 @@ test("the failed step's red line is its own reason, not an earlier try's error (
   assert.doesNotMatch(r.out, /the model stream ended early/);
   assert.match(r.out, /try 1: model/);
 });
+
+test("stepFailureLines: a try that failed because of us says it was not charged, on a step that recovered too (FOL-662)", () => {
+  const tries = [{ n: 1, status: "failed", ours: "pod_gone" }, { n: 2, status: "completed" }];
+  assert.deepEqual(stepFailureLines({ status: "completed", tries }), ["try 1: not charged — it failed because of us"]);
+});
