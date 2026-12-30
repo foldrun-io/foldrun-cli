@@ -40526,6 +40526,10 @@ async function usageMetersCmd(flags) {
     const over = storageNote + podNote;
     console.log(`  ${pad(names[m.meter] ?? m.meter, 26)} ${pad(q, 18)} ${pad(rate, 34)} ${c.bold(creditsText(m.credits))} credits${over}`);
   }
+  // The rates are the standard ones; without this line hours × rate does not make the credits (FOL-587).
+  if (cr?.wallet?.subscription && typeof cr.wallet.otherRate === "number" && cr.wallet.otherRate !== 1) {
+    console.log(`  ${c.dim(`top-ups pay these rates; subscription credits pay ${figureOf(cr.wallet.otherRate)} times them`)}`);
+  }
   const fee = u.compute?.planFee;
   if (fee) console.log(`  ${pad("plan fee", 26)} ${c.dim(fee.label)}  ${fmtUsd(Number(fee.usd), 2)} for ${creditsText(fee.includedCredits)} credits`);
   const sizes = u.compute?.bySize ?? [];

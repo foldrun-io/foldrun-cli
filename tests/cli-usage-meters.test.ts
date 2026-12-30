@@ -62,6 +62,17 @@ test("usage meters: credits, each meter with quantity, rate and credits, the pla
   assert.match(r.out, /the ledger charged 88\.4 credits/);
 });
 
+test("usage meters: a subscriber is told what subscription credits pay, others are not (FOL-587)", async () => {
+  const wallet = { leftCredits: 1191, subscription: { leftCredits: 991, ofCredits: 1000, endsAt: "2027-01-29T00:00:00.000Z" }, topUp: { leftCredits: 200, nextEndsAt: null, nextEndsCredits: 0 }, week: null, claudeDiscount: 10, otherRate: 1.8, paidFrom: "subscription", limitReached: null };
+  for (const [w, said] of [[wallet, true], [{ ...wallet, otherRate: 1 }, false], [{ ...wallet, subscription: null, paidFrom: "top_up" }, false]] as const) {
+    const s = await serve({ "/v1/organization/usage": () => ({ ...USAGE, credits: { ...USAGE.credits, wallet: w } }) });
+    const r = await at(s.url, "usage", "meters");
+    s.close();
+    assert.equal(r.code, 0, r.out);
+    assert.equal(/top-ups pay these rates; subscription credits pay 1\.8 times them/.test(r.out), said);
+  }
+});
+
 test("usage meters --since/--until become the API's from and to", async () => {
   const s = await serve({ "/v1/organization/usage": () => USAGE });
   const r = await at(s.url, "usage", "meters", "--since", "2026-10-01", "--until", "2026-10-31");
