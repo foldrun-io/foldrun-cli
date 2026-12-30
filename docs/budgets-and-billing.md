@@ -500,6 +500,11 @@ within about half a minute.
 
 ## What a credit buys
 
+If a try fails because of us, the run page says **Not charged: this try failed because of us.**
+We return any model or tool charges we can trace to that try to the credits
+that paid for them. The original expiry dates still apply. Other tries are
+charged as usual.
+
 Six meters, at the platform's rates. Every charge is recorded in **two
 halves** — what the models cost and what the platform under them cost — and
 the Usage page, the statement and its CSV all show them apart. They are
@@ -690,8 +695,8 @@ thing as JSON.
 Inside one run, each agent has its own money too (4 Dec 2026): on the run's
 page, in `foldrun report <run-id>`, and as `estimatedUsd` and `chargedUsd` on
 each entry of `steps` (one per agent) in `GET /v1/projects/<ws>/runs/<id>`. An agent's estimate is its own
-calls to foldrun's models and tools as the door metered them (every retry,
-and the attempt still going) plus its share of the run's compute; once the
+calls to foldrun's models and tools (including the attempt still going,
+excluding tries marked **Not charged**) plus its share of the run's compute; once the
 run is settled, its charge is its calls' share of each "foldrun's models"
 line (a waived line adds nothing) and its
 share of the run's own line. So "where did this run's money go" — the
