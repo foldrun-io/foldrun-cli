@@ -267,6 +267,8 @@ for (const [tool, input] of [["todo_write", { todos: [{ content: "MARKTODO", sta
       await until("the call's result", () => result() !== undefined);
       assert.equal(result().is_error, true);
       assert.match(JSON.stringify(result().content), /only writes the summary/);
+      // The turn goes on with that answer; the prompt is back before /quit is typed.
+      await k.t.until(/conversation shortened/, at, 30_000);
       k.t.send("/quit\r");
       assert.equal(await k.t.done, 0);
     } finally {
