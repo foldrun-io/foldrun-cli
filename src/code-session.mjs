@@ -2243,3 +2243,45 @@ export function newlineKeys(data) {
   }
   return Buffer.from(parts.join("\u0005\\\r"), "latin1");
 }
+
+/**
+ * A file tool's refusal the agent goes on from by itself (FOL-355): not read yet, changed since, the text to replace
+ * not found or found twice. Nothing failed, so it is a quiet note under the call, never a red \u2717. Null: a real failure.
+ * @param {string} said
+ */
+export function routineRefusal(said) {
+  if (/has not been read in this session \u2014 Read it first/.test(said)) return "not read yet: it reads the file first";
+  if (/ changed on disk since it was read/.test(said)) return "changed since it was read: it reads the file again";
+  if (/old_string was not found.* \u2014 /s.test(said)) return "that text is not in the file: nothing was changed";
+  if (/old_string occurs \d+ times.* \u2014 /s.test(said)) return "that text is there more than once: nothing was changed";
+  return null;
+}
+
+/**
+ * The person's own Anthropic settings in this shell, by name (FOL-512): this tool signs in with the platform and uses
+ * none of them. Names only, never a value.
+ * @param {Record<string, string | undefined>} env
+ */
+export const unusedAnthropicVars = (env) => ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_PROFILE"].filter((k) => env[k]);
+
+/**
+ * Why files were not sent, for the agent too (FOL-522): it reads the error alone, and with no names it had to look for
+ * the places by itself. Where and which rule, never the text found.
+ * @param {{ file: string, line?: number, rule: string }[]} findings
+ */
+export function secretPlaces(findings) {
+  const shown = findings.slice(0, 20).map((f) => `${f.file.replace(/\p{C}/gu, " ")}${f.line ? `:${f.line}` : ""} (${f.rule})`);
+  return `${shown.join(", ")}${findings.length > 20 ? `, and ${findings.length - 20} more` : ""}`;
+}
+
+/**
+ * What a cloud job that failed left behind (FOL-371): the work it saved is said with the failure, or it is lost to the
+ * session that asked. "" when it left nothing, or the list could not be read.
+ * @param {{ files?: { agent: string, path: string, bytes?: number }[] } | null} answer @param {string} id @param {string} ws
+ */
+export function savedOutputs(answer, id, ws) {
+  const files = Array.isArray(answer?.files) ? answer.files : [];
+  if (!files.length) return "";
+  const names = files.slice(0, 10).map((f) => `${f.agent}/${f.path}`.replace(/\p{C}/gu, " "));
+  return `It had saved ${files.length} file${files.length === 1 ? "" : "s"} before it ended: ${names.join(", ")}${files.length > 10 ? `, and ${files.length - 10} more` : ""}. \`foldrun report ${id} get <agent>/<path> --to ${ws}\` downloads one.`;
+}

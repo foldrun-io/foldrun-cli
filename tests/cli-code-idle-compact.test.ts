@@ -254,6 +254,29 @@ test("idle compaction: a summary answered with a tool_use block is aborted — n
   }
 });
 
+for (const [tool, input] of [["todo_write", { todos: [{ content: "MARKTODO", status: "pending" }] }], ["ask_person", { question: "MARKASK?" }], ["Read", { file_path: "a.txt" }]] as [string, Record<string, unknown>][]) {
+  test(`a typed /compact runs no tool either: ${tool} is refused before it runs (FOL-630)`, { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
+    const k = await idleSession(() => sseTool(tool, input));
+    try {
+      let at = await k.t.until(/\w ❯ /);
+      k.t.send("one\r");
+      at = await k.t.until(/OLDREPLYMARK/, at, 30_000);
+      at = await k.t.until(/\w ❯ /, at);
+      k.t.send("/compact\r");
+      const result = () => k.bodies.flatMap((b) => b.messages).flatMap((m: any) => (Array.isArray(m.content) ? m.content : [])).find((c: any) => c.type === "tool_result");
+      await until("the call's result", () => result() !== undefined);
+      assert.equal(result().is_error, true);
+      assert.match(JSON.stringify(result().content), /only writes the summary/);
+      // The turn goes on with that answer; the prompt is back before /quit is typed.
+      await k.t.until(/conversation shortened/, at, 30_000);
+      k.t.send("/quit\r");
+      assert.equal(await k.t.done, 0);
+    } finally {
+      k.close();
+    }
+  });
+}
+
 test("idle compaction: a two-line bracketed paste during the held summary cancels it and is ONE unsent draft with both lines (e)", { skip: hasPty ? false : "needs python3's pty", timeout: 120_000 }, async () => {
   const k = await idleSession((hold) => hold());
   try {

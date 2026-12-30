@@ -35,10 +35,10 @@ import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hoo
 import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords, sessionStats, applyCallCosts } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
-import { toolTitle, toolTag } from "./code-session.mjs";
+import { toolTitle, toolTag, routineRefusal, unusedAnthropicVars, secretPlaces, savedOutputs } from "./code-session.mjs";
 import { PROMPT_MARK } from "./cells.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, withoutPasteControls, isImagePasteKey, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
-import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
+import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, versionNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
 import { koderLine, koderOnPath, foldrunNeeded, koderUsable, foldrunRuns, thisCopyCommand, koderIsThisCopy, foldrunIsThisCopy, thisCopyInvocation } from "./koder-path.mjs";
 import { BRAND_APIS, DASHBOARDS, FRONTS, apiOf, routeFor, groupOf, noteWorked, switchAfterStall, roadFailure, hostOf, originOf as originOfUrl, modelOrigin, isFrontHost } from "./routes.mjs";
 import { agentsOf, agentCount, ranOf, atOf, decidedOf, perAgentLimit, hookEvent, errorText, errorField, flatError, flatRefusal, startedCount, projectRequestFor } from "./api-shapes.mjs";
@@ -4982,6 +4982,14 @@ export function returnedSentence({ where, name, ok, why = "" }) {
 function returnedRow(a, details) {
   const more = details.filter(Boolean);
   return `  ${a.ok ? c.green("✓") : c.red("✗")} ${c.white(returnedSentence(a))}${more.length ? c.grey(` · ${more.join(" · ")}`) : ""}`;
+}
+
+/** What a failed cloud run had saved, for the agent that asked for it (FOL-371): " …", or "" when nothing or not known.
+ * @param {string} url @param {any} flags @param {string} ws @param {string} id */
+async function leftBehind(url, flags, ws, id) {
+  const files = await remoteCall(url, { ...flags, quiet: true }, `/v1/projects/${enc(ws)}/runs/${enc(id)}/files`, {}, { seconds: 10, retry: false }).catch(() => null);
+  const said = savedOutputs(/** @type {any} */ (files), id, ws);
+  return said ? `\n\n${sessionProse(said)}` : "";
 }
 
 /** Why a cloud run did not finish, for the sentence: its own error when it has one, else how it ended. @param {any} run */
@@ -22200,7 +22208,7 @@ async function collectFolder(/** @type {string} */ dir, /** @type {{ bytes: numb
   const scan = uploadSecretFindings(entries.map((e) => ({ path: e.path, content: e.content.toString("utf8") })));
   if (scan.findings.length) {
     for (const f of scan.findings.slice(0, 20)) console.error(`  ${c.red("✗")} ${oneLine(f.file)}${f.line ? `:${f.line}` : ""}  ${c.dim(f.rule)}`);
-    throw new Error(`not sent: ${scan.findings.length} place${scan.findings.length === 1 ? "" : "s"} look${scan.findings.length === 1 ? "s" : ""} like a secret — remove ${scan.findings.length === 1 ? "it" : "them"} (or leave the file out with .gitignore) and push again; a snapshot cannot carry one`);
+    throw new Error(`not sent: ${scan.findings.length} place${scan.findings.length === 1 ? "" : "s"} look${scan.findings.length === 1 ? "s" : ""} like a secret — ${secretPlaces(scan.findings)}. Remove ${scan.findings.length === 1 ? "it" : "them"} (or leave the file out with .gitignore) and push again; a snapshot cannot carry one`);
   }
 
   // Files the scanner cannot read as text (a NUL early on): sent, but named,
@@ -25024,7 +25032,7 @@ export async function runCloudSub(s, job, signal, h) {
     const ok = run.status === "completed";
     // What came of it in words first, then its run, time and cost (FOL-636).
     h.say(returnedRow({ where: "cloud", name: String(job.agent), ok, why: ok ? "" : runWhy(run) }, [String(id), formatSecs((Date.now() - t0) / 1000), formatCost(cost)]));
-    if (!ok) return { text: `The cloud sub-agent did not finish (run ${id}: ${plainText(String(run.status))}).${reply ? ` What it said:\n\n${reply.slice(0, AGENT_ANSWER_MAX)}` : ""}`, isError: true };
+    if (!ok) return { text: `The cloud sub-agent did not finish (run ${id}: ${plainText(String(run.status))}).${reply ? ` What it said:\n\n${reply.slice(0, AGENT_ANSWER_MAX)}` : ""}${await leftBehind(url, flags, String(ws), String(id))}`, isError: true };
     return { text: `${(reply || "(it gave no answer)").slice(0, AGENT_ANSWER_MAX)}${reply.length > AGENT_ANSWER_MAX ? "\n[cut: the answer was longer]" : ""}\n\n[cloud run ${id} · it ran in the project's sandbox and saw none of this folder; anything it made there stayed there]`, isError: false };
   } catch (err) {
     // A deleted run was started, whatever else is true (also after a stop): never "nothing was started".
@@ -25416,6 +25424,8 @@ async function compactLocal(s, keep, o = {}) {
   };
   if (o.idle) s.idleCompacting = true;
   else s.planOnly = true;
+  // Typed or idle, the turn only writes the summary: every tool is refused before it runs (FOL-630).
+  s.summaryTurn = true;
   // The turn inside saves nothing, whatever happens in it: this function saves once (the summary) or not at all.
   s.deferSave = true;
   s.noSteer = true;
@@ -25438,6 +25448,7 @@ async function compactLocal(s, keep, o = {}) {
     delete s.idleGuard;
     delete s.planOnly;
     delete s.idleCompacting;
+    delete s.summaryTurn;
     delete s.deferSave;
     delete s.noSteer;
     delete s.compactSignal;
@@ -30753,7 +30764,7 @@ async function watchCloudJob(s, r, turnSignal, h) {
     const own = agentsOf(r.run).filter((/** @type {any} */ x) => !x.subagentOf);
     const reply = plainText(String(own.at(-1)?.result ?? "")).trim();
     if (r.folder) deliver({ n: r.n, id: r.id, task: r.task, status, cost, reply, ...(await cloudJobChanges(s, r, signal, h)) });
-    else deliver({ n: r.n, id: r.id, task: r.task, status, cost, reply, note: "It ran in the project's sandbox and saw none of this folder; anything it made there stayed there." });
+    else deliver({ n: r.n, id: r.id, task: r.task, status, cost, reply, note: `It ran in the project's sandbox and saw none of this folder; anything it made there stayed there.${ok ? "" : await leftBehind(url, flags, String(ws), r.id)}` });
   } catch (err) {
     if (signal.aborted) return;
     r.done = true;
@@ -31690,8 +31701,8 @@ async function codeLocalTurn(s, text) {
     };
     const decide = async (name, input, signal, child, toolUseID = /** @type {string | undefined} */ (undefined), ownMcp = /** @type {any} */ (undefined)) => {
       if (cancel.asked || signal?.aborted || s.headless?.stopped === true) return { behavior: /** @type {const} */ ("deny"), message: "the person stopped the turn", interrupt: true };
-      // Idle compaction: the summary turn may call nothing and ask nobody — no tool runs, no question opens a view.
-      if (s.idleCompacting === true) return { behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run and nobody can be asked. Answer with the summary as text." };
+      // Compaction, typed or idle: the summary turn may call nothing and ask nobody — no tool runs, no question opens a view.
+      if (s.summaryTurn === true) return { behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run and nobody can be asked. Answer with the summary as text." };
       // The todo list is the session's own note: nothing in the folder changes.
       if (name === TODO_WRITE || name === TODO_READ) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       // Its own colours: nothing in the folder or outside koder's display choices changes, and the line says what did.
@@ -32134,8 +32145,8 @@ async function codeLocalTurn(s, text) {
     /** @typedef {(name: string, input: Record<string, any>, opts?: { signal?: AbortSignal }, child?: string, readsOnly?: boolean) => Promise<{ behavior: "allow", updatedInput: Record<string, unknown> } | { behavior: "deny", message: string, interrupt?: boolean }>} CanUseTool */
     /** @type {CanUseTool} */
     const canUseTool = (name, input, opts, child, readsOnly) => {
-      // The idle summary runs nothing, not even a read: refused before any allow path below.
-      if (s.idleCompacting === true) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run. Answer with the summary as text." });
+      // A summary turn runs nothing, not even a read: refused before any allow path below.
+      if (s.summaryTurn === true) return Promise.resolve({ behavior: /** @type {const} */ ("deny"), message: "This turn only writes the summary: no tool is run. Answer with the summary as text." });
       // No sandbox this turn (FOL-616): before every allow path below — the reads that run unasked included.
       {
         const no = wallsDownRefusal(s, name, input);
@@ -33252,7 +33263,7 @@ async function codeLocalTurn(s, text) {
             model: localModelOf(model),
             systemPrompt: [localPrompt(s.dir, sessionProse(foldrunKnowledge({ ws: s.ws, url: s.url, mode: "local", session: s.context, account: s.account?.label, canSend: s.localOnly !== true, docs: serverTools.some((/** @type {any} */ t) => t.name === "docs_read"), noShell: s.planOnly === true || Boolean(s.wallsDown), cli: selfCommand() })), s.localOnly !== true), sessionProse(attributionNote(readCodePrefs().attribution !== false)), down?.readsHeld ? "" : folderInstructions(s.dir).text, down ? wallsDownNote(down) : walls ? SANDBOX_NOTE : "", down?.readsHeld ? "" : skillsNote(folderSkills(s.dir, { relativeTo: s.dir })), s.strict === true ? "" : LOOKS_NOTE, Array.isArray(s.extraDirs) && s.extraDirs.length ? `The person also added these folders for you to read (reading there is not asked; a change there is asked every time): ${s.extraDirs.join(", ")}` : ""].filter(Boolean).join("\n\n"),
             // Who this session is (FOL-521), after the system prompt's cache point: it changes every session (4 Dec 2026).
-            systemTail: selfNote({ session: s.context, ws: s.ws, account: s.account?.label }),
+            systemTail: [selfNote({ session: s.context, ws: s.ws, account: s.account?.label }), sessionProse(versionNote(CLI_VERSION))].filter(Boolean).join("\n"),
             // Symbols (FOL-297): a language server is a program, so only inside the walls, and only from a core that has it.
             tools: [...ENGINE_TOOLS_LOCAL, ...(walls && !down && /** @type {any} */ (engine).ENGINE_TOOLS?.Symbols ? ["Symbols"] : [])],
             extraTools: [
@@ -33721,7 +33732,12 @@ async function codeLocalTurn(s, text) {
           // One write, so the working row is never drawn between the ✗ and its output; every part made plain — the
           // heading quotes the command, which may hold terminal codes (Codex).
           if (failed) console.log([`    ${c.red("✗")} ${c.red(plainText(failed.head))}`, ...failed.tail.map((l) => `      ${c.grey(plainText(l))}`)].join("\n"));
-          else if (b.type === "tool_result" && b.is_error && !/person said no|person stopped|user doesn't want/i.test(said)) console.log(`    ${c.red("✗")} ${c.grey(clipLine(plainText(said)))}`);
+          else if (b.type === "tool_result" && b.is_error && !/person said no|person stopped|user doesn't want/i.test(said)) {
+            // The file tools' own words alone: another tool may quote them in a failure of its own (Codex).
+            const call = turn.flatMap((/** @type {any} */ x) => (x.role === "assistant" && Array.isArray(x.content) ? x.content : [])).findLast((/** @type {any} */ x) => x?.type === "tool_use" && x.id === b.tool_use_id);
+            const quiet = ["Write", "Edit", "MultiEdit"].includes(call?.name) ? routineRefusal(said) : null;
+            console.log(quiet ? `    ${c.grey(clipLine(quiet))}` : `    ${c.red("✗")} ${c.grey(clipLine(plainText(said)))}`);
+          }
           if (b.type === "tool_result" && typeof b.tool_use_id === "string") commandCalls.delete(b.tool_use_id);
         }
       }
@@ -34477,6 +34493,12 @@ async function codeCmdInner(/** @type {string[]} */ positional, /** @type {Recor
   const resumed = last && (last.url === undefined || last.url === url) && (last.agent === undefined || last.agent === agent) && (last.mode ?? "cloud") === mode && (mode !== "local" || last.engine === engine) ? last : null;
   if (flags.continue === true && !resumed && typeof flags.context !== "string") console.log(`  ${c.dim("no earlier conversation of this folder to continue — starting a fresh one")}`);
   const s = { url, flags, ws, agent, dir, mode, context: typeof flags.context === "string" ? flags.context : resumed?.context ?? newContext(), notes: /** @type {string[]} */ ([]), engine: mode === "local" ? engine : undefined };
+  // The person's own Anthropic key or address in this shell is not used here: said once, by name (FOL-512). On stderr:
+  // a script reads stdout.
+  if (mode === "local") {
+    const unused = unusedAnthropicVars(process.env);
+    if (unused.length) console.error(`  ${c.dim(`${agentName()} uses your own sign-in here, not ${unused.join(", ")} from this shell`)}`);
+  }
   // The computer's preference is asked once (FOL-240). Project ceilings apply when the session runs.
   const resources = await chooseComputerBudget(s, computerChoice);
   void registerSessionOwner(s);
