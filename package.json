@@ -16,7 +16,7 @@
     "checksNodeAtHandOver": true
   },
   "dependencies": {
-    "@foldrun/core": "102.2.0",
+    "@foldrun/core": "102.2.1",
     "gray-matter": "^4.0.3",
     "js-yaml": "^4.3.3"
   },
