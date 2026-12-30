@@ -100,6 +100,12 @@ if [ "$install" -eq 1 ]; then
     echo "install.sh: Node 26+ and npm are needed (https://nodejs.org)" >&2
     exit 1
   fi
+  # npm only warns about an older Node and would put a release that needs a newer one in place of one that works.
+  major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+  if ! [ "$major" -ge 26 ] 2>/dev/null; then
+    echo "install.sh: foldrun needs Node 26 or newer; this is $(node --version 2>/dev/null || echo unknown). Install the newest LTS from https://nodejs.org, then run this again" >&2
+    exit 1
+  fi
   # Capture the status ourselves: under set -e a failure would exit anyway,
   # but this keeps npm's own code explicit.
   # An install stopped part way leaves npm's temporary folder (<npm root>/.foldrun-XXXXXXXX) behind and

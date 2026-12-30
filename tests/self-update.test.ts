@@ -987,9 +987,9 @@ test("installedRunsHere: /update restart starts the installed copy again on Bun 
 });
 
 test("a site's copy refused for its Node is sent to the site's setup, which brings the Node it needs", () => {
-  const env = { FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-node-way-")), FOLDRUN_CLI_SOURCE: "https://cloudagent.example/cli" } as NodeJS.ProcessEnv;
+  const env = { FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-node-way-")) } as NodeJS.ProcessEnv;
   const site = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-node-pkg-"));
   fs.writeFileSync(path.join(site, "package.json"), JSON.stringify({ name: "cloudagent", version: "90.0.0" }));
   const said = failedFix("91.0.0 needs Node >=26; this computer runs v24.1.0", "90.0.0", env, site);
-  assert.match(said, /^run the setup again, it installs the Node\.js it needs: (curl -fsSL|irm) https:\/\/[^/]+\/claude-code\.(sh \| bash|ps1 \| iex)$/);
+  assert.equal(said, `run the setup again, it installs the Node.js it needs: ${process.platform === "win32" ? "irm https://cloudagent.ir/claude-code.ps1 | iex" : "curl -fsSL https://cloudagent.ir/claude-code.sh | bash"}`);
 });
