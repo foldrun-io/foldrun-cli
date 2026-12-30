@@ -25,12 +25,14 @@ A quote returns `{name,usd}` without rendering. To create the file, remove `quot
 | Format | Input |
 |---|---|
 | txt, md | `markdown` or `spec: {"text":"Hello"}`. UTF-8, preserved literally. |
-| json | Any JSON value in `spec`, pretty printed. |
+| json, yaml | Any JSON value in `spec`, pretty printed. |
+| xml | `spec: {"text":"<a>…</a>"}`. Kept as written once it is known to be well formed. UTF-8, no doctype. |
 | csv, xlsx | `spec: {"rows":[["Item","Count"],["Tea",3]]}`. Up to 10,000 rows and 256 cells per row. XLSX freezes and styles the header. Strings are literal. CSV preserves values, so check untrusted formulas before opening in a spreadsheet. |
 | docx, pdf | `markdown` or `spec: {"text":"# Report\nThree orders"}`: headings, lists, tables, bold and code. PDF also takes a [deck](#decks) or a [page](#pages). |
 | pptx | A [deck](#decks), or Markdown: a slide starts at each `# ` or `## ` heading, or after a line containing `---`. |
 | svg, png | `spec: {"svg":"<svg width='120' height='80'>…</svg>"}`. Static shapes, paths, groups and text only. Integer width and height up to 2048. No links, scripts, styles or embedded images. PNG also takes `markdown` (the first page), a [deck](#decks) (every slide on one picture) or a [page](#pages). |
-| zip | `files: [{"name":"a.txt","base64":"SGk="}]`. Up to 100 unique flat names. |
+| zip, tar | `files: [{"name":"a.txt","base64":"SGk="}]`. Up to 100 unique flat names. |
+| gz | `files` with exactly one file. For a `.tar.gz`, make the tar first. |
 
 Word and Excel files use the built-in `default` template. The request limit is 4 MiB including base64 and the output limit is 32 MiB. Rendering stops after 20 seconds. Each job is quoted before work starts. Unpriced formats return 503, a higher price than your ceiling or an existing filename returns 409, and an invalid render spec returns 422.
 
