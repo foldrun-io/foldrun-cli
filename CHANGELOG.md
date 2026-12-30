@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [88.2.1] — 2026-12-30
+
+### deps
+
+- @foldrun/core 101.1.0 ([0014967](https://github.com/foldrun-io/foldrun-cli/commit/0014967))
+
 ## [88.2.0] — 2026-12-29
 
 - koder on a computer offers code_execution again: the rename from code_run had hidden it (FOL-759) ([b183cd7](https://github.com/foldrun-io/foldrun-cli/commit/b183cd7))
