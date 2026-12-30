@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { routineRefusal, savedOutputs, secretPlaces, unusedAnthropicVars } from "../src/code-session.mjs";
+import { lastSaid, routineRefusal, savedOutputs, secretPlaces, unusedAnthropicVars } from "../src/code-session.mjs";
 import { foldrunKnowledge, versionNote } from "../src/code-context.mjs";
 
 test("FOL-355: a refusal the agent recovers from is a quiet note; a real failure is not", () => {
@@ -47,4 +47,13 @@ test("FOL-435, FOL-360: the agent knows the version it runs, and where running c
   const k = foldrunKnowledge({ ws: "desk", url: "https://api.example", mode: "local" });
   assert.match(k, /foldrun runs --status running/);
   assert.doesNotMatch(k, /88\.2\.0/, "the version is not in the cached part");
+});
+
+test("a cloud job that failed with no result still gives back the last thing it said (FOL-371)", () => {
+  const events = [{ type: "text", text: "first" }, { type: "text", text: "saved the patch " }, { type: "text", text: " " }, { type: "error", text: "exited" }];
+  assert.equal(lastSaid([{ result: null, events }], false), "saved the patch");
+  assert.equal(lastSaid([{ result: "done", events }], false), "done");
+  assert.equal(lastSaid([{ result: "", events }], true), "", "a completed run's empty answer stays empty");
+  assert.equal(lastSaid([{ result: null }], false), "");
+  assert.equal(lastSaid([], false), "");
 });

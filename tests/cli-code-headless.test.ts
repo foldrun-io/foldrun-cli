@@ -858,6 +858,40 @@ test("-p: a sub-agent is not moved to the cloud for memory — a script has no o
   }
 });
 
+test("-p: a sub-agent that changes files runs with --yes, inside the folder only; without --yes it is refused (FOL-738)", { timeout: 120_000 }, async () => {
+  for (const yes of [true, false]) {
+    const d = repo();
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-home-"));
+    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "elsewhere-")), "outside.txt");
+    let calls = 0;
+    const seen: string[] = [];
+    const s = await serve({
+      [`GET ${WS}`]: () => ({ name: "desk" }),
+      [`GET ${WS}/agents`]: () => ({ agents: [{ name: "coder" }] }),
+      [`GET ${WS}/source`]: () => ({ path: "agents/coder/agent.md", content: "---\nname: coder\nmodel: sonnet\n---\nYou code.\n", sha256: "x" }),
+      "GET /v1/me": () => signIn(s.url),
+      "GET /v1/organization/usage": () => ({ credits: { pots: { planUsd: 1, boughtUsd: 5 }, plan: { id: "pro", name: "Pro", paysForTokens: false }, usdPerCredit: 0.01 } }),
+      "POST /v1/messages": (b) => {
+        const k = ++calls;
+        seen.push(JSON.stringify(JSON.parse(String(b)).messages.at(-1)));
+        if (k === 1) return modelStream([{ type: "tool_use", id: "a1", name: "agent", input: { agent: "general", description: "write a file", prompt: "Write sub.txt." } }]);
+        if (yes && k === 2) return modelStream([{ type: "tool_use", id: "w1", name: "Write", input: { file_path: path.join(d, "sub.txt"), content: "by the sub-agent" } }]);
+        if (yes && k === 3) return modelStream([{ type: "tool_use", id: "w2", name: "Write", input: { file_path: out, content: "no" } }]);
+        return modelStream([{ type: "text", text: "Done." }]);
+      },
+    });
+    try {
+      const r = await runIn(home, s.url, ["code", d, "--local", "--no-sandbox", "--to", "desk", ...(yes ? ["--yes"] : []), "-p", "have a sub-agent write sub.txt", "--output-format", "json"], "");
+      assert.equal(r.code, 0, r.err);
+      assert.equal(fs.existsSync(path.join(d, "sub.txt")), yes);
+      assert.equal(fs.existsSync(out), false, "never outside the folder");
+      assert.match(seen.join("\n"), yes ? /is outside this folder/ : /runs from a script with no one to ask/);
+    } finally {
+      s.close();
+    }
+  }
+});
+
 test("localStreamFeed: a local turn's remark, call and result become stream-json lines, a sub-agent's marked (5 Dec 2026)", () => {
   const lines: any[] = [];
   const out = (e: any, step: any) => { const l = streamEvent(e, step); if (l) lines.push(l); };
