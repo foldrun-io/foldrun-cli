@@ -448,6 +448,10 @@ export function selfNote(s) {
   return `This session's own id is ${id}${ws}${account}. It is your return address: when you ask another session, a cloud job or a coding agent to message you back, give it this id (never a name you make up). The person's status line shows the same id.`;
 }
 
+/** Which version this session runs (FOL-435): it updates itself apart from the global npm install, so a version read
+ *  from npm is another copy's. @param {string} version */
+export const versionNote = (version) => `This session runs foldrun ${version}. It keeps itself up to date apart from the global npm install, so a version read from npm or \`npm ls -g\` is not the one running here.`;
+
 /**
  * What the agent knows about foldrun itself (owner, 24 Nov 2026: asked to
  * "set up automation in the cloud", it offered GitHub Actions and did not
@@ -474,6 +478,7 @@ export function foldrunKnowledge(s) {
     "- projects/<project>/flows/<name>.md — a flow: frontmatter (trigger, schedule, timezone) then numbered steps naming agents as [[agent]]",
     "- knowledge/, skills/, tools/, evals/, hooks/ beside them; library/ is shared by every project",
     "The loop: `foldrun check` (validates everything offline, no model calls) → `foldrun run <flow>` (runs it here) → `foldrun deploy` (puts it on the platform) → `foldrun runs`, `foldrun report <run>` (what happened).",
+    "Asked what is running in the cloud now, whoever or whichever session started it: `foldrun runs --status running` (cloud jobs and sub-agents are runs). `foldrun sessions` lists conversations only and does not show them.",
     "",
     "When the person asks for automation, something scheduled, something that runs \"in the cloud\", on a webhook, or on its own: that is a foldrun flow — `trigger: schedule` with `schedule: \"<cron>\"` and `timezone:`, or `trigger: webhook` — checked with `foldrun check` and deployed with `foldrun deploy`; the platform then runs it by itself. Offer that first. Mention GitHub Actions, cron or another host only when they ask for one, or when foldrun truly cannot do the job.",
     s.mode === "local" && s.docs === true
