@@ -20,6 +20,22 @@ edited by a person.
 
 <!-- releases -->
 
+## [89.3.0] — 2026-12-30
+
+- docs synced ([daa9a80](https://github.com/foldrun-io/foldrun-cli/commit/daa9a80))
+
+### docs synced
+
+- CloudAgent's copy ([69c47e1](https://github.com/foldrun-io/foldrun-cli/commit/69c47e1))
+
+### fix usage meters
+
+- say what subscription credits pay beside the standard rates ([a920130](https://github.com/foldrun-io/foldrun-cli/commit/a920130))
+
+### usage meters
+
+- a tighter test, docs synced ([689287d](https://github.com/foldrun-io/foldrun-cli/commit/689287d))
+
 ## [89.2.0] — 2026-12-30
 
 ### deps
