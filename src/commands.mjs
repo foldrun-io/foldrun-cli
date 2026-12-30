@@ -35,7 +35,7 @@ import { peerRef, peerSessions, findPeer, askPeer, deliverToPeer, takeInbox, hoo
 import { priceOf, estimateUsd, overNote, meteredRows, cloudRow, meter, keepRow, keptRows, keptSessions, findSessions, rowsOf, explainCost, explainLines, costWords, sessionStats, applyCallCosts } from "./code-cost.mjs";
 import { folderRules, addFolderRule, removeFolderRule, commandParts, prefixFor, rulesAllow } from "./code-rules.mjs";
 import { validDisplay, TOOL_TITLES } from "@foldrun/core/tool-titles";
-import { toolTitle, toolTag, routineRefusal, unusedAnthropicVars, secretPlaces, savedOutputs } from "./code-session.mjs";
+import { toolTitle, toolTag, routineRefusal, unusedAnthropicVars, secretPlaces, savedOutputs, lastSaid } from "./code-session.mjs";
 import { PROMPT_MARK } from "./cells.mjs";
 import { helpText, whereChoices, readHistory, appendHistory, folderFiles, codeCompleter, joinMessage, PASTE_GAP_MS, shellNote, withNotes, lastSession, rememberSession, readSessions, toolPlace, serverToolLabel, serverToolSubject, friendlyError, folderRelative, displayWidth, cellsOf, clipCells, clipCellsEnd, wrappedRows, formatAnswer, formatReply, replyStream, sentBlock, sentRows, BAND_MIN_COLUMNS, gutterPatch, gutterRows, withoutSaid, replyPaths, folderChoice, projectNameFor, localModelOf, trimConversation, withoutOldImages, withoutPasteControls, isImagePasteKey, nextConversation, validConversation, writePrivate, localPrompt, localCallSummary, insideFolder, formatSecs, tickerSecs, formatBytes, formatCost, shortModel, formatTokens, homeTilde, isLeave, CODE_COMMANDS, INIT_PROMPT, REVIEW_PROMPT, attributionNote, KODER_TRAILER, placeOf, existingPart, sameName, lastHereLine, newlineKeys } from "./code-session.mjs";
 import { foldersDown, frontmatterLines, skillMatchesText, folderInstructions, folderSkills, folderCommands, expandCommand, skillMessage, skillLimits, skillLimitsOn, skillTurnRefusal, skillsNote, personSkill, modelSkill, preloadSkillReader, foldrunKnowledge, selfNote, versionNote, cloudBrief, cloudPlaceNote, carryNote, exportTranscript, slashMatches, hasControl, readOnlyCommand, READ_ONLY_SAID, gitOnlyItself } from "./code-context.mjs";
@@ -25024,7 +25024,7 @@ export async function runCloudSub(s, job, signal, h) {
     const run = await cloudRunSeer(url, flags, signal).finish(base, id);
     if (signal.aborted || !run) return { text: `Stopped by the person.${await stop()}`, isError: true };
     const own = agentsOf(run).filter((/** @type {any} */ x) => !x.subagentOf);
-    const reply = plainText(String(own.at(-1)?.result ?? "")).trim();
+    const reply = plainText(lastSaid(own, run.status === "completed")).trim();
     const cost = agentsOf(run).reduce((/** @type {number} */ sum, /** @type {any} */ x) => sum + (x.costUsd ?? 0), 0);
     s.costUsd = (s.costUsd ?? 0) + (Number.isFinite(cost) ? cost : 0);
     costNote(s, cloudRow({ kind: "cloud-agent", turn: costTurn(s), label: String(job.agent), run }));
@@ -30762,7 +30762,7 @@ async function watchCloudJob(s, r, turnSignal, h) {
     // What came of it in words first, then which run it was, its time and cost (FOL-636).
     h.say(() => console.log(returnedRow({ where: "cloud", name: String(r.agent || s.agent || ""), ok, why: ok ? "" : runWhy(r.run) }, [`cloud run #${r.n}`, r.id, formatSecs((Date.now() - t0) / 1000), formatCost(cost)])));
     const own = agentsOf(r.run).filter((/** @type {any} */ x) => !x.subagentOf);
-    const reply = plainText(String(own.at(-1)?.result ?? "")).trim();
+    const reply = plainText(lastSaid(own, ok)).trim();
     if (r.folder) deliver({ n: r.n, id: r.id, task: r.task, status, cost, reply, ...(await cloudJobChanges(s, r, signal, h)) });
     else deliver({ n: r.n, id: r.id, task: r.task, status, cost, reply, note: `It ran in the project's sandbox and saw none of this folder; anything it made there stayed there.${ok ? "" : await leftBehind(url, flags, String(ws), r.id)}` });
   } catch (err) {
@@ -31759,6 +31759,9 @@ async function codeLocalTurn(s, text) {
       // asked about (or, in a script's turn, put in only with --yes) — so starting it is not asked, as a command
       // inside the walls is not. Without walls it is refused where it starts, never run.
       if (job && !("problem" in job) && job.where === "here" && job.def.own === true && !child && s.strict !== true && s.sandboxOff !== true && s.box?.current()) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
+      // A script's turn with --yes covers a sub-agent that changes files (owner, 30 Dec 2026, FOL-738): what it does is
+      // held to what --yes gives the turn's own agent, a change inside the folder or a command inside the sandbox.
+      if (job && !("problem" in job) && job.where === "here" && !child && s.headless?.yes === true && s.strict !== true && !s.planOnly) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       // A sub-agent's call is to its own servers' tools; the session's are the session agent's.
       // Copies of one sub-agent running side by side each add their own: any live one shows the same tool (Codex r7).
       const mcpTool = (child ? ownMcp ?? subMcp.get(`${child}\n${name}`)?.at(-1) : turnMcp.get(name)) ?? null;
@@ -31800,7 +31803,7 @@ async function codeLocalTurn(s, text) {
       // Inside the sandbox a command cannot write outside this folder, read
       // the person's keys or reach a site that is not allowed, so it runs
       // without a question — as Claude Code's sandbox does (owner, 24 Nov
-      // 2026). /permissions strict asks; a sub-agent's are always asked.
+      // 2026). /permissions strict asks; a sub-agent's are asked, but for a script's turn with --yes (FOL-738).
       // A script's turn (-p) without --yes: a command may change files too, so it is refused below (Codex).
       // A server left running outside the sandbox runs what changes in the folder (a reload): while one does, the
       // agent's commands and changes here are asked, whatever was allowed before (FOL-296, Codex).
@@ -31808,7 +31811,7 @@ async function codeLocalTurn(s, text) {
       // Symbols runs a language server inside the walls, which can write the folder as a command can: unasked exactly
       // when a command inside the sandbox is (never while a server outside runs, never for a sub-agent) (Codex).
       const symbolsHere = name === "Symbols" && typeof input.file_path === "string" && readableBy(s, input.file_path);
-      if ((name === "Bash" || name === "BashJob" || symbolsHere) && !outsideLive && !child && s.strict !== true && s.sandboxOff !== true && s.box?.current() && (!s.headless || s.headless.yes === true)) {
+      if ((name === "Bash" || name === "BashJob" || symbolsHere) && !outsideLive && (!child || s.headless?.yes === true) && s.strict !== true && s.sandboxOff !== true && s.box?.current() && (!s.headless || s.headless.yes === true)) {
         if (s.headless && !symbolsHere) s.headless.commands = true;
         return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
       }
@@ -31860,14 +31863,14 @@ async function codeLocalTurn(s, text) {
       // inside the folder goes ahead only with --yes; everything else that
       // would be asked is refused, and the agent is told why.
       if (s.headless) {
-        if (scope === "changes" && !child && s.headless.yes === true) {
+        if (scope === "changes" && s.headless.yes === true) {
           noteChanged();
           const abs = path.resolve(s.dir, String(file));
           if (!s.headless.before.has(abs)) s.headless.before.set(abs, fileDigest(abs));
           return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
         }
         const target = typeof file === "string" ? file : undefined;
-        if (!child && target !== undefined && !inside) {
+        if (target !== undefined && !inside) {
           if (FILE_CHANGES.has(name) && s.headless.yes === true) return { behavior: /** @type {const} */ ("deny"), message: `${target} is outside this folder (${s.dir}): a turn from a script changes files only inside it. Use a path inside the folder, or say what the person should change.` };
           // Only the tools that read: an MCP tool or another with an outside path keeps the generic refusal (review).
           if (["Read", "Glob", "Grep", "LS", "Symbols"].includes(name) && !readableBy(s, target)) return { behavior: /** @type {const} */ ("deny"), message: `${target} is outside this folder (${s.dir}): a turn from a script reads only inside it and the folders added to it. Use a path inside them, or say what the person should look at.` };

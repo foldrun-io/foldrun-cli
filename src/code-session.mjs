@@ -2275,6 +2275,19 @@ export function secretPlaces(findings) {
 }
 
 /**
+ * What a cloud run's agent said, for whoever asked for it: its result; when it failed before it had one (a killed
+ * sandbox), the last thing it said, from its trail (FOL-371). "" when it said nothing.
+ * @param {any[]} own the run's own agents, in order @param {boolean} ok whether the run completed
+ */
+export function lastSaid(own, ok) {
+  const step = own.at(-1);
+  const result = String(step?.result ?? "").trim();
+  if (result || ok) return result;
+  const events = Array.isArray(step?.events) ? step.events : [];
+  return String(events.findLast((/** @type {any} */ e) => e?.type === "text" && String(e.text ?? "").trim())?.text ?? "").trim();
+}
+
+/**
  * What a cloud job that failed left behind (FOL-371): the work it saved is said with the failure, or it is lost to the
  * session that asked. "" when it left nothing, or the list could not be read.
  * @param {{ files?: { agent: string, path: string, bytes?: number }[] } | null} answer @param {string} id @param {string} ws
