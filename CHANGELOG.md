@@ -20,6 +20,18 @@ edited by a person.
 
 <!-- releases -->
 
+## [89.1.0] — 2026-12-30
+
+- A killed cloud job gives back its last words (FOL-371); -p --yes covers a sub-agent that changes files (FOL-738) ([5fdb8b2](https://github.com/foldrun-io/foldrun-cli/commit/5fdb8b2))
+
+### Docs synced
+
+- --yes covers a sub-agent (FOL-738) ([7010655](https://github.com/foldrun-io/foldrun-cli/commit/7010655))
+
+### test
+
+- the dropped-socket test gives a busy computer time to answer ([4d7c756](https://github.com/foldrun-io/foldrun-cli/commit/4d7c756))
+
 ## [89.0.1] — 2026-12-30
 
 ### docs
