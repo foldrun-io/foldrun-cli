@@ -20,6 +20,36 @@ edited by a person.
 
 <!-- releases -->
 
+## [89.0.0] — 2026-12-30
+
+### Breaking changes
+
+- the CLI now runs on @foldrun/core 102.0.0, a new major. (9089e10)
+
+- The two list tests follow the new flag and test file ([b2ea3e7](https://github.com/foldrun-io/foldrun-cli/commit/b2ea3e7))
+
+### deps
+
+- @foldrun/core 102.1.0 ([5bb4993](https://github.com/foldrun-io/foldrun-cli/commit/5bb4993))
+- @foldrun/core 102.0.0 ([9089e10](https://github.com/foldrun-io/foldrun-cli/commit/9089e10))
+
+### docs
+
+- the bundled copy follows foldrun-docs (credits, the Anthropic SDK, PDF size) ([46c88e1](https://github.com/foldrun-io/foldrun-cli/commit/46c88e1))
+- generate's data and archive formats, from foldrun-docs ([da0ba02](https://github.com/foldrun-io/foldrun-cli/commit/da0ba02))
+
+### Quiet refusals
+
+- the file tools' alone, MultiEdit's too (Codex, FOL-355) ([fe1c23b](https://github.com/foldrun-io/foldrun-cli/commit/fe1c23b))
+
+### Test
+
+- the prompt is back before /quit (FOL-630) ([8bc74c2](https://github.com/foldrun-io/foldrun-cli/commit/8bc74c2))
+
+### The coding agent
+
+- a typed /compact runs no tool, quieter notes, clearer refusals (FOL-630, 355, 360, 371, 435, 512, 522) ([bc0d114](https://github.com/foldrun-io/foldrun-cli/commit/bc0d114))
+
 ## [88.2.1] — 2026-12-30
 
 ### deps
