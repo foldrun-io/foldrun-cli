@@ -2252,8 +2252,8 @@ export function newlineKeys(data) {
 export function routineRefusal(said) {
   if (/has not been read in this session \u2014 Read it first/.test(said)) return "not read yet: it reads the file first";
   if (/ changed on disk since it was read/.test(said)) return "changed since it was read: it reads the file again";
-  if (/old_string was not found in .+ \u2014 nothing was changed/s.test(said)) return "that text is not in the file: nothing was changed";
-  if (/old_string occurs \d+ times in .+ \u2014 nothing was changed/s.test(said)) return "that text is there more than once: nothing was changed";
+  if (/old_string was not found.* \u2014 /s.test(said)) return "that text is not in the file: nothing was changed";
+  if (/old_string occurs \d+ times.* \u2014 /s.test(said)) return "that text is there more than once: nothing was changed";
   return null;
 }
 

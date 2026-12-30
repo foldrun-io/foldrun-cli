@@ -14,6 +14,9 @@ test("FOL-355: a refusal the agent recovers from is a quiet note; a real failure
   assert.match(routineRefusal(`${f} changed on disk since it was read (its text differs now \u2014 a shell command or another program changed it) \u2014 Read it again, then change it`)!, /^changed since/);
   assert.match(routineRefusal(`old_string was not found in ${f} \u2014 nothing was changed. Read the file and copy the text exactly.`)!, /not in the file/);
   assert.match(routineRefusal(`old_string occurs 3 times in ${f} \u2014 nothing was changed. Add surrounding lines`)!, /more than once/);
+  // MultiEdit's words, one change of several.
+  assert.match(routineRefusal(`nothing was changed: ${f}, change 2: old_string occurs 3 times \u2014 add surrounding lines so it matches once`)!, /more than once/);
+  assert.match(routineRefusal(`nothing was changed: ${f}, change 2: old_string was not found (after the changes before it in this file) \u2014 Read the file`)!, /not in the file/);
   for (const real of [`${f} does not exist \u2014 use Write to create it`, "permission denied", `${f} was removed`, ""]) assert.equal(routineRefusal(real), null, real);
 });
 

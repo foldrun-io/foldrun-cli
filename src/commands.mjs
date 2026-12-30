@@ -33733,7 +33733,9 @@ async function codeLocalTurn(s, text) {
           // heading quotes the command, which may hold terminal codes (Codex).
           if (failed) console.log([`    ${c.red("✗")} ${c.red(plainText(failed.head))}`, ...failed.tail.map((l) => `      ${c.grey(plainText(l))}`)].join("\n"));
           else if (b.type === "tool_result" && b.is_error && !/person said no|person stopped|user doesn't want/i.test(said)) {
-            const quiet = routineRefusal(said);
+            // The file tools' own words alone: another tool may quote them in a failure of its own (Codex).
+            const call = turn.flatMap((/** @type {any} */ x) => (x.role === "assistant" && Array.isArray(x.content) ? x.content : [])).findLast((/** @type {any} */ x) => x?.type === "tool_use" && x.id === b.tool_use_id);
+            const quiet = ["Write", "Edit", "MultiEdit"].includes(call?.name) ? routineRefusal(said) : null;
             console.log(quiet ? `    ${c.grey(clipLine(quiet))}` : `    ${c.red("✗")} ${c.grey(clipLine(plainText(said)))}`);
           }
           if (b.type === "tool_result" && typeof b.tool_use_id === "string") commandCalls.delete(b.tool_use_id);
