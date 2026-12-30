@@ -69,7 +69,8 @@ test("usage meters: a subscriber is told what subscription credits pay, others a
     const r = await at(s.url, "usage", "meters");
     s.close();
     assert.equal(r.code, 0, r.out);
-    assert.equal(/top-ups pay these rates; subscription credits pay 1\.8 times them/.test(r.out), said);
+    if (said) assert.match(r.out, /top-ups pay these rates; subscription credits pay 1\.8 times them/);
+    else assert.doesNotMatch(r.out, /top-ups pay these rates/);
   }
 });
 

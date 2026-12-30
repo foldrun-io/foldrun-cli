@@ -536,7 +536,8 @@ track [Message Batches](api-usage.md#message-batches).
 A default sandbox (2 vCPU, 2 GiB) costs about 19 credits an hour (8.5 a vCPU-hour, 1.1 a GiB-hour: priced on the worst case, a half-used on-demand machine, plus 20%). The Usage
 page's **Compute** tab shows each meter with its quantity, rate and credits,
 the plan fee as its own line, and what each sandbox size costs per hour;
-`foldrun usage meters` prints the same. The search pods, browser pods and
+`foldrun usage meters` prints the same.
+A model or tool call is counted when it ends. The search pods, browser pods and
 warm builds each have a line with their pod-hours, sessions and the GB they
 received and sent; storage shows the GB held now against what your plan includes.
 
