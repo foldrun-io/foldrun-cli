@@ -64,7 +64,7 @@ means.
 
 The rule is one sentence: **if it names a file, you can link it.** Agents,
 flows, skills, tools, knowledge and memory are files. Secrets, `model:`,
-`size:` and `effort:` are values, and are never linked.
+`compute:` and `effort:` are values, and are never linked.
 
 | where | what it means |
 |---|---|
