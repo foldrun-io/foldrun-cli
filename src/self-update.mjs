@@ -469,9 +469,9 @@ export const failedFix = (/** @type {string} */ error, /** @type {string} */ run
   if (refusedForNode(String(error))) {
     const b = releaseSite(env, pkgRoot);
     if (b) return setupAgain(b.source);
-    return String(error).includes(LAUNCHER_RANGE)
-      ? "install the newest Node.js LTS from https://nodejs.org, then npm i -g foldrun@latest"
-      : "install the newest Node.js LTS from https://nodejs.org, then run foldrun update";
+    // The range the release asks for, where it is known: the newest LTS may be older than it (Codex).
+    const asks = / Node ([^;,()]+)/.exec(String(error))?.[1].trim();
+    return `install ${asks ? `Node.js ${asks}` : "the newest Node.js LTS"} from https://nodejs.org, then ${String(error).includes(LAUNCHER_RANGE) ? "npm i -g foldrun@latest" : "run foldrun update"}`;
   }
   // A copy the site installed is put right by the site's installer, never npm's (that would replace it, Codex).
   const b = releaseSite(env, pkgRoot);
@@ -801,7 +801,7 @@ export function announcement(current, env = process.env, pkgRoot = PKG_ROOT) {
       if (want) {
         line =
           want === UNREADABLE || !readsNode(want)
-            ? `foldrun ${v} is installed but ${want === UNREADABLE ? "its package.json could not be read" : `asks for Node ${want}, a range this foldrun does not read`}, so ${current} runs — ${failedFix(want === UNREADABLE ? "" : LAUNCHER_RANGE, current, env, pkgRoot)}`
+            ? `foldrun ${v} is installed but ${want === UNREADABLE ? "its package.json could not be read" : `asks for Node ${want}, a range this foldrun does not read`}, so ${current} runs — ${failedFix(want === UNREADABLE ? "" : `asks for Node ${want} (${LAUNCHER_RANGE})`, current, env, pkgRoot)}`
             : `foldrun ${v} is installed but ${NEEDS_NODE} ${want}; this computer runs ${process.version}, so ${current} runs — switch to a Node that meets it`;
         key = `said-node-${v}-${process.version}`.replace(/[^0-9A-Za-z.-]/g, "");
       }
@@ -1206,7 +1206,7 @@ function checkAndUpdateLocked({ current, install, major, background, env, pkgRoo
     // `staged`: the active version, when it is not what runs here (Bun) — the messages say so (notOnBun).
     const stagedBin = binIn(path.join(versionsDir(env, pkgRoot), base), pkgRoot);
     const tooOld = running !== base && !onBun ? nodeTooOld(stagedBin, false) : null;
-    const staged = running !== base ? { staged: base, ...(tooOld ? { needsNode: tooOld, fix: failedFix(tooOld === UNREADABLE ? "" : LAUNCHER_RANGE, running, env, pkgRoot) } : {}) } : {};
+    const staged = running !== base ? { staged: base, ...(tooOld ? { needsNode: tooOld, fix: failedFix(tooOld === UNREADABLE ? "" : `asks for Node ${tooOld} (${LAUNCHER_RANGE})`, running, env, pkgRoot) } : {}) } : {};
     if (!install) return kind ? { did: "available", latest, major: kind === "notice" } : { did: "current", latest, running, ...staged };
     if (!kind) {
       save({ ...prev, checkedAt: now, latest });
