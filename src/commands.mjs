@@ -40872,7 +40872,7 @@ async function billingVerbCmd(positional, flags) {
     const iranian = ["buyer", "national-id", "economic-code"].filter((k) => typeof flags[k] === "string");
     if (typeof flags.abn === "string" && iranian.length) throw new Error(`--abn or --${iranian[0]}, not both`);
     // The two go together: a company has both, and with no national ID there is no Iranian buyer.
-    const clearsBuyer = flags["clear-national-id"] === true;
+    const clearsBuyer = flags["clear-national-id"] === true || flags["clear-buyer"] === true;
     if (clearsBuyer && iranian.length) throw new Error(`--clear-national-id or --${iranian[0]}, not both`);
     if (flags["clear-economic-code"] === true && !clearsBuyer && (flags.buyer ?? d?.buyerType) === "company") throw new Error("a company's invoice needs its economic code — --buyer person, or --clear-national-id to take both off");
     let address = flags["clear-address"] === true ? undefined : d?.address;
@@ -43497,7 +43497,7 @@ async function billingPlansCmd(verb, arg, flags) {
     if (!(amount > 0)) throw new Error("`foldrun billing top-up <usd>` — how much to add, any amount from the platform's least ($5 by default), e.g. 25");
     // No card payment for this brand, but Toman: at the rate the platform sells at now. A key may make
     // that order (it only ever adds credit), where a card page is the owner's.
-    const w = await remoteCall(url, flags, "/v1/billing/wallet").catch(() => null);
+    const w = await remoteCall(url, flags, "/v1/billing/wallet");
     const pay = w?.stripe === false ? w.tomanTopUp?.pay : null;
     if (pay) {
       const toman = Math.ceil((Math.round(amount * 100) * pay.tomanPerUsd) / 100);
