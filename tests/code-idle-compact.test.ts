@@ -147,7 +147,7 @@ test("wiring: keys, tools, messages, saves and side effects follow pass 4", () =
   assert.match(keys, /process\.stdin\.unshift\(bytes\)/, "or unshifted onto stdin");
   // 1a: refused at the entry of canUseTool, before any allow path.
   const entry = src.slice(src.indexOf("const canUseTool = (name, input, opts, child, readsOnly) => {"));
-  assert.ok(entry.indexOf("s.idleCompacting === true") > 0 && entry.indexOf("s.idleCompacting === true") < entry.indexOf("ownCallStarts()"));
+  assert.ok(entry.indexOf("s.summaryTurn === true") > 0 && entry.indexOf("s.summaryTurn === true") < entry.indexOf("ownCallStarts()"));
   // 1b: a tool block in the stream aborts the idle request.
   assert.match(src, /idle && m\.type === "stream_event" && m\.event\?\.type === "content_block_start" && \(m\.event\.content_block\?\.type === "tool_use" \|\| m\.event\.content_block\?\.type === "server_tool_use"\)/);
   assert.match(src, /Answer with text only: call no tool\./);
