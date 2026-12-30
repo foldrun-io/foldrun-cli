@@ -1496,7 +1496,7 @@ or a number from the last `mode=aria`, written `"@e4"`.
 | `goto` | navigate to a URL |
 | `scroll` | `"bottom"`, `"top"`, or a number of pixels |
 | `screenshot` (+ `selector`, `full`, `clip`, `quality`, `settle`, `annotate`) | the full page to `outputs/<name>.png`, scrolled once first so lazy images are in it; one element with `selector`; the viewport alone with `"full": false`; a rectangle with `"clip": [x, y, w, h]`; `"settle": false` skips the scroll; `"annotate": true` draws every actionable element's number on it. A `.jpg` path is JPEG at `"quality"` (default 60) — a fraction of the PNG's size for the same read |
-| `pdf` | the page, to `outputs/<name>.pdf` — Chromium only |
+| `pdf` (+ `size`) | the page, to `outputs/<name>.pdf`, on A4; `"size": "css"` takes the size the page's own `@page { size: … }` rule names, so a 16:9 deck prints one slide a page — Chromium only |
 | `paste` + `html` or `file` | a real paste of HTML into a rich editor; headings, links and lists survive |
 | `upload` + `file` | hand a file to a control that opens a file picker |
 | `download` + `to` | from a control or a URL, saved under `outputs/` |
@@ -1587,7 +1587,7 @@ need from it.
 | mode | what comes back |
 |---|---|
 | `screenshot` | `outputs/page.png` — the full page, settled first; the output ends with `Read outputs/page.png to see it.` |
-| `pdf` | `outputs/page.pdf` — Chromium only |
+| `pdf` | `outputs/page.pdf` on A4 — Chromium only; for the page's own size use the `pdf` step with `"size": "css"` |
 
 **Looking at what you captured.** A screenshot is a file, and nothing
 shows it to the agent by itself. An agent with `read` opens it like any

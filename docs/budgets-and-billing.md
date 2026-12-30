@@ -577,10 +577,10 @@ snapshot id (`claude-haiku-4-5-20251001`) is priced as its alias.
   [budget](#four-caps) of your own can limit a day, a week or a month.
 - **The wallet pays for it.** A call starts only while the organization's
   available credits cover the hold.
-- **A run that has started finishes.** A run already using foldrun's models
-  may go a little past a zero balance to end (up to
-  `models.supply.finish_grace_usd`, $1 a run by default); a new run, or a new
-  call from an organization not already in one, is refused at zero.
+- **A step that has started finishes.** At zero, the running step may go a
+  little past it and no new step starts
+  ([when credits run out](#when-credits-run-out-during-a-run)). A new run, or
+  a call outside a run, is refused at zero.
 - **Your own key costs no credits.** The Usage page's Tokens tab lists those
   calls at 0 credits so you can still see what was used.
 
@@ -754,9 +754,24 @@ still sign in and take the copy.
 
 Usage is settled from a credit balance. Add credit by card, once or with
 auto top-up; set a low-balance email so the empty wallet is never a
-surprise. With billing on, an empty balance refuses *new* runs — runs in
-flight finish. Every run is charged exactly once; the ledger is a database
-table with that as a constraint, not a promise.
+surprise. With billing on, an empty balance refuses *new* runs. Every run is
+charged exactly once; the ledger is a database table with that as a
+constraint, not a promise.
+
+### When credits run out during a run
+
+- **The step that is running finishes**, with its retries. Its model and tool
+  calls may take the balance up to $5 below zero. That amount is one for the
+  whole organization, shared by every step running at that moment. The
+  sandbox time of the step is charged on top.
+- **No new step starts.** The run ends as failed, and the next step says that
+  the credits ran out. The results of the finished steps are kept.
+- **To go on,** top up, then run it again from that step. The top-up pays what
+  is below zero first.
+- **Only for an organization that has paid.** With free credits alone, calls
+  stop at zero.
+
+The platform operator sets the amount: `billing.finish_step_usd`.
 
 ### Paying in Toman (foldrun.ir)
 

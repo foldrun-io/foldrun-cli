@@ -530,6 +530,27 @@ prompt too long, a field the model does not take) keeps the model provider's
 explanation. A fault of CloudAgent's own at the provider is a `503`, never a `401`
 or a `402`: those two are always about your key and your credits.
 
+### The Anthropic SDK
+
+The official SDKs need the address and your key. Nothing else in your code changes:
+
+```ts
+import Anthropic from "@anthropic-ai/sdk";
+const client = new Anthropic({ baseURL: process.env.ANTHROPIC_BASE_URL, authToken: process.env.ANTHROPIC_AUTH_TOKEN, apiKey: null });
+```
+
+```python
+import os
+from anthropic import Anthropic
+client = Anthropic(base_url=os.environ["ANTHROPIC_BASE_URL"], auth_token=os.environ["ANTHROPIC_AUTH_TOKEN"])
+```
+
+- `ANTHROPIC_BASE_URL` is the gateway with no `/v1` at the end: the SDK adds it.
+- Unset `ANTHROPIC_API_KEY`: the SDK reads it by itself and would send that key too.
+- An end customer goes in a header of the call: `{ headers: { "x-foldrun-customer": "acme" } }` in TypeScript, `extra_headers={"x-foldrun-customer": "acme"}` in Python.
+- An error carries the call's id: `err.requestID` in TypeScript, `err.request_id` in Python. Quote it when you ask about a call.
+- `client.beta.*` calls work the same. A beta that is not sent on is left out and named in `foldrun-dropped-betas`; the call is not refused for it.
+
 ### Anthropic SDK routes that are not served
 
 These answer `404` with the code `route_not_offered` and what to use instead:
