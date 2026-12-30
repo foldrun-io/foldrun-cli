@@ -455,16 +455,24 @@ export const bundleHeldBack = (running, offered) => `foldrun ${running} is the n
 /** stage()'s reason when a release does not say it runs on Bun: the messages then name one that does (bunInstall). */
 export const NOT_ON_BUN = "does not run on Bun";
 
+/** The site's setup, run again: it puts Node.js and the CLI right, and changes nothing else that is in order. */
+const setupAgain = (/** @type {string} */ source, win = process.platform === "win32") => {
+  const site = new URL(source).origin;
+  return `run the setup again, it installs the Node.js it needs: ${win ? `irm ${site}/claude-code.ps1 | iex` : `curl -fsSL ${site}/claude-code.sh | bash`}`;
+};
+
 /** The way out after a failed update: by hand, or — when the release does not run on Bun — one that does. */
 export const failedFix = (/** @type {string} */ error, /** @type {string} */ running, env = process.env, pkgRoot = PKG_ROOT) => {
   if (String(error).includes(NOT_ON_BUN)) return bunInstall(running);
   // Never "install it by hand": npm only warns about engines, and would put the release refused in place (Codex).
-  if (String(error).includes(LAUNCHER_RANGE)) {
-    // The way it was installed, so a site's copy keeps its site (Codex r8).
+  // A site's setup brings the Node it needs and installs the CLI again, so one command answers both.
+  if (refusedForNode(String(error))) {
     const b = releaseSite(env, pkgRoot);
-    return b ? `the installer at ${new URL(b.source).origin}/install.sh, on a Node that meets it, installs it by hand` : "npm i -g foldrun@latest, on a Node that meets it, installs it by hand";
+    if (b) return setupAgain(b.source);
+    return String(error).includes(LAUNCHER_RANGE)
+      ? "install the newest Node.js LTS from https://nodejs.org, then npm i -g foldrun@latest"
+      : "install the newest Node.js LTS from https://nodejs.org, then run foldrun update";
   }
-  if (String(error).includes(NEEDS_NODE)) return "switch to a Node that meets it, then foldrun update takes it";
   // A copy the site installed is put right by the site's installer, never npm's (that would replace it, Codex).
   const b = releaseSite(env, pkgRoot);
   return b ? `the installer at ${new URL(b.source).origin}/install.sh installs it by hand` : "npm i -g foldrun@latest installs it by hand";

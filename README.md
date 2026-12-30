@@ -19,7 +19,7 @@ foldrun check          # free — no model calls
 foldrun run publish
 ```
 
-Requires Node 22 or newer. `init` and `check` need no API key.
+Requires Node 26 or newer. `init` and `check` need no API key.
 
 ## What `init` gives you
 

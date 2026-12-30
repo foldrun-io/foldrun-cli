@@ -16,7 +16,7 @@ npm test          # no network, no model calls
 npm run e2e       # the slow one: real workspaces, still no model
 ```
 
-Node 22 or newer. No model key is needed: every test that would call a model
+Node 26 or newer. No model key is needed: every test that would call a model
 uses the stub executor.
 
 CI tests against foldrun-core's main checked out beside this repository, and

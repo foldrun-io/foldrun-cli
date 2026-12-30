@@ -3,7 +3,7 @@
 # Installs cloudagent from __SITE_HOST__ itself, never from npm's registry: cloudagent.json names the release, its
 # file and its sha256; the file holds every dependency, so npm installs it with no registry at all.
 # Then cloudagent records the site and where it came from, so its daily update follows the same source.
-# Needs Node.js 22 or newer (with npm).
+# Needs Node.js 26 or newer (with npm).
 #
 # Settings, all optional: $env:CLOUDAGENT_INSTALL_FROM (a mirror; updates still follow __SITE_HOST__),
 # $env:CLOUDAGENT_PREFIX (install into this folder). Until 28 Dec 2026 the folder was KODER_PREFIX: that still works.
@@ -24,16 +24,16 @@ function Fail([string]$Message) {
 }
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Get-Command npm -ErrorAction SilentlyContinue)) {
-  Fail "cloudagent needs Node.js 22 or newer, with npm (https://nodejs.org) - install it, then run this again"
+  Fail "cloudagent needs Node.js 26 or newer, with npm (https://nodejs.org) - install it, then run this again"
 }
 # npm.cmd, not npm: PowerShell would run npm.ps1, which a restricted execution policy refuses (Codex).
 $npm = (Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 if (-not $npm) { $npm = (Get-Command npm -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
-if (-not $npm) { Fail "cloudagent needs Node.js 22 or newer, with npm (https://nodejs.org) - install it, then run this again" }
+if (-not $npm) { Fail "cloudagent needs Node.js 26 or newer, with npm (https://nodejs.org) - install it, then run this again" }
 # From `node --version` (v22.1.0): Windows PowerShell 5.1 strips double quotes from a native command's
 # arguments, so no JavaScript is passed on the command line.
 $major = [int](((node --version) -replace '^v', '').Split('.')[0])
-if ($major -lt 22) { Fail "cloudagent needs Node.js 22 or newer; this is $(node --version) - update it, then run this again" }
+if ($major -lt 26) { Fail "cloudagent needs Node.js 26 or newer; this is $(node --version) - update it, then run this again" }
 
 $from = if ($env:CLOUDAGENT_INSTALL_FROM) { $env:CLOUDAGENT_INSTALL_FROM.TrimEnd("/") } else { "$SiteUrl/cli" }
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("cloudagent-install-" + [System.Guid]::NewGuid().ToString("N"))

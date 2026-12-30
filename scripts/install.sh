@@ -97,7 +97,7 @@ umask "$old_umask"
 
 if [ "$install" -eq 1 ]; then
   if ! command -v npm >/dev/null 2>&1; then
-    echo "install.sh: Node 22+ and npm are needed (https://nodejs.org)" >&2
+    echo "install.sh: Node 26+ and npm are needed (https://nodejs.org)" >&2
     exit 1
   fi
   # Capture the status ourselves: under set -e a failure would exit anyway,
