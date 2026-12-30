@@ -40901,6 +40901,7 @@ async function billingVerbCmd(positional, flags) {
     const buyer = iran
       ? { buyerType, nationalId: text("national-id", sameBuyer ? d?.nationalId : undefined), ...(buyerType === "company" ? { economicCode: text("economic-code", sameBuyer ? d?.economicCode : undefined) } : {}) }
       : {};
+    if (typeof flags["economic-code"] === "string" && buyerType !== "company") throw new Error("--economic-code is a company's: say --buyer company with its --national-id");
     const next = {
       legalName: typeof flags.name === "string" ? flags.name : d?.legalName ?? "",
       ...(flags["clear-email"] !== true && (typeof flags.email === "string" ? flags.email : d?.email) ? { email: typeof flags.email === "string" ? flags.email : d.email } : {}),
