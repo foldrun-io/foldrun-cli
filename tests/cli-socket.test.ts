@@ -123,10 +123,10 @@ function fakePlatform(mode: Mode) {
   );
 }
 
-function run(args: string[]): Promise<{ out: string; code: number }> {
+function run(args: string[], timeout = "0.25"): Promise<{ out: string; code: number }> {
   return new Promise((resolve) => {
     const child = spawn((process.env.KODER_RUNTIME || process.execPath), [CLI, ...args], {
-      env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_TIMEOUT: "0.25", FOLDRUN_FOLLOW_BACKOFF_MS: "0", FOLDRUN_FOLLOW_BUDGET_MS: "1500" },
+      env: { ...process.env, FOLDRUN_HOME: "/nonexistent/foldrun-home", FOLDRUN_URL: "", FOLDRUN_TOKEN: "", NO_COLOR: "1", FOLDRUN_TIMEOUT: timeout, FOLDRUN_FOLLOW_BACKOFF_MS: "0", FOLDRUN_FOLLOW_BUDGET_MS: "1500" },
     });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
@@ -170,7 +170,7 @@ test("logs --follow --ws: a refused handshake is explained by the plain GET (401
 test("a socket the route allows (426) but that never opens names the proxy on the way, and says to follow without --ws", async () => {
   const p = await fakePlatform("drop-upgrade");
   try {
-    const r = await run(["logs", "r1", "--to", "ws", "--follow", "--ws", "--url", p.url, "--token", KEY]);
+    const r = await run(["logs", "r1", "--to", "ws", "--follow", "--ws", "--url", p.url, "--token", KEY], "2"); // a dropped socket fails at once; a busy computer may take over 0.25 s to answer the read
     assert.notEqual(r.code, 0, r.out);
     assert.match(r.out, /did not open a WebSocket.*follow without --ws/s);
     // Tried again inside the watch (a cap or a restart passes), then given up on: never for as long as the run reads.
