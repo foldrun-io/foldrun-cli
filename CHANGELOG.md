@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [89.0.1] — 2026-12-30
+
+### docs
+
+- sync how-it-works ([885dd9d](https://github.com/foldrun-io/foldrun-cli/commit/885dd9d))
+
 ## [89.0.0] — 2026-12-30
 
 ### Breaking changes
