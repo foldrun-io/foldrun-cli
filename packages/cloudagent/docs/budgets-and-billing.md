@@ -788,10 +788,10 @@ avatar, with eight tabs:
 | **Balance** | the number, large, with how long it lasts in words, thirty days of spend as a sparkline, what is held against runs in flight, and Add credit with the amount that covers a month already chosen |
 | **Plan** | the subscription you are on, its credits, this week's limit and when each resets, and the sizes you could move to |
 | **Usage** | what was consumed, from the run records, and what each flow and agent cost by week from the ledger |
-| **Statement** | the ledger as a statement: grouped by day, human labels, month-to-date, filters, and a CSV for the month |
+| **Statement** | the ledger as a statement: grouped by day, human labels, the balance after each line, month-to-date, filters, and a CSV for the month |
 | **Invoices** | a tax invoice for every card payment — each top-up, and the old platform plans' fees — hosted by Stripe, and a statement for every month; `cloudagent billing invoices` lists the invoices and receipts in a terminal |
 | **Payment** | the saved card and the auto top-up rule, with defaults derived from the burn |
-| **Details** | who the invoices are made out to: legal name, ABN, address and the invoice email |
+| **Details** | who the invoices are made out to: legal name, ABN (or an Iranian buyer's national ID and economic code), address and the invoice email |
 | **Spend limits** | the organization's cap and each project's — over a day, a week or a month — as bars with the warning marks drawn where they fire, editable in place; `cloudagent usage budget` shows the same standing in a terminal |
 
 The balance also sits in the header of every page, tinted by runway, and a

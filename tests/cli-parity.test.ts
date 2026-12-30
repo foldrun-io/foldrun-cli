@@ -346,7 +346,7 @@ test("billing statement: the table, and --csv writes the file", async () => {
     "/v1/billing/statement": (_b, q) =>
       q.get("format") === "csv"
         ? raw("# foldrun statement,2026-09\n", "text/csv", { "content-disposition": 'attachment; filename="foldrun-acme-2026-09.csv"' })
-        : { month: q.get("month"), spentUsd: 4, addedUsd: 50, removedUsd: 0, rows: [{ t: "2026-09-02T00:00:00Z", kind: "run", label: "Run", usd: -4, workspace: "blog-desk", flow: "hourly" }] },
+        : { month: q.get("month"), spentUsd: 4, addedUsd: 50, removedUsd: 0, rows: [{ t: "2026-09-02T00:00:00Z", kind: "run", label: "Run", usd: -4, balanceAfterUsd: 46, workspace: "blog-desk", flow: "hourly" }] },
   });
   const table = await at(s.url, "billing", "statement", "2026-09");
   const file = tmpFile("s.csv");
@@ -355,6 +355,7 @@ test("billing statement: the table, and --csv writes the file", async () => {
   s.close();
   assert.equal(table.code, 0, table.out);
   assert.match(table.out, /statement 2026-09.*spent \$4\.00 · added \$50\.00/);
+  assert.match(table.out, /= \$46\.00/, "the balance after the line");
   assert.match(table.out, /blog-desk\/hourly/);
   assert.equal(csv.code, 0, csv.out);
   assert.equal(fs.readFileSync(file, "utf8"), "# foldrun statement,2026-09\n");

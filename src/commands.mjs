@@ -40748,7 +40748,9 @@ async function billingVerbCmd(positional, flags) {
     if (!rows.length) console.log(`  ${c.dim("no ledger lines this month")}`);
     for (const e of rows) {
       const about = e.flow ? `${(e.project ?? e.workspace)}/${e.flow}` : e.note ?? "";
-      console.log(`  ${e.usd < 0 ? c.red("−") : e.usd > 0 ? c.green("+") : c.dim("·")} ${c.dim(when(e.t))}  ${pad(e.label ?? e.kind, 18)}  ${pad(fmtUsd(Math.abs(e.usd), 4), 10)}  ${firstLine(about, 60)}`);
+      // An older platform sends no balance: the column is left out.
+      const after = typeof e.balanceAfterUsd === "number" ? `${c.dim(pad(`= ${usd(e.balanceAfterUsd)}`, 14))}  ` : "";
+      console.log(`  ${e.usd < 0 ? c.red("−") : e.usd > 0 ? c.green("+") : c.dim("·")} ${c.dim(when(e.t))}  ${pad(e.label ?? e.kind, 18)}  ${pad(fmtUsd(Math.abs(e.usd), 4), 10)}  ${after}${firstLine(about, 60)}`);
     }
     console.log(`\n  ${c.dim(`--csv for the file an accountant wants (--file <path> to save it)`)}\n`);
     return 0;
@@ -40848,10 +40850,15 @@ async function billingVerbCmd(positional, flags) {
       console.log(`\n  ${c.bold("billing details")}  ${c.dim("what every tax invoice is made out to")}`);
       console.log(`  name     ${d?.legalName ?? c.dim("unset")}`);
       console.log(`  email    ${d?.email ?? c.dim("unset")}`);
-      console.log(`  ABN      ${d?.abn ?? c.dim("none")}`);
+      if (d?.buyerType) {
+        console.log(`  buyer    ${d.buyerType === "company" ? "a company" : "a person"}`);
+        console.log(`  national ID    ${d.nationalId ?? c.dim("unset")}`);
+        if (d.economicCode) console.log(`  economic code  ${d.economicCode}`);
+      } else console.log(`  ABN      ${d?.abn ?? c.dim("none")}`);
       console.log(`  address  ${addr(d?.address) ?? c.dim("unset")}`);
       console.log(`  ${c.dim(`${current.stripe ? (current.customer ? "on the Stripe customer" : "Stripe customer not made yet") : "Stripe not configured"}${current.tax ? " · Stripe Tax on" : ""}`)}`);
-      console.log(`\n  ${c.dim(ownText`foldrun billing details set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …`)}\n`);
+      console.log(`\n  ${c.dim(ownText`foldrun billing details set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …`)}`);
+      console.log(`  ${c.dim("an Iranian invoice: --buyer person|company --national-id … --economic-code … (a company's) --postcode …")}\n`);
       return 0;
     }
     if (sub !== "set") throw new Error("`foldrun billing details` shows them; `details set --name … --abn … --address … --email …` changes them");
@@ -40860,6 +40867,7 @@ async function billingVerbCmd(positional, flags) {
     for (const k of ["address", "email", "abn"]) {
       if (flags[`clear-${k}`] === true && typeof flags[k] === "string") throw new Error(`--${k} or --clear-${k}, not both`);
     }
+    if (flags.buyer !== undefined && flags.buyer !== "person" && flags.buyer !== "company") throw new Error("--buyer person or --buyer company");
     let address = flags["clear-address"] === true ? undefined : d?.address;
     if (typeof flags.address === "string") {
       // line1[, line2], city, state, postcode, country — the last part is the
@@ -40874,14 +40882,27 @@ async function billingVerbCmd(positional, flags) {
       const [city, state, postcode] = parts;
       address = { line1, ...(line2 ? { line2 } : {}), ...(city ? { city } : {}), ...(state ? { state } : {}), ...(postcode ? { postcode } : {}), country };
     }
+    if (typeof flags.postcode === "string") {
+      if (!address) throw new Error("--postcode goes with an address: --address \"line1, city, IR\"");
+      address = { ...address, postcode: flags.postcode };
+    }
+    // An ABN is Australian and a national ID Iranian: naming one drops the other.
+    const text = (k, was) => (typeof flags[k] === "string" ? flags[k] : was);
+    const iran = typeof flags.abn !== "string" && (typeof flags.buyer === "string" || typeof flags["national-id"] === "string" || typeof flags["economic-code"] === "string" || Boolean(d?.buyerType));
+    const buyerType = iran ? text("buyer", d?.buyerType) : undefined;
+    const sameBuyer = buyerType === d?.buyerType;
+    const buyer = iran
+      ? { buyerType, nationalId: text("national-id", sameBuyer ? d?.nationalId : undefined), ...(buyerType === "company" ? { economicCode: text("economic-code", sameBuyer ? d?.economicCode : undefined) } : {}) }
+      : {};
     const next = {
       legalName: typeof flags.name === "string" ? flags.name : d?.legalName ?? "",
       ...(flags["clear-email"] !== true && (typeof flags.email === "string" ? flags.email : d?.email) ? { email: typeof flags.email === "string" ? flags.email : d.email } : {}),
-      ...(flags["clear-abn"] !== true && (typeof flags.abn === "string" ? flags.abn : d?.abn) ? { abn: typeof flags.abn === "string" ? flags.abn : d.abn } : {}),
+      ...buyer,
+      ...(!iran && flags["clear-abn"] !== true && (typeof flags.abn === "string" ? flags.abn : d?.abn) ? { abn: typeof flags.abn === "string" ? flags.abn : d.abn } : {}),
       ...(address ? { address } : {}),
     };
     const r = await ownerOnly(() => remoteCall(url, flags, "/v1/billing/details", { method: "PUT", body: JSON.stringify(next) }), "changing the billing details");
-    console.log(`\n  ${c.green("✓")} invoices are made out to ${c.bold(r.details?.legalName ?? next.legalName)}${r.details?.abn ? c.dim(` · ABN ${r.details.abn}`) : ""}`);
+    console.log(`\n  ${c.green("✓")} invoices are made out to ${c.bold(r.details?.legalName ?? next.legalName)}${r.details?.abn ? c.dim(` · ABN ${r.details.abn}`) : r.details?.nationalId ? c.dim(` · national ID ${r.details.nationalId}`) : ""}`);
     console.log(`  ${c.dim(r.synced ? "the Stripe customer says the same" : `kept here; not on Stripe yet${r.syncError ? ` — ${r.syncError}` : ""}`)}\n`);
     return 0;
   }
@@ -43226,9 +43247,9 @@ async function billingPlansCmd(verb, arg, flags) {
       throw err;
     }
   };
-  const follow = async (link, what) => {
+  const follow = async (link, what, whose = "Stripe") => {
     const opened = flags["no-browser"] === true || !process.stdout.isTTY ? false : await openInBrowser(link);
-    console.log(`\n  ${opened ? `Opened Stripe's page for ${what}.` : `Open Stripe's page for ${what}:`}\n\n    ${link}\n\n  ${c.dim("the link lasts minutes; the balance moves when Stripe confirms the payment, not before")}\n`);
+    console.log(`\n  ${opened ? `Opened ${whose}'s page for ${what}.` : `Open ${whose}'s page for ${what}:`}\n\n    ${link}\n\n  ${c.dim(`the link lasts minutes; the balance moves when ${whose} confirms the payment, not before`)}\n`);
     return 0;
   };
   // The foldrun subscription (owner, 23 Nov 2026; sizes 27 Nov): Starter,
@@ -43466,6 +43487,15 @@ async function billingPlansCmd(verb, arg, flags) {
   if (verb === "top-up") {
     const amount = Number(arg);
     if (!(amount > 0)) throw new Error("`foldrun billing top-up <usd>` — how much to add, any amount from the platform's least ($5 by default), e.g. 25");
+    // No card payment for this brand, but Toman: at the rate the platform sells at now. A key may make
+    // that order (it only ever adds credit), where a card page is the owner's.
+    const w = await remoteCall(url, flags, "/v1/billing/wallet").catch(() => null);
+    const pay = w?.stripe === false ? w.tomanTopUp?.pay : null;
+    if (pay) {
+      const toman = Math.ceil((Math.round(amount * 100) * pay.tomanPerUsd) / 100);
+      const made = await remoteCall(url, flags, "/v1/billing/toman", { method: "POST", body: JSON.stringify({ usd: amount, toman }) });
+      return follow(made.url, `a ${usd(amount)} top-up (${toman.toLocaleString("en-US")} Toman)`, "the bank");
+    }
     const r = await billingOnly(() => remoteCall(url, flags, "/v1/billing/checkout", { method: "POST", body: JSON.stringify({ usd: amount }) }), "a top-up");
     return follow(r.url, `a ${usd(amount)} top-up`);
   }
