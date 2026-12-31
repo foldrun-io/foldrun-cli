@@ -4,7 +4,7 @@
 # Installs cloudagent from __SITE_HOST__ itself, never from npm's registry: cloudagent.json names the release, its
 # file and its sha256; the file holds every dependency, so npm installs it with no registry at all.
 # Then cloudagent records the site and where it came from, so its daily update follows the same source.
-# Needs Node.js 22 or newer (with npm) and curl.
+# Needs Node.js 26 or newer (with npm) and curl.
 #
 # Settings, all optional:
 #   CLOUDAGENT_INSTALL_FROM=…  fetch the package from another address (a mirror; updates still follow
@@ -27,10 +27,10 @@ home=${HOME:-}
 [ -n "$home" ] || die "HOME is not set"
 command -v curl >/dev/null 2>&1 || die "curl is needed — install it, then run this again"
 if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-  die "cloudagent needs Node.js 22 or newer, with npm (https://nodejs.org) — install it, then run this again"
+  die "cloudagent needs Node.js 26 or newer, with npm (https://nodejs.org) — install it, then run this again"
 fi
 major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
-[ "$major" -ge 22 ] 2>/dev/null || die "cloudagent needs Node.js 22 or newer; this is $(node --version) — update it, then run this again"
+[ "$major" -ge 26 ] 2>/dev/null || die "cloudagent needs Node.js 26 or newer; this is $(node --version) — update it, then run this again"
 
 from=${CLOUDAGENT_INSTALL_FROM:-$SITE_URL/cli}
 from=${from%/}

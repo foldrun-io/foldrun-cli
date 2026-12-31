@@ -8,7 +8,7 @@
     "foldrun": "bin/foldrun.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "foldrun": {
     "registersRunning": true,

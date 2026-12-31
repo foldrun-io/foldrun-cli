@@ -281,7 +281,7 @@ test("backgroundCheck: a major that asks for a newer Node is never made active, 
   assert.equal(r.did, "failed");
   assert.match(String(r.error), /28\.0\.0 needs Node >=99/);
   assert.equal(activeBin("27.1.0", n.env, npmCopy), null);
-  assert.match(failedFix(String(r.error), "27.1.0", n.env, npmCopy), /npm i -g foldrun@latest, on a Node that meets it/, "behind a launcher with no Node check, a reinstall too (Codex r11)");
+  assert.match(failedFix(String(r.error), "27.1.0", n.env, npmCopy), /install Node\.js >=\d+ from https:\/\/nodejs\.org, then npm i -g foldrun@latest/, "behind a launcher with no Node check, a reinstall too (Codex r11)");
   // Not fetched again the next day on the same Node (Codex r5).
   const installs = n.calls().filter((c) => c.args.startsWith("install")).length;
   assert.equal(backgroundCheck("27.1.0", n.env, npmCopy, () => {}).did, "failed");
@@ -313,11 +313,11 @@ test("Codex r3: a launcher without the Node check never hands over to a release 
   assert.equal(r.did, "failed");
   assert.match(String(r.error), /another range than the installed foldrun's/);
   assert.equal(activeBin("27.1.0", n.env, npmCopy), null);
-  assert.match(failedFix(String(r.error), "27.1.0", n.env, npmCopy), /npm i -g foldrun@latest, on a Node that meets it/);
+  assert.match(failedFix(String(r.error), "27.1.0", n.env, npmCopy), /install Node\.js >=\d+ from https:\/\/nodejs\.org, then npm i -g foldrun@latest/);
   const installs = n.calls().filter((c) => c.args.startsWith("install")).length;
   backgroundCheck("27.1.0", n.env, npmCopy, () => {});
   assert.equal(n.calls().filter((c) => c.args.startsWith("install")).length, installs, "not fetched again (Codex r7)");
-  assert.match(announcement("27.1.0", n.env, npmCopy) ?? "", /npm i -g foldrun@latest, on a Node that meets it/, "says the real way out, not 'tries again' (Codex r9)");
+  assert.match(announcement("27.1.0", n.env, npmCopy) ?? "", /install Node\.js >=\d+ from https:\/\/nodejs\.org, then npm i -g foldrun@latest/, "says the real way out, not 'tries again' (Codex r9)");
   assert.equal(sameNode(">=22"), sameNode(">=22.0.0"));
   assert.equal(readsNode(">=24.0.0"), true, "a canonical range is read (Codex r11)");
   assert.equal(readsNode(">=22 <24"), false);
@@ -984,4 +984,12 @@ test("installedRunsHere: /update restart starts the installed copy again on Bun 
   assert.equal(installedRunsHere(root, true), false);
   fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "foldrun", version: "1.0.0", foldrun: { runsOnBun: true } }));
   assert.equal(installedRunsHere(root, true), true);
+});
+
+test("a site's copy refused for its Node is sent to the site's setup, which brings the Node it needs", () => {
+  const env = { FOLDRUN_HOME: fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-node-way-")) } as NodeJS.ProcessEnv;
+  const site = fs.mkdtempSync(path.join(os.tmpdir(), "foldrun-node-pkg-"));
+  fs.writeFileSync(path.join(site, "package.json"), JSON.stringify({ name: "cloudagent", version: "90.0.0" }));
+  const said = failedFix("91.0.0 needs Node >=26; this computer runs v24.1.0", "90.0.0", env, site);
+  assert.equal(said, `run the setup again, it installs the Node.js it needs: ${process.platform === "win32" ? "irm https://cloudagent.ir/claude-code.ps1 | iex" : "curl -fsSL https://cloudagent.ir/claude-code.sh | bash"}`);
 });

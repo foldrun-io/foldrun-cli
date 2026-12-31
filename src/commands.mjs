@@ -8585,7 +8585,7 @@ async function doctor(flags) {
   console.log();
 
   const major = Number(process.versions.node.split(".")[0]);
-  line(major >= 22, "node", `${process.version}${major >= 22 ? "" : " — foldrun needs 22 or newer"}  ${c.dim(process.execPath)}`);
+  line(major >= 26, "node", `${process.version}${major >= 26 ? "" : " — foldrun needs 26 or newer"}  ${c.dim(process.execPath)}`);
   line(true, "cli", `foldrun ${CLI_VERSION}  ${c.dim(fileURLToPath(new URL("..", import.meta.url)))}`);
   {
     const k = koderLine();
@@ -25160,8 +25160,8 @@ async function doctorBlock(/** @type {any} */ s, /** @type {string} */ url, /** 
   const unknown = (/** @type {string} */ k, /** @type {string} */ v) => `  ${c.amber("?")} ${c.dim(k.padEnd(14))}${v}`;
   const lines = [];
   const major = Number(process.versions.node.split(".")[0]);
-  // package.json: engines.node >=22.
-  lines.push((major >= 22 ? ok : bad)("node", `${process.versions.node}${major >= 22 ? "" : " — foldrun needs Node 22 or newer"}`));
+  // package.json: engines.node >=26.
+  lines.push((major >= 26 ? ok : bad)("node", `${process.versions.node}${major >= 26 ? "" : " — foldrun needs Node 26 or newer"}`));
   lines.push(ok("foldrun", `${CLI_VERSION}`));
   {
     const k = koderLine();

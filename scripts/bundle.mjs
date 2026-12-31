@@ -95,7 +95,7 @@ try {
   const file = `${NAME}-${pkg.version}.tgz`;
   fs.copyFileSync(path.join(work, again), path.join(OUT, file));
   const bytes = fs.readFileSync(path.join(OUT, file));
-  const manifest = { version: pkg.version, file, sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, node: pkg.engines?.node ?? ">=22" };
+  const manifest = { version: pkg.version, file, sha256: crypto.createHash("sha256").update(bytes).digest("hex"), size: bytes.length, node: pkg.engines?.node ?? ">=26" };
   fs.writeFileSync(path.join(OUT, `${NAME}.json`), JSON.stringify(manifest, null, 2) + "\n");
   console.log(`${path.join(OUT, file)} (${(bytes.length / 1e6).toFixed(1)} MB) sha256 ${manifest.sha256}`);
   // The keys the packed tree pins, not this checkout's: those are the ones its koder checks.
