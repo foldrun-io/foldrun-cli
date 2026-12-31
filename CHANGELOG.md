@@ -20,6 +20,25 @@ edited by a person.
 
 <!-- releases -->
 
+## [91.1.0] — 2026-12-31
+
+- fix(wallet): the plan's own charge is shown before a Toman payment, and buyer IDs stay with whole-organization members ([f2ed769](https://github.com/foldrun-io/foldrun-cli/commit/f2ed769))
+- fix(wallet): a plan paid in Toman never costs more than was shown ([42075a0](https://github.com/foldrun-io/foldrun-cli/commit/42075a0))
+- fix(billing): the Toman price is said first; one kind of buyer number at a time ([f2dcc80](https://github.com/foldrun-io/foldrun-cli/commit/f2dcc80))
+- feat(billing): top up in Toman, Iranian invoice details, and the balance after each line ([e354ef9](https://github.com/foldrun-io/foldrun-cli/commit/e354ef9))
+
+### billing
+
+- the flag table lists the buyer flags; a test's type ([a758b40](https://github.com/foldrun-io/foldrun-cli/commit/a758b40))
+
+### billing details
+
+- the clear switches never swallow the next word ([4dbd8d0](https://github.com/foldrun-io/foldrun-cli/commit/4dbd8d0))
+
+### docs
+
+- api.md as published ([617f7b3](https://github.com/foldrun-io/foldrun-cli/commit/617f7b3))
+
 ## [91.0.0] — 2026-12-31
 
 ### Breaking changes
