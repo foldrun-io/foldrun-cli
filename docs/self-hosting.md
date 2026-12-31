@@ -10,9 +10,10 @@ them unchanged.
 | **the hosted platform** | an organization that would rather not run anything | your projects and their records; we run the machines |
 
 foldrun is **source-available** under the Functional Source License 1.1
-(FSL-1.1-ALv2): the format, the runner, the checks, the CLI, the engine and
-the dashboard are free to use, change and run for yourself and inside your
-own organisation, at any size. What needs a commercial licence is offering
+(FSL-1.1-ALv2): the format, the runner, the checks, the CLI and the engine
+are free to use, change and run for yourself and inside your own
+organisation, at any size. The dashboard comes ready-made in the image, free to
+run on the same terms; its source is not published. What needs a commercial licence is offering
 foldrun to others as a product or service that competes with it. Each
 release becomes Apache 2.0 two years after it ships. The licence and a
 plain-English summary are in each repository (`LICENSE`, `LICENSING.md`);
@@ -92,7 +93,7 @@ foldrun deploy                           # from your organization folder
 To read the script before it runs (anything piped into a shell deserves it):
 `curl -fsSL https://foldrun.io/install.sh -o install.sh`, read it, then
 `sh install.sh`. Its source is `self-hosting/install.sh` in
-[foldrun-web](https://github.com/foldrun-io/foldrun-web/tree/main/self-hosting).
+[foldrun-docs](https://github.com/foldrun-io/foldrun-docs/tree/main/self-hosting).
 
 The platform runs in one container — the dashboard, the API, the scheduler
 and the queue — and every agent in a run works in a throwaway container beside
@@ -150,31 +151,17 @@ every webhook URL) and the data volume (`foldrun_foldrun-data`, or your
 `FOLDRUN_DATA_DIR`) are the whole install. Stop with `docker compose stop`;
 `docker compose down -v` deletes the data volume.
 
-### By hand, or from source
+### By hand
 
 The installer is a convenience. The same by hand:
 
 ```sh
 mkdir ~/foldrun && cd ~/foldrun
-curl -fsSLO https://raw.githubusercontent.com/foldrun-io/foldrun-web/main/self-hosting/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/foldrun-io/foldrun-docs/main/self-hosting/docker-compose.yml
 echo "FOLDRUN_SECRET_KEY=$(openssl rand -hex 32)" > .env
 echo "FOLDRUN_PUBLIC_URL=http://localhost:3900" >> .env
 echo "FOLDRUN_BIND=127.0.0.1" >> .env      # this machine only, as the installer does
 docker compose up -d
-```
-
-From source instead of images — the four repositories side by side, built
-here (a few minutes and some gigabytes the first time):
-
-```sh
-for r in foldrun-core foldrun-platform foldrun-web foldrun-docs; do
-  git clone https://github.com/foldrun-io/$r
-done
-cd foldrun-web/self-hosting
-echo "FOLDRUN_SECRET_KEY=$(openssl rand -hex 32)" > .env
-echo "FOLDRUN_PUBLIC_URL=http://localhost:3900" >> .env
-echo "FOLDRUN_BIND=127.0.0.1" >> .env
-docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
 ### Without sandbox isolation
