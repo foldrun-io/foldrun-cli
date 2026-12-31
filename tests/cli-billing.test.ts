@@ -582,7 +582,7 @@ test("billing details set writes an Iranian buyer, and an ABN takes its place", 
   });
   const r = await at(s.url, "billing", "details", "set", "--buyer", "company", "--national-id", "10101234567", "--economic-code", "411111111111", "--postcode", "1234567890");
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual(details, { legalName: "Acme", buyerType: "company", nationalId: "10101234567", economicCode: "411111111111", address: { line1: "Tehran", country: "IR", postcode: "1234567890" } });
+  assert.deepEqual({ ...details }, { legalName: "Acme", buyerType: "company", nationalId: "10101234567", economicCode: "411111111111", address: { line1: "Tehran", country: "IR", postcode: "1234567890" } });
   assert.match(r.out, /national ID 10101234567/);
   await at(s.url, "billing", "details", "set", "--email", "a@b.test");
   assert.equal(details.nationalId, "10101234567", "the rest is kept");
