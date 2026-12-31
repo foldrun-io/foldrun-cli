@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [91.2.1] — 2026-12-31
+
+### docs
+
+- sign-up one step at a time, in the bundled API page ([1b72260](https://github.com/foldrun-io/foldrun-cli/commit/1b72260))
+
 ## [91.2.0] — 2026-12-31
 
 ### New in the public API
