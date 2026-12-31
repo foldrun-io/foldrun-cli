@@ -450,6 +450,7 @@ that starts with dashes.
 | `--csv` (audit) | `audit`: the log as CSV, for an auditor — `--file <path>` saves it |
 | `--threshold`, `--amount` | `billing wallet set auto-top-up`: refill `--amount` (at least the platform's least top-up, $5 by default; no top limit unless the operator sets one) when the balance falls below `--threshold` |
 | `--name`, `--abn`, `--address`, `--email` | `billing details set`: the legal name, the ABN, `"line1, city, state, postcode, AU"` (the last part is the two-letter country), the receipt email |
+| `--buyer`, `--national-id`, `--economic-code`, `--postcode` | `billing details set`, for an Iranian invoice: `person` or `company`, the 10-digit national code or a company's 11-digit national ID, a company's economic code, and the 10-digit postal code of the address |
 | `--clear-address`, `--clear-email`, `--clear-abn` | `billing details set`: drop that one from the invoice details, the rest kept |
 | `--clear-name`, `--clear-description`, `--clear-examples` | `a2a publish`, `a2a unpublish`: drop that one from the card, the rest of `a2a:` kept |
 | `--accept-risk <agent,…>`, `--clear-accept-risk` | `a2a publish`: the agents accepted holding a secret while they can run code (`a2a: accept_risk`), or none |

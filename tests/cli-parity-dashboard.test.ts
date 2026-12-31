@@ -573,6 +573,7 @@ test("billing plans / plan / cancel / resume / limit / top-up / card — the fol
       plan = { ...plan, ...(j.extraUsageCapUsd !== undefined ? { extraUsageCapUsd: j.extraUsageCapUsd } : {}) };
       return { plan, allowance: offer().allowance, extraUsage: offer().extraUsage };
     },
+    "GET /v1/billing/wallet": () => ({ balanceUsd: 42, stripe: true }),
     "POST /v1/billing/checkout": () => ({ ok: true, url: "https://checkout.stripe.com/c/1" }),
     "POST /v1/billing/card": () => failing(403, { error: "forbidden: billing:manage" }),
   });

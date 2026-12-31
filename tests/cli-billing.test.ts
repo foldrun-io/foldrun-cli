@@ -558,3 +558,43 @@ test("billing plans: Ultra is listed once it has a price, with the monthly allow
   s.close();
   assert.match(after.out, /Ultra\s+\$100\/30 days\s+\$1,800 of subscription credit each period, up to \$420 a week/);
 });
+
+test("billing top-up pays in Toman where no card payment is offered, at the wallet's own rate", async () => {
+  const s = await serve({
+    "POST /v1/billing/checkout": () => failing(403, { error: "billing:manage" }),
+    "GET /v1/billing/wallet": () => ({ stripe: false, tomanTopUp: { url: "https://cloudagent.example/charge", pay: { tomanPerUsd: 130001, minUsd: 5, maxUsd: 769 } } }),
+    "POST /v1/billing/toman": () => ({ order: { id: "ptu_1" }, url: "https://cloudagent.example/charge/go?order=ptu_1" }),
+  });
+  const r = await at(s.url, "billing", "top-up", "10.01", "--no-browser");
+  s.close();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(s.seen.filter((x) => x.method === "POST").at(-1)!.body), { usd: 10.01, toman: 1301311 });
+  assert.match(r.out, /1,301,311 Toman/);
+  assert.match(r.out, /charge\/go\?order=ptu_1/);
+  assert.doesNotMatch(r.out, /Stripe/);
+});
+
+test("billing details set writes an Iranian buyer, and an ABN takes its place", async () => {
+  let details: Record<string, unknown> = { legalName: "Acme", abn: "51824753556", address: { line1: "Tehran", country: "IR" } };
+  const s = await serve({
+    "GET /v1/billing/details": () => ({ details, stripe: false, customer: false, tax: false }),
+    "PUT /v1/billing/details": (b) => ({ ok: true, details: (details = JSON.parse(b)), synced: false }),
+  });
+  const r = await at(s.url, "billing", "details", "set", "--buyer", "company", "--national-id", "10101234567", "--economic-code", "411111111111", "--postcode", "1234567890");
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual({ ...details }, { legalName: "Acme", buyerType: "company", nationalId: "10101234567", economicCode: "411111111111", address: { line1: "Tehran", country: "IR", postcode: "1234567890" } });
+  assert.match(r.out, /national ID 10101234567/);
+  await at(s.url, "billing", "details", "set", "--email", "a@b.test");
+  assert.equal(details.nationalId, "10101234567", "the rest is kept");
+  await at(s.url, "billing", "details", "set", "--abn", "51824753556");
+  assert.equal(details.nationalId, undefined);
+  assert.equal(details.abn, "51824753556");
+  const both = await at(s.url, "billing", "details", "set", "--abn", "51824753556", "--national-id", "10101234567");
+  assert.equal(both.code, 1);
+  assert.match(both.out, /--abn or --national-id, not both/);
+  await at(s.url, "billing", "details", "set", "--buyer", "company", "--national-id", "10101234567", "--economic-code", "411111111111");
+  assert.equal((await at(s.url, "billing", "details", "set", "--clear-economic-code")).code, 1, "never a success that kept it");
+  assert.equal((await at(s.url, "billing", "details", "set", "--clear-national-id")).code, 0);
+  assert.deepEqual([details.buyerType, details.nationalId, details.economicCode], [undefined, undefined, undefined]);
+  s.close();
+});

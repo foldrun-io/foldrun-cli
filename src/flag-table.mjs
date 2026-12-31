@@ -12,7 +12,7 @@ export const FLAGS_BY_COMMAND = Object.freeze({
   "assistant": "conversation dry-run json limit page profile project q quiet step task timeout to token url yes",
   "audit": "action actor all csv file force json limit profile project quiet since step timeout to token until url",
   "backups": "at backup json limit note profile quiet step timeout to token url what",
-  "billing": "abn address amount auto-top-up clear-abn clear-address clear-auto-top-up clear-clear-abn clear-clear-address clear-clear-email clear-email clear-renew-from-card csv email file force json limit name no-browser note profile quiet renew-from-card step task threshold timeout token url yes",
+  "billing": "abn address amount auto-top-up buyer clear-abn clear-address clear-auto-top-up clear-buyer clear-clear-abn clear-clear-address clear-clear-buyer clear-clear-economic-code clear-clear-email clear-clear-national-id clear-economic-code clear-email clear-national-id clear-renew-from-card csv economic-code email file force json limit name national-id no-browser note postcode profile quiet renew-from-card step task threshold timeout token url yes",
   "browser": "profile quiet scope step task timeout token url yes",
   "changelog": "json limit profile quiet step timeout token url",
   "check": "at base can-ask card changed check consult description dry-run fail-on format home isolated json language library local model no-baseline off on online out print profile project prompt quiet remote rule rules schema security step subagent timeout to token tool transport url write-baseline yes",
