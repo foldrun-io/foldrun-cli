@@ -508,6 +508,7 @@ const HELP = `foldrun — agents are just folders
   foldrun billing wallet clear email  no receipt or low-balance email (set auto-top-up off keeps the threshold and refill for next time)
   foldrun billing details   who invoices are made out to — also set --name "…" --abn … --address "line1, city, state, postcode, AU" --email …
   foldrun billing details set --clear-address | --clear-email | --clear-abn  drop one from the invoice details, the rest kept
+  foldrun billing details set --buyer person|company --national-id … --economic-code … --postcode …  an Iranian invoice (the economic code is a company's)
   foldrun billing portal    a link to Stripe's billing portal (owner only)
   foldrun billing plans     your spending and monthly limit; where plans are sold, each plan's credits, weekly limit and price, and what is left of yours. Manage with plan starter|pro|max|ultra, plan cancel, plan resume (asks first)
   foldrun billing limit <usd|none>  set or clear the monthly spending limit; with a plan, the most top-ups may pay (asks first)
@@ -771,6 +772,8 @@ Options
   --threshold / --amount    billing wallet set: auto top-up refills --amount (at least the platform's least top-up, $5 by default) when the balance falls below --threshold
   --name / --abn / --address / --email  billing details set: the invoice's legal name, ABN, "line1, city, state, postcode, AU", receipt email
   --clear-address / --clear-email / --clear-abn  billing details set: drop that one from the invoice details, the rest kept
+  --buyer / --national-id / --economic-code / --postcode  billing details set, an Iranian invoice: person or company, the national ID, a company's economic code, the postcode
+  --clear-national-id  billing details set: take the Iranian buyer off the invoice details
   --clear-name / --clear-description / --clear-examples  a2a publish, a2a unpublish: drop that one from the card, the rest of a2a: kept
   --accept-risk <agent,…> / --clear-accept-risk  a2a publish: the agents accepted holding a secret while they can run code (a2a: accept_risk)
   --days <n>                usage: the window the charges cover (default 56); status --platform --history: 1-90 (default 90); observe: the same as --since
