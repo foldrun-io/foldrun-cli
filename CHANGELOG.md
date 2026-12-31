@@ -20,6 +20,27 @@ edited by a person.
 
 <!-- releases -->
 
+## [90.0.0] — 2026-12-31
+
+### Breaking changes
+
+- Node.js 26 or newer is needed; an installed copy on an older Node keeps running and says how to get it. (e721a93)
+- the Node.js it runs on (>=26) — was >=22
+
+- fix(install): install.sh stops on an older Node instead of replacing a working copy ([5e33490](https://github.com/foldrun-io/foldrun-cli/commit/5e33490))
+
+### docs
+
+- the bundled pages say Node.js 26 ([3d9e92a](https://github.com/foldrun-io/foldrun-cli/commit/3d9e92a))
+
+### feat
+
+- Node.js 26, and a copy on an older Node is told the one command that puts it right ([e721a93](https://github.com/foldrun-io/foldrun-cli/commit/e721a93))
+
+### fix
+
+- a refused update names the Node.js range the release asks for ([3ebefc1](https://github.com/foldrun-io/foldrun-cli/commit/3ebefc1))
+
 ## [89.3.1] — 2026-12-30
 
 ### deps
