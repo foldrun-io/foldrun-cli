@@ -15,7 +15,7 @@ rest of the CLI is in the [CLI reference](cli).
 https://cloudagent.ir itself, never from npm's registry: the release is one file with
 every dependency inside, checked against its sha256 before it is installed,
 and cloudagent's daily update comes from the same place. It needs
-Node.js 22 or newer. In a script, `CLOUDAGENT_TOKEN` is the API key a command
+Node.js 26 or newer. In a script, `CLOUDAGENT_TOKEN` is the API key a command
 uses and `CLOUDAGENT_URL` the address, the same as `--token` and `--url`.
 
 ## On Windows

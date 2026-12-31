@@ -11,7 +11,7 @@ rest of the CLI is in the [CLI reference](cli).
 
 `npm i -g foldrun` installs the `foldrun` command, and so does
 `curl -fsSL https://foldrun.io/install.sh | sh`. `foldrun code` opens the
-coding agent; every other verb is the platform's. Node.js 22 or newer.
+coding agent; every other verb is the platform's. Node.js 26 or newer.
 
 ## On Windows
 

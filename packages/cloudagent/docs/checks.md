@@ -195,7 +195,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with: { node-version: 26 }
       - run: curl -fsSL https://cloudagent.ir/install.sh | sh
       - run: cloudagent check --format sarif --out check.sarif --fail-on never
       - uses: github/codeql-action/upload-sarif@v3
