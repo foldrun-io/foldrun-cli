@@ -20,6 +20,24 @@ edited by a person.
 
 <!-- releases -->
 
+## [91.2.0] — 2026-12-31
+
+### New in the public API
+
+- the `--buyer` flag
+- the `--national-id` flag
+- the `--economic-code` flag
+- the `--postcode` flag
+- the `--clear-national-id` flag
+
+### help
+
+- the options of an Iranian invoice ([ec7db5f](https://github.com/foldrun-io/foldrun-cli/commit/ec7db5f))
+
+### tests
+
+- the help snapshot, with the invoice options ([da24a0c](https://github.com/foldrun-io/foldrun-cli/commit/da24a0c))
+
 ## [91.1.0] — 2026-12-31
 
 - fix(wallet): the plan's own charge is shown before a Toman payment, and buyer IDs stay with whole-organization members ([f2ed769](https://github.com/foldrun-io/foldrun-cli/commit/f2ed769))
