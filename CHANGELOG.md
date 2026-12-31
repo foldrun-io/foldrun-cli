@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [90.0.1] — 2026-12-31
+
+### docs
+
+- the self-hosting installer's new address; main is never rewritten by a push ([8513716](https://github.com/foldrun-io/foldrun-cli/commit/8513716))
+
 ## [90.0.0] — 2026-12-31
 
 ### Breaking changes
