@@ -20,6 +20,26 @@ edited by a person.
 
 <!-- releases -->
 
+## [91.3.0] — 2027-01-01
+
+- import --remove takes a plugin's name only; a link in a plugin's zip is refused; a project's own folder is no wrapper ([eb77c29](https://github.com/foldrun-io/foldrun-cli/commit/eb77c29))
+- CloudAgent's copy of the docs ([832ca70](https://github.com/foldrun-io/foldrun-cli/commit/832ca70))
+- import takes a plugin; --list and --remove for the ones there ([c35b83c](https://github.com/foldrun-io/foldrun-cli/commit/c35b83c))
+
+### docs
+
+- synced ([7077f50](https://github.com/foldrun-io/foldrun-cli/commit/7077f50))
+- GLM on Z.ai, from foldrun-docs ([c5b0054](https://github.com/foldrun-io/foldrun-cli/commit/c5b0054))
+
+### import
+
+- an edited file kept beside a new spelling is still said to be kept ([752515d](https://github.com/foldrun-io/foldrun-cli/commit/752515d))
+- an edited file renamed by case alone is said to be replaced ([baeaf31](https://github.com/foldrun-io/foldrun-cli/commit/baeaf31))
+- a project that holds a plugin.json stays a project; an update says which edited files it keeps ([d760853](https://github.com/foldrun-io/foldrun-cli/commit/d760853))
+- a plugin's zip is made again from the files it names; a package and claude:/codex: keep their meaning ([9afe611](https://github.com/foldrun-io/foldrun-cli/commit/9afe611))
+- a plugin's zip is read by its names, links and .env files are refused; docs synced ([c7a444d](https://github.com/foldrun-io/foldrun-cli/commit/c7a444d))
+- say which edited files a plugin's new version replaces ([4c18037](https://github.com/foldrun-io/foldrun-cli/commit/4c18037))
+
 ## [91.2.2] — 2027-01-01
 
 ### deps
