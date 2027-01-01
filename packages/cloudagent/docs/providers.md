@@ -78,7 +78,8 @@ A busy subscription waits. It never starts a wallet charge.
 Bedrock requests originate in Ohio. US profiles can process requests in other
 US regions and global profiles can process them outside the US.
 
-Claude uses native Messages. Other enabled models use Converse. Check the
+Claude uses native Messages. Other models on Bedrock use Converse. Z.ai's GLM
+models go to Z.ai itself, at the standard price. Check the
 catalogue for model-specific features before relying on tools, thinking or
 prompt caching. The gateway uses five-minute cache marks. Input, output,
 cache reads and writes have separate rates. Longer prompts can have their
@@ -110,10 +111,18 @@ own rates. Insufficient credit returns `402`. For a temporary `503`, respect
   GPT-6 models (over its Responses API) take all five; Gemini takes `low`,
   `medium`, `high`, so `xhigh` and `max` run as `high`. MiniMax takes all
   five. Qwen 3.8 runs `max` and `high` as `xhigh` (Alibaba's own mapping).
-  Z.ai sends effort as written, and documents nothing about it. MiMo has no
-  effort setting, so none is sent. Where a level is changed the agent's log
+  Z.ai's GLM-5.3 and 5.4 run `medium` as `high` and `xhigh` as `max`, and
+  always think: thinking turned off runs as `low`. GLM-5.2 runs `low` and
+  `medium` as `high`. Older GLM models have no effort setting, and neither
+  has MiMo, so none is sent. Where a level is changed the agent's log
   says so. No provider is sent `temperature` or
   `top_p` — the reasoning models fix them.
+- **What GLM does differently** (measured 1 January 2027). A forced tool
+  (`tool_choice` `any` or `tool`) and a JSON schema are asked for in words, so
+  check the answer. `glm-5.4` and `glm-5.3-flash` read images; `glm-5.3` does
+  not. On `glm-5.3` and `glm-5.3-flash` a stop sequence can also match inside
+  the hidden thinking and end the call with no text, and every stop is
+  reported as `end_turn`.
 - **Where each provider processes the prompt** is its own: DeepSeek in
   the People's Republic of China (its privacy policy), Moonshot in
   Singapore, Alibaba's Qwen in its Singapore region, the others as their own
