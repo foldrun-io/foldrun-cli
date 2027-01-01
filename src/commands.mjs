@@ -21549,6 +21549,8 @@ async function importCmd(positional, flags, layout) {
   const ws = platformWorkspace(flags, layout, "import");
   const whole = await S.skillSource(file);
   if (whole.kind !== "package" || !whole.bytes) throw new Error(`${S.oneLine(file)} changed while it was read — run the import again`);
+  // A plugin reached through a link was not taken for one above.
+  if ((await import("./plugin-source.mjs")).namesHoldPlugin(S.zipEntryNames(whole.bytes) ?? [])) throw new Error(`${S.oneLine(file)} is a plugin, and a link is on the way to it — name the real path`);
   const bytes = await S.packageBytes(S.oneLine(file), whole.bytes);
   const token = await renewedToken(url, flags);
   const send = async (query) => {
@@ -21687,6 +21689,7 @@ async function pluginsCmd(flags, layout) {
     console.log(`\n  ${c.dim("(--dry-run: nothing removed)")}\n`);
     return 0;
   }
+  if (flags.yes !== true && !process.stdout.isTTY) throw new Error("remove needs a person — what it would remove is not going to a terminal, so pass --yes to mean it (or --dry-run, --json)");
   if (!json && !(await confirmed(flags, "import", `Remove ${one(plan.name)}? [y/N] `))) {
     console.log(`\n  ${c.dim("nothing removed")}\n`);
     return 0;

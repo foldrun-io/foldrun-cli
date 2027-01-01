@@ -161,7 +161,7 @@ export const tilde = (p, home = os.homedir()) => (p === home || p.startsWith(hom
 /** Where core's package reader (readPackage) finds a manifest: at the top, or in the archive's one top folder
  *  when everything is in it and that folder is not one of a project's own (agents, skills, memory …). Nowhere
  *  else is a zip a package. @param {string[]} names */
-function namesHoldManifest(names) {
+export function namesHoldManifest(names) {
   if (names.includes("foldrun-package.json")) return true;
   const tops = new Set(names.map((p) => p.split("/")[0]));
   const [top] = [...tops];
@@ -580,7 +580,7 @@ async function sourceOf(spec, o) {
 /** What a zip sent as a package must not hold: a .env (it may hold secrets) or a repository's own folder (its
  *  history and settings). A `foldrun export` holds neither; one that does is refused before anything leaves (Codex).
  *  @param {string} spec @param {Array<{ path: string }>} entries */
-function refusePackageNames(spec, entries) {
+export function refusePackageNames(spec, entries) {
   const names = entries.filter((e) => !e.path.endsWith("/")).map((e) => e.path.replaceAll("\\", "/").split("/").filter((x) => x !== "" && x !== ".").join("/"));
   const env = names.find((p) => DOTENV.test(p));
   if (env) throw new Error(`${spec} holds ${oneLine(env)} — an .env file may hold secrets, and nothing that holds one is sent; take it out (values go in the vault: foldrun secrets set NAME)`);

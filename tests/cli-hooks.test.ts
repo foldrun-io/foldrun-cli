@@ -57,7 +57,9 @@ test("hook add scaffolds hook.md + run.mjs; ls lists workspace and library hooks
 
   // Wrong --on, --tool on a step event, an existing name: refused, nothing written.
   // The list is core's (HOOK_EVENTS): read from it, so a release that adds an event does not break this.
-  const { HOOK_EVENTS } = await import("@foldrun/core/hooks");
+  // Save `plugin`: a folder a plugin brought, not one to write.
+  const HOOK_EVENTS = ((await import("@foldrun/core/hooks")).HOOK_EVENTS as readonly string[]).filter((e) => e !== "plugin");
+  assert.match((await run(root, "hook", "add", "x", "--on", "plugin")).out, /not "plugin"/);
   assert.ok(HOOK_EVENTS.includes("run.before") && HOOK_EVENTS.includes("tool.before"));
   const wrong = (await run(root, "hook", "add", "x", "--on", "run.end")).out;
   assert.ok(wrong.includes(`--on takes ${HOOK_EVENTS.join(", ")} — not "run.end"`));
