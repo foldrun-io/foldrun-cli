@@ -35,6 +35,7 @@ const run = (url: string, ...args: string[]) => cli(["import", ...args, "--url",
 test("what a plugin is: its manifest at the top or in the one top folder, in either format, and never a skill", async () => {
   const names = (...p: string[]) => namesHoldPlugin(p.map((x) => ({ path: x })));
   assert.ok(names("plugin.json") && names("a/plugin.json", "a/x") && names("a/.claude-plugin/plugin.json") && names("./a/plugin.json", "__MACOSX/a/._plugin.json"));
+  assert.ok(!names("tools/plugin.json", "tools/x/tool.md"), "a project's own folder is no wrapper");
   assert.ok(!names("a/plugin.json", "b/x") && !names("SKILL.md", "plugin.json") && !names("agents/w/agent.md"));
   assert.ok(await pluginSource(plugin({}, ".claude-plugin/plugin.json")));
   assert.equal(await pluginSource("claude:notes", { cwd: tmp }), null);
@@ -71,6 +72,14 @@ test("a .zip: one that holds an .env is not sent, a large program inside is no m
   assert.match(through.out, /link/);
   await assert.rejects(pluginSource(file("git.zip", [{ path: "g/.GIT/config", data: Buffer.from("x") }])), /\.git folder/);
   assert.equal(await pluginSource(file("package.zip", [{ path: "g/foldrun-package.json", data: Buffer.from("{}") }])), null, "a package stays one");
+  // A link in a .zip: its entry says so in the directory's Unix mode.
+  const linked = file("linked.zip", [{ path: "g/to", data: Buffer.from("/etc/passwd") }]);
+  const raw = fs.readFileSync(linked);
+  const at = raw.lastIndexOf(Buffer.from("PK\x01\x02", "latin1"));
+  raw.writeUInt8(3, at + 5);
+  raw.writeUInt32LE((0o120777 << 16) >>> 0, at + 38);
+  fs.writeFileSync(linked, raw);
+  await assert.rejects(pluginSource(linked), /g\/to is a link/);
   const both = await cli(["import", "--list", "--remove", "github", "--yes", "--url", "http://127.0.0.1:9", "--token", "k"], { env: { HOME: tmp }, cwd: tmp });
   assert.equal(both.code, 1);
   assert.match(both.out, /one at a time/);
@@ -99,6 +108,17 @@ test("one that is installed needs --overwrite; a refusal writes nothing", async 
   assert.equal(yes.code, 0, yes.out);
   assert.match(yes.out, /~ skills\/pr\/SKILL\.md edited here: your change is lost/);
   assert.equal(s.seen.at(-1)!.query.get("update"), "1");
+});
+
+test("--remove takes a plugin's name only: nothing that names the project itself is ever asked", async () => {
+  const s = await serve({});
+  for (const name of ["..", ".", "../..", "a/b", "%2e%2e"]) {
+    const r = await run(s.url, "--remove", name, "--to", "desk", "--yes");
+    assert.equal(r.code, 1);
+    assert.match(r.out, /is not a plugin's name/);
+  }
+  s.close();
+  assert.equal(s.seen.length, 0);
 });
 
 test("--list and --remove", async () => {

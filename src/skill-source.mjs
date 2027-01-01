@@ -170,7 +170,7 @@ export function namesHoldManifest(names) {
 }
 
 /** The folders core's package reader never takes for a wrapper (readPackage): a SKILL.md alone in one is a package's. */
-const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state"];
+export const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state"];
 
 const PROJECT_CONTAINERS = ["projects", "workspaces"];
 
@@ -189,7 +189,7 @@ function namesHoldProject(names) {
 }
 
 /** Folders a project or an account folder has of its own: a SKILL.md in one is that folder's file. */
-const PROJECT_FOLDERS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state", "library", ...PROJECT_CONTAINERS];
+export const PROJECT_FOLDERS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state", "library", ...PROJECT_CONTAINERS];
 
 
 /** A `.zip` holding one skill, by its names alone: SKILL.md at the top, or in
@@ -330,7 +330,7 @@ export const zipEntryNames = (buf) => namesOfZip(buf.length, (at, length) => buf
  *  descriptor and — when `seen` is given — the very file that was checked
  *  (a folder on the way swapped for a link since then opens another one).
  *  @param {string} file @param {fs.Stats | null} seen */
-function openPlain(file, seen) {
+export function openPlain(file, seen) {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const st = fs.fstatSync(fd);
@@ -384,6 +384,9 @@ function readAt(fd, at, length) {
   }
   return buf.subarray(0, got);
 }
+
+/** The names in an open .zip, its contents not read. @param {{ fd: number, size: number }} file */
+export const zipNamesAt = (file) => namesOfZip(file.size, (at, length) => readAt(file.fd, at, length));
 
 /** The most a skill may be as sent, zipped: what the platform's import takes in one request (its body
  *  limit, 10 MB). Unpacked, its files may be more (25 MB, core's SKILL_IMPORT_LIMITS). */

@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { linkAnywhere, namesHoldManifest, refusePackageNames, zipEntryNames } from "./skill-source.mjs";
+import { linkAnywhere, namesHoldManifest, openPlain, PROJECT_FOLDERS, refusePackageNames, zipNamesAt } from "./skill-source.mjs";
 
 const MANIFESTS = ["plugin.json", ".claude-plugin/plugin.json"];
 const MAX_FILES = 1000;
@@ -30,7 +30,7 @@ export function namesHoldPlugin(entries) {
   if (namesHoldManifest(names)) return false;
   const has = (/** @type {string[]} */ list) => !list.includes("SKILL.md") && MANIFESTS.some((m) => list.includes(m));
   const tops = new Set(names.map((n) => n.split("/")[0]));
-  return has(names) || (tops.size === 1 && has(names.map((n) => n.slice(n.indexOf("/") + 1))));
+  return has(names) || (tops.size === 1 && !PROJECT_FOLDERS.includes([...tops][0] ?? "") && has(names.map((n) => n.slice(n.indexOf("/") + 1))));
 }
 
 /** A file's bytes, opened as the file it was: one swapped for a link since is refused by the system.
@@ -67,13 +67,21 @@ export async function pluginSource(spec, o = {}) {
   const st = fs.lstatSync(full);
   const { zip, unzip } = /** @type {any} */ (await import("@foldrun/core"));
   if (st.isFile() && /\.zip$/i.test(full) && st.size <= MAX_ZIP) {
-    const bytes = readOwn(full, MAX_ZIP);
-    // By its list of names alone: what is in the files is the platform's to judge.
-    const names = zipEntryNames(bytes);
-    if (!names || !namesHoldPlugin(names)) return null;
-    refusePackageNames("it", names);
+    // By its list of names alone; the rest is read once it is known to be a plugin.
+    const file = openPlain(full, st);
+    let bytes;
+    try {
+      const names = zipNamesAt(file);
+      if (!names || !namesHoldPlugin(names)) return null;
+      refusePackageNames("it", names);
+      bytes = fs.readFileSync(file.fd);
+    } finally {
+      fs.closeSync(file.fd);
+    }
     // Made again from the files its list names: bytes it kept beside them never leave.
-    const entries = unzip(bytes, { maxEntries: MAX_FILES, maxFileBytes: MAX_BYTES, maxTotalBytes: MAX_BYTES });
+    const entries = unzip(bytes, { maxEntries: MAX_FILES, maxFileBytes: MAX_BYTES, maxTotalBytes: MAX_BYTES }, { modes: true });
+    const link = entries.find((/** @type {{ mode?: number }} */ e) => ((e.mode ?? 0) & 0o170000) === 0o120000);
+    if (link) throw new Error(`${link.path} is a link — a plugin is read without following one`);
     refusePackageNames("it", entries);
     return { label: path.basename(full), bytes: Buffer.from(zip(entries.map((/** @type {{ path: string, data: Buffer }} */ e) => ({ path: e.path, data: e.data })))), left: [] };
   }

@@ -21673,6 +21673,8 @@ async function pluginsCmd(flags, layout) {
   const named = [flags.remove].flat();
   if (named.length !== 1 || typeof named[0] !== "string" || !named[0].trim()) throw new Error("which plugin? `foldrun import --remove <plugin>` — `foldrun import --list` shows them");
   const name = named[0].trim();
+  // As the standard spells a name. `..` in the address would name the project itself, not a plugin of it.
+  if (!/^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/.test(name)) throw new Error(`${one(name)} is not a plugin's name — \`foldrun import --list\` shows them`);
   const plan = await pluginCall(url, flags, token, ws, { method: "DELETE", name, query: { dryRun: "1" } });
   if (flags["dry-run"] === true && json) {
     console.log(JSON.stringify(plan, null, 2));
