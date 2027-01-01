@@ -21740,11 +21740,13 @@ async function importPluginCmd(src, flags, layout) {
     showSkillFindings(r.findings, S.oneLine);
     console.log(`  ${c.bold("files")} ${c.dim(`${r.plan.add.length} new · ${r.plan.overwrite.length} replaced · ${r.plan.remove.length} removed`)}`);
     for (const f of r.plan.add) console.log(`    ${c.green("+")} ${one(f)}`);
-    const edited = new Set(r.plan.edited ?? []);
-    for (const f of r.plan.overwrite) console.log(`    ${c.amber("~")} ${one(f)}${edited.has(f) ? ` ${c.red("edited here: your change is lost")}` : ""}`);
+    // In any case: on some disks README.md and readme.md are one file, and the edit goes with it.
+    const key = (/** @type {string} */ f) => f.normalize("NFC").toLowerCase();
+    const edited = new Map((r.plan.edited ?? []).map((/** @type {string} */ f) => [key(f), f]));
+    for (const f of r.plan.overwrite) console.log(`    ${c.amber("~")} ${one(f)}${edited.has(key(f)) ? ` ${c.red("edited here: your change is lost")}` : ""}`);
     for (const f of r.plan.remove) console.log(`    ${c.red("-")} ${one(f)}`);
-    const handled = new Set([...r.plan.overwrite, ...(r.plan.unchanged ?? [])]);
-    for (const f of edited) if (!handled.has(f)) console.log(`    ${c.amber("=")} ${one(f)} ${c.dim("edited here: kept, though the new version no longer has it")}`);
+    const handled = new Set([...r.plan.overwrite, ...r.plan.add, ...(r.plan.unchanged ?? [])].map(key));
+    for (const [k, f] of edited) if (!handled.has(k)) console.log(`    ${c.amber("=")} ${one(f)} ${c.dim("edited here: kept, though the new version no longer has it")}`);
   }
   if (refused) {
     console.log(`\n  ${c.red("✗")} ${one(r.refusal)} — nothing written${r.installed && !r.blocking && flags.overwrite !== true ? " (--overwrite replaces it)" : ""}\n`);
