@@ -28,7 +28,10 @@ const namesOf = (entries) => entries
 export function namesHoldPlugin(entries) {
   const names = namesOf(entries);
   if (namesHoldManifest(names)) return false;
-  const has = (/** @type {string[]} */ list) => !list.includes("SKILL.md") && MANIFESTS.some((m) => list.includes(m));
+  // A project that keeps a plugin.json is a project still: what only a project holds says so. An AGENTS.md does
+  // not, a plugin's repository may have one.
+  const project = (/** @type {string} */ p) => p === "project.md" || /^(?:agents\/[^/]+\/agent\.md|flows\/[^/]+\.md|(?:projects|workspaces)\/.+)$/.test(p);
+  const has = (/** @type {string[]} */ list) => !list.includes("SKILL.md") && !list.some(project) && MANIFESTS.some((m) => list.includes(m));
   const tops = new Set(names.map((n) => n.split("/")[0]));
   return has(names) || (tops.size === 1 && !PROJECT_FOLDERS.includes([...tops][0] ?? "") && has(names.map((n) => n.slice(n.indexOf("/") + 1))));
 }

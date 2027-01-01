@@ -35,6 +35,8 @@ const run = (url: string, ...args: string[]) => cli(["import", ...args, "--url",
 test("what a plugin is: its manifest at the top or in the one top folder, in either format, and never a skill", async () => {
   const names = (...p: string[]) => namesHoldPlugin(p.map((x) => ({ path: x })));
   assert.ok(names("plugin.json") && names("a/plugin.json", "a/x") && names("a/.claude-plugin/plugin.json") && names("./a/plugin.json", "__MACOSX/a/._plugin.json"));
+  assert.ok(!names("plugin.json", "project.md", "agents/clerk/agent.md"), "a project is one still");
+  assert.ok(names("plugin.json", "AGENTS.md", "agents/reviewer.md"));
   assert.ok(!names("tools/plugin.json", "tools/x/tool.md"), "a project's own folder is no wrapper");
   assert.ok(!names("a/plugin.json", "b/x") && !names("SKILL.md", "plugin.json") && !names("agents/w/agent.md"));
   assert.ok(await pluginSource(plugin({}, ".claude-plugin/plugin.json")));
@@ -98,7 +100,7 @@ test("import: the review is shown, and what was reviewed is what is applied", as
 });
 
 test("one that is installed needs --overwrite; a refusal writes nothing", async () => {
-  const s = await serve({ "POST /v1/organization/plugins": (_b, q) => (q.get("dryRun") ? review(q.get("update") ? { installed: { version: "1.0.0" }, plan: { add: [], overwrite: ["skills/pr/SKILL.md"], unchanged: [], remove: [], edited: ["skills/pr/SKILL.md"] } } : { installed: { version: "1.0.0" }, installable: false, refusal: "github is already installed" }) : { ok: true, written: [] }) });
+  const s = await serve({ "POST /v1/organization/plugins": (_b, q) => (q.get("dryRun") ? review(q.get("update") ? { installed: { version: "1.0.0" }, plan: { add: [], overwrite: ["skills/pr/SKILL.md"], unchanged: [], remove: [], edited: ["skills/pr/SKILL.md", "tools/old/tool.md"] } } : { installed: { version: "1.0.0" }, installable: false, refusal: "github is already installed" }) : { ok: true, written: [] }) });
   const no = await run(s.url, plugin(), "--library", "--yes");
   assert.equal(no.code, 1);
   assert.match(no.out, /already installed — nothing written \(--overwrite replaces it\)/);
@@ -107,6 +109,7 @@ test("one that is installed needs --overwrite; a refusal writes nothing", async 
   s.close();
   assert.equal(yes.code, 0, yes.out);
   assert.match(yes.out, /~ skills\/pr\/SKILL\.md edited here: your change is lost/);
+  assert.match(yes.out, /= tools\/old\/tool\.md edited here: kept/);
   assert.equal(s.seen.at(-1)!.query.get("update"), "1");
 });
 

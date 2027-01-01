@@ -21743,6 +21743,8 @@ async function importPluginCmd(src, flags, layout) {
     const edited = new Set(r.plan.edited ?? []);
     for (const f of r.plan.overwrite) console.log(`    ${c.amber("~")} ${one(f)}${edited.has(f) ? ` ${c.red("edited here: your change is lost")}` : ""}`);
     for (const f of r.plan.remove) console.log(`    ${c.red("-")} ${one(f)}`);
+    const handled = new Set([...r.plan.overwrite, ...(r.plan.unchanged ?? [])]);
+    for (const f of edited) if (!handled.has(f)) console.log(`    ${c.amber("=")} ${one(f)} ${c.dim("edited here: kept, though the new version no longer has it")}`);
   }
   if (refused) {
     console.log(`\n  ${c.red("✗")} ${one(r.refusal)} — nothing written${r.installed && !r.blocking && flags.overwrite !== true ? " (--overwrite replaces it)" : ""}\n`);
