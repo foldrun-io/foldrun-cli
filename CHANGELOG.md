@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [91.3.1] — 2027-01-01
+
+### deps
+
+- @foldrun/core 103.2.0 ([1d4e614](https://github.com/foldrun-io/foldrun-cli/commit/1d4e614))
+
 ## [91.3.0] — 2027-01-01
 
 - import --remove takes a plugin's name only; a link in a plugin's zip is refused; a project's own folder is no wrapper ([eb77c29](https://github.com/foldrun-io/foldrun-cli/commit/eb77c29))
