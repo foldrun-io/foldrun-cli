@@ -63,7 +63,7 @@ test("import: the review is shown, and what was reviewed is what is applied", as
 });
 
 test("one that is installed needs --overwrite; a refusal writes nothing", async () => {
-  const s = await serve({ "POST /v1/organization/plugins": (_b, q) => (q.get("dryRun") ? review(q.get("update") ? { installed: { version: "1.0.0" } } : { installed: { version: "1.0.0" }, installable: false, refusal: "github is already installed" }) : { ok: true, written: [] }) });
+  const s = await serve({ "POST /v1/organization/plugins": (_b, q) => (q.get("dryRun") ? review(q.get("update") ? { installed: { version: "1.0.0" }, plan: { add: [], overwrite: ["skills/pr/SKILL.md"], unchanged: [], remove: [], edited: ["skills/pr/SKILL.md"] } } : { installed: { version: "1.0.0" }, installable: false, refusal: "github is already installed" }) : { ok: true, written: [] }) });
   const no = await run(s.url, plugin(), "--library", "--yes");
   assert.equal(no.code, 1);
   assert.match(no.out, /already installed — nothing written \(--overwrite replaces it\)/);
@@ -71,6 +71,7 @@ test("one that is installed needs --overwrite; a refusal writes nothing", async 
   const yes = await run(s.url, plugin(), "--library", "--yes", "--overwrite");
   s.close();
   assert.equal(yes.code, 0, yes.out);
+  assert.match(yes.out, /~ skills\/pr\/SKILL\.md edited here: your change is lost/);
   assert.equal(s.seen.at(-1)!.query.get("update"), "1");
 });
 

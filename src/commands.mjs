@@ -21732,7 +21732,8 @@ async function importPluginCmd(src, flags, layout) {
     showSkillFindings(r.findings, S.oneLine);
     console.log(`  ${c.bold("files")} ${c.dim(`${r.plan.add.length} new · ${r.plan.overwrite.length} replaced · ${r.plan.remove.length} removed`)}`);
     for (const f of r.plan.add) console.log(`    ${c.green("+")} ${one(f)}`);
-    for (const f of r.plan.overwrite) console.log(`    ${c.amber("~")} ${one(f)}`);
+    const edited = new Set(r.plan.edited ?? []);
+    for (const f of r.plan.overwrite) console.log(`    ${c.amber("~")} ${one(f)}${edited.has(f) ? ` ${c.red("edited here: your change is lost")}` : ""}`);
     for (const f of r.plan.remove) console.log(`    ${c.red("-")} ${one(f)}`);
   }
   if (refused) {
