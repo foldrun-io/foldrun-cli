@@ -878,7 +878,7 @@ The local column covers `foldrun run` without a container. “Shared field reade
 | flow | `budget` | Runner checks the spending budget | Runner checks the spending budget |
 | flow | `kind`, `type` | See compatibility behavior in the field description | See compatibility behavior in the field description |
 | flow | `governance`, `guardrail`, `observability` | See each member field | See each member field |
-| tool | `name`, `description`, `owner`, `metadata`, `type`, `outward`, `base`, `headers`, `query`, `methods`, `openapi`, `operations`, `mutations`, `persisted`, `rate`, `timeout`, `run`, `args`, `interpreter`, `test_mode`, `code`, `command`, `env`, `url`, `protocols`, `target`, `proto`, `reflection`, `services`, `plaintext`, `max_messages` | Shared field reader | Shared field reader |
+| tool | `name`, `description`, `owner`, `metadata`, `type`, `outward`, `base`, `headers`, `query`, `methods`, `openapi`, `operations`, `mutations`, `persisted`, `rate`, `timeout`, `run`, `args`, `interpreter`, `test_mode`, `code`, `command`, `env`, `plugin`, `cwd`, `url`, `protocols`, `target`, `proto`, `reflection`, `services`, `plaintext`, `max_messages` | Shared field reader | Shared field reader |
 | tool | `transport`, `guide`, `kind` | See compatibility behavior in the field description | See compatibility behavior in the field description |
 | tool | `secrets` | Declared grants; host-bound secrets through the proxy | Declared grants in the host process; no sandbox site binding |
 | tool | `runtime` | Packages in the sandbox image | Local package installation; system packages need a container |

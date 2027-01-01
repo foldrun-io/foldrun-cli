@@ -37,7 +37,7 @@ export const FLAGS_BY_COMMAND = Object.freeze({
   "hook": "all event json library on profile quiet runs step task timeout to token tool url yes",
   "hooks": "all event json library on profile quiet runs step task timeout to token tool url yes",
   "identity": "json profile quiet step timeout to token url",
-  "import": "as dry-run json library overwrite profile quiet step task timeout to token url yes",
+  "import": "as dry-run json library list overwrite profile quiet remove step task timeout to token url yes",
   "inbox": "all dismissed json kind mine organization profile project quiet started step timeout token unread url",
   "init": "check commit flat from home json land off print profile project prompt step to url yes",
   "insights": "days json profile quiet step timeout to token url",
