@@ -542,6 +542,11 @@ the sandbox: the sandbox's copy of the server's URL and headers holds
 other. An unbound secret is filled before the agent starts, so the sandbox
 holds its value — bind a key you would not hand the agent.
 
+A server that came in a [plugin](plugins) is a folder tool with `plugin:` in
+its `tool.md` and the plugin's files beside it. Its `command:` may then be one
+of those files (`./bin/server`), started in the tool's folder or in `cwd:`,
+with `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` filled in `args:`, `env:` and `cwd:`.
+
 ### An MCP server that signs in with OAuth
 
 Most hosted MCP servers (an issue tracker's, a wiki's) do not take a fixed

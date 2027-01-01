@@ -161,7 +161,7 @@ export const tilde = (p, home = os.homedir()) => (p === home || p.startsWith(hom
 /** Where core's package reader (readPackage) finds a manifest: at the top, or in the archive's one top folder
  *  when everything is in it and that folder is not one of a project's own (agents, skills, memory …). Nowhere
  *  else is a zip a package. @param {string[]} names */
-function namesHoldManifest(names) {
+export function namesHoldManifest(names) {
   if (names.includes("foldrun-package.json")) return true;
   const tops = new Set(names.map((p) => p.split("/")[0]));
   const [top] = [...tops];
@@ -170,7 +170,7 @@ function namesHoldManifest(names) {
 }
 
 /** The folders core's package reader never takes for a wrapper (readPackage): a SKILL.md alone in one is a package's. */
-const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state"];
+export const AUTHORED_TOPS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state"];
 
 const PROJECT_CONTAINERS = ["projects", "workspaces"];
 
@@ -189,7 +189,7 @@ function namesHoldProject(names) {
 }
 
 /** Folders a project or an account folder has of its own: a SKILL.md in one is that folder's file. */
-const PROJECT_FOLDERS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state", "library", ...PROJECT_CONTAINERS];
+export const PROJECT_FOLDERS = ["agents", "flows", "evals", "skills", "knowledge", "tools", "memory", "state", "library", ...PROJECT_CONTAINERS];
 
 
 /** A `.zip` holding one skill, by its names alone: SKILL.md at the top, or in
@@ -257,7 +257,7 @@ function linkBelow(base, p) {
 
 /** An absolute path's real path is the path as written, save the system's own top-level aliases (macOS's
  *  /tmp, /var and /etc are /private/…): no folder of it is a link anyone made. @param {string} p */
-function linkAnywhere(p) {
+export function linkAnywhere(p) {
   const written = process.platform === "darwin" && /^\/(?:tmp|var|etc)(?:\/|$)/.test(p) ? `/private${p}` : p;
   try {
     return fs.realpathSync(p) !== written;
@@ -330,7 +330,7 @@ export const zipEntryNames = (buf) => namesOfZip(buf.length, (at, length) => buf
  *  descriptor and — when `seen` is given — the very file that was checked
  *  (a folder on the way swapped for a link since then opens another one).
  *  @param {string} file @param {fs.Stats | null} seen */
-function openPlain(file, seen) {
+export function openPlain(file, seen) {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const st = fs.fstatSync(fd);
@@ -384,6 +384,9 @@ function readAt(fd, at, length) {
   }
   return buf.subarray(0, got);
 }
+
+/** The names in an open .zip, its contents not read. @param {{ fd: number, size: number }} file */
+export const zipNamesAt = (file) => namesOfZip(file.size, (at, length) => readAt(file.fd, at, length));
 
 /** The most a skill may be as sent, zipped: what the platform's import takes in one request (its body
  *  limit, 10 MB). Unpacked, its files may be more (25 MB, core's SKILL_IMPORT_LIMITS). */
@@ -580,7 +583,7 @@ async function sourceOf(spec, o) {
 /** What a zip sent as a package must not hold: a .env (it may hold secrets) or a repository's own folder (its
  *  history and settings). A `foldrun export` holds neither; one that does is refused before anything leaves (Codex).
  *  @param {string} spec @param {Array<{ path: string }>} entries */
-function refusePackageNames(spec, entries) {
+export function refusePackageNames(spec, entries) {
   const names = entries.filter((e) => !e.path.endsWith("/")).map((e) => e.path.replaceAll("\\", "/").split("/").filter((x) => x !== "" && x !== ".").join("/"));
   const env = names.find((p) => DOTENV.test(p));
   if (env) throw new Error(`${spec} holds ${oneLine(env)} — an .env file may hold secrets, and nothing that holds one is sent; take it out (values go in the vault: foldrun secrets set NAME)`);

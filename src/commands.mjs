@@ -18964,8 +18964,10 @@ async function hookAddCmd(positional, flags, layout) {
     throw new Error(`"${name}" is not a hook name — lowercase letters, digits and dashes, e.g. no-rm-rf`);
   }
   const on = flags.on;
-  if (typeof on !== "string" || !h.HOOK_EVENTS.includes(on)) {
-    throw new Error(`--on takes ${h.HOOK_EVENTS.join(", ")}${typeof on === "string" ? ` — not "${on}"` : ""}`);
+  // `plugin` marks a folder a plugin brought (foldrun import), not one to write here.
+  const events = h.HOOK_EVENTS.filter((/** @type {string} */ e) => e !== "plugin");
+  if (typeof on !== "string" || !events.includes(on)) {
+    throw new Error(`--on takes ${events.join(", ")}${typeof on === "string" ? ` — not "${on}"` : ""}`);
   }
   const tool = typeof flags.tool === "string" ? flags.tool.trim() : undefined;
   if (flags.tool !== undefined && !tool) throw new Error("--tool takes a tool name or pattern, like Bash, Write|Edit or mcp__*");
@@ -21524,12 +21526,21 @@ async function exportCmd(positional, flags, layout) {
  * @param {string[]} positional @param {Record<string, any>} flags
  */
 async function importCmd(positional, flags, layout) {
+  if (flags.list === true || flags.remove !== undefined) {
+    if (flags.list === true && flags.remove !== undefined) throw new Error("one at a time: --list, or --remove <plugin>");
+    if (positional.length) throw new Error("--list and --remove <plugin> are about the plugins already there: nothing to import beside them");
+    return pluginsCmd(flags, layout);
+  }
   const file = positional[0];
-  if (!file) throw new Error("what to import? `foldrun import <file.zip>` (a package — `foldrun export` or the dashboard's Export makes one), or a skill: `foldrun import <folder|file.skill>`, `claude:<name>`, `codex:<name>`");
+  if (!file) throw new Error("what to import? `foldrun import <file.zip>` (a package — `foldrun export` or the dashboard's Export makes one), or a skill: `foldrun import <folder|file.skill>`, `claude:<name>`, `codex:<name>`, or a plugin: `foldrun import <folder|file.zip>`");
   if (positional.length > 1) throw new Error(`one at a time: \`foldrun import <source>\` — ${positional.length} were given (a path with spaces goes in quotes)`);
   // A skill (owner, 14 Dec 2026): a folder with SKILL.md, a .skill, a .zip
   // holding one, or one of this computer's Claude Code or Codex skills.
   const S = await import("./skill-source.mjs");
+  const plugin = await (await import("./plugin-source.mjs")).pluginSource(file).catch((err) => {
+    throw new Error(`${S.oneLine(file)}: ${S.oneLine(err instanceof Error ? err.message : String(err))}`);
+  });
+  if (plugin) return importPluginCmd(plugin, flags, layout);
   // Told apart from its names first: a package is read whole only once its options and destination hold.
   const src = await S.skillSource(file, { skillOnly: true });
   if (src.kind !== "package") return importSkillCmd(src, flags, layout);
@@ -21538,6 +21549,8 @@ async function importCmd(positional, flags, layout) {
   const ws = platformWorkspace(flags, layout, "import");
   const whole = await S.skillSource(file);
   if (whole.kind !== "package" || !whole.bytes) throw new Error(`${S.oneLine(file)} changed while it was read — run the import again`);
+  // A plugin reached through a link was not taken for one above.
+  if ((await import("./plugin-source.mjs")).namesHoldPlugin(S.zipEntryNames(whole.bytes) ?? [])) throw new Error(`${S.oneLine(file)} is a plugin, and a link is on the way to it — name the real path`);
   const bytes = await S.packageBytes(S.oneLine(file), whole.bytes);
   const token = await renewedToken(url, flags);
   const send = async (query) => {
@@ -21598,6 +21611,165 @@ async function importCmd(positional, flags, layout) {
   console.log(`\n  ${c.green("✓")} ${(done.written ?? []).length} file${(done.written ?? []).length === 1 ? "" : "s"} written to ${c.bold(ws)}${done.revision ? c.dim(`  revision ${done.revision}`) : ""}`);
   if (needs.length) console.log(`  ${c.dim(ownText`set what it still needs before its first run — \`foldrun secrets set <NAME>\` for secrets`)}`);
   console.log();
+  return 0;
+}
+
+/** Where `foldrun import` works on plugins: a project, or (--library) the organization library. @param {Record<string, any>} flags @param {any} layout */
+function pluginPlace(flags, layout) {
+  if (flags.to !== undefined && (typeof flags.to !== "string" || !flags.to.trim())) throw new Error("--to needs the project's name: --to <project>");
+  if (flags.library === true && typeof flags.to === "string") throw new Error("one place: --library (the organization library) or --to <project> (a project), not both");
+  return flags.library === true ? null : platformWorkspace(flags, layout, "import");
+}
+
+/** One call to the plugin routes, its answer read or its refusal thrown.
+ * @param {string} url @param {Record<string, any>} flags @param {string} token @param {string | null} ws
+ * @param {{ method?: string, name?: string, query?: Record<string, string>, body?: Buffer }} [o] @returns {Promise<any>} */
+async function pluginCall(url, flags, token, ws, o = {}) {
+  const S = await import("./skill-source.mjs");
+  const qs = o.query ? `?${new URLSearchParams(o.query)}` : "";
+  const init = { method: o.method ?? "GET", ...(o.body ? { body: o.body, headers: { "content-type": "application/zip" } } : {}) };
+  const how = { token, seconds: timeoutSeconds(flags) };
+  // Each route written out: what the dashboard's coverage scan reads (surface-coverage).
+  const res = o.method === "DELETE"
+    ? ws === null
+      ? await remoteFetch(url, `/v1/organization/plugins/${enc(o.name ?? "")}${qs}`, { method: "DELETE" }, how)
+      : await remoteFetch(url, `/v1/projects/${enc(ws)}/plugins/${enc(o.name ?? "")}${qs}`, { method: "DELETE" }, how)
+    : o.method === "POST"
+      ? ws === null
+        ? await remoteFetch(url, `/v1/organization/plugins${qs}`, { ...init, method: "POST" }, how)
+        : await remoteFetch(url, `/v1/projects/${enc(ws)}/plugins${qs}`, { ...init, method: "POST" }, how)
+      : ws === null
+        ? await remoteFetch(url, `/v1/organization/plugins${qs}`, {}, how)
+        : await remoteFetch(url, `/v1/projects/${enc(ws)}/plugins${qs}`, {}, how);
+  const body = /** @type {any} */ (await res.json().catch(() => null));
+  if (res.ok && body && typeof body === "object") return body;
+  const said = plainText(S.oneLine(typeof body?.error === "string" ? body.error : typeof body?.error?.message === "string" ? body.error.message : ""));
+  throw new HttpError(`${said || `import → HTTP ${res.status}`}${res.status === 401 || res.status === 403 ? refusedHint(url, flags) : ""}`, res.status, body ?? {});
+}
+
+/** `foldrun import --list` and `--remove <plugin>`. @param {Record<string, any>} flags @param {any} layout */
+async function pluginsCmd(flags, layout) {
+  const S = await import("./skill-source.mjs");
+  const one = (/** @type {unknown} */ x) => plainText(S.oneLine(String(x ?? "")));
+  const ws = pluginPlace(flags, layout);
+  const into = ws === null ? "the library" : `project ${ws}`;
+  const url = platformFor(flags, "import");
+  const token = await renewedToken(url, flags);
+  const json = flags.json === true;
+  if (flags.remove === undefined) {
+    const { plugins = [] } = await pluginCall(url, flags, token, ws);
+    if (json) console.log(JSON.stringify({ plugins }, null, 2));
+    else if (!plugins.length) console.log(`\n  ${c.dim(`no plugins in ${into}`)}\n`);
+    else {
+      console.log();
+      for (const p of plugins) {
+        console.log(`  ${c.bold(one(p.name))} ${c.dim(one(p.version))}`);
+        for (const x of p.parts) console.log(`    ${c.dim(one(x.kind).padEnd(6))}${one(x.name)}${x.edited?.length ? ` ${c.amber(`(${x.edited.length} edited here)`)}` : ""}`);
+      }
+      console.log();
+    }
+    return 0;
+  }
+  const named = [flags.remove].flat();
+  if (named.length !== 1 || typeof named[0] !== "string" || !named[0].trim()) throw new Error("which plugin? `foldrun import --remove <plugin>` — `foldrun import --list` shows them");
+  const name = named[0].trim();
+  // As the standard spells a name. `..` in the address would name the project itself, not a plugin of it.
+  if (!/^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/.test(name)) throw new Error(`${one(name)} is not a plugin's name — \`foldrun import --list\` shows them`);
+  const plan = await pluginCall(url, flags, token, ws, { method: "DELETE", name, query: { dryRun: "1" } });
+  if (flags["dry-run"] === true && json) {
+    console.log(JSON.stringify(plan, null, 2));
+    return 0;
+  }
+  if (json && flags.yes !== true) throw new Error("--json asks nothing: add --yes to remove, or --dry-run for the plan alone");
+  if (!json) {
+    console.log(`\n  ${c.bold(`remove ${one(plan.name)}`)} from ${c.bold(into)}: ${plan.removed.length} file${plan.removed.length === 1 ? "" : "s"}`);
+    for (const f of plan.removed) console.log(`    ${c.red("-")} ${one(f)}`);
+    for (const f of plan.kept) console.log(`    ${c.amber("=")} ${one(f)} ${c.dim("edited here: kept")}`);
+    for (const u of plan.usedBy) console.log(`    ${c.amber("!")} ${u.workspace ? `${one(u.workspace)}/` : ""}${one(u.agent)} uses its ${one(u.kind)} ${one(u.name)}`);
+  }
+  if (flags["dry-run"] === true) {
+    console.log(`\n  ${c.dim("(--dry-run: nothing removed)")}\n`);
+    return 0;
+  }
+  if (flags.yes !== true && !process.stdout.isTTY) throw new Error("remove needs a person — what it would remove is not going to a terminal, so pass --yes to mean it (or --dry-run, --json)");
+  if (!json && !(await confirmed(flags, "import", `Remove ${one(plan.name)}? [y/N] `))) {
+    console.log(`\n  ${c.dim("nothing removed")}\n`);
+    return 0;
+  }
+  const done = await pluginCall(url, flags, token, ws, { method: "DELETE", name, query: { expectPlan: String(plan.planDigest) } });
+  if (json) console.log(JSON.stringify(done, null, 2));
+  else console.log(`\n  ${c.green("✓")} ${c.bold(one(plan.name))} removed ${c.dim("— History undoes it")}\n`);
+  return 0;
+}
+
+/**
+ * `foldrun import <folder|file.zip>` of a plugin: the platform's review, shown; asked; then applied with the
+ * digests that were reviewed. One already installed is replaced with --overwrite.
+ * @param {{ label: string, bytes: Buffer, left: string[] }} src @param {Record<string, any>} flags @param {any} layout
+ */
+async function importPluginCmd(src, flags, layout) {
+  const S = await import("./skill-source.mjs");
+  const one = (/** @type {unknown} */ x) => plainText(S.oneLine(String(x ?? "")));
+  const json = flags.json === true;
+  const dry = flags["dry-run"] === true;
+  if (flags.as !== undefined) throw new Error("--as is for a skill: a plugin keeps its own name");
+  if (json && flags.yes !== true && !dry) throw new Error("--json asks nothing: add --yes to install, or --dry-run for the review alone");
+  if (src.bytes.length > S.SKILL_ARCHIVE_MAX) throw new Error(`${one(src.label)} is ${humanBytes(src.bytes.length)} zipped — the platform takes a plugin of at most ${S.SKILL_ARCHIVE_MAX / 1024 / 1024} MB zipped; nothing was sent`);
+  const ws = pluginPlace(flags, layout);
+  const into = ws === null ? "the library" : `project ${ws}`;
+  const url = platformFor(flags, "import");
+  if (src.left.length) console.error(`  ${c.dim(ownText`not sent — an .env file may hold secrets (put values in the vault: foldrun secrets set NAME): ${src.left.map(one).join(", ")}`)}`);
+  const token = await renewedToken(url, flags);
+  /** @type {Record<string, string>} */
+  const update = flags.overwrite === true ? { update: "1" } : {};
+  const r = await pluginCall(url, flags, token, ws, { method: "POST", body: src.bytes, query: { dryRun: "1", ...update } });
+  if (typeof r.digest !== "string" || typeof r.planDigest !== "string" || !Array.isArray(r.findings) || !Array.isArray(r.parts) || !Array.isArray(r.left) || typeof r.installable !== "boolean" || !Array.isArray(r.plan?.add) || !Array.isArray(r.plan?.overwrite) || !Array.isArray(r.plan?.remove)) {
+    throw new Error("the platform did not answer with a plugin review — nothing was written (a newer platform, or `foldrun update`)");
+  }
+  const name = one(r.displayName ?? r.name);
+  const refused = r.installable !== true;
+  if (json && (dry || refused)) {
+    console.log(JSON.stringify(r, null, 2));
+    return refused ? 1 : 0;
+  }
+  if (!json) {
+    console.log(`\n  ${c.bold(`plugin ${name}`)}${r.version ? ` ${one(r.version)}` : ""} ${c.dim(`from ${one(src.label)}`)} → ${c.bold(into)}${r.installed ? c.dim(`  (replaces ${one(r.installed.version) || "the installed version"})`) : ""}`);
+    for (const p of r.parts) console.log(`    ${c.dim(one(p.kind).padEnd(6))}${one(p.name)}`);
+    for (const l of r.left) console.log(`    ${c.amber("left out")} ${one(l.part)} ${c.dim(`— ${one(l.reason)}`)}`);
+    if (r.secrets?.length) console.log(`  ${c.amber("!")} secrets to set: ${r.secrets.map(one).join(", ")}`);
+    showSkillFindings(r.findings, S.oneLine);
+    console.log(`  ${c.bold("files")} ${c.dim(`${r.plan.add.length} new · ${r.plan.overwrite.length} replaced · ${r.plan.remove.length} removed`)}`);
+    for (const f of r.plan.add) console.log(`    ${c.green("+")} ${one(f)}`);
+    // In any case: on some disks README.md and readme.md are one file, and the edit goes with it.
+    const key = (/** @type {string} */ f) => f.normalize("NFC").toLowerCase();
+    const edited = new Map((r.plan.edited ?? []).map((/** @type {string} */ f) => [key(f), f]));
+    for (const f of r.plan.overwrite) console.log(`    ${c.amber("~")} ${one(f)}${edited.has(key(f)) ? ` ${c.red("edited here: your change is lost")}` : ""}`);
+    for (const f of r.plan.remove) console.log(`    ${c.red("-")} ${one(f)}`);
+    const handled = new Set([...r.plan.overwrite, ...(r.plan.unchanged ?? [])].map(key));
+    for (const [k, f] of edited) if (!handled.has(k)) console.log(`    ${c.amber("=")} ${one(f)} ${c.dim("edited here: kept, though the new version no longer has it")}`);
+  }
+  if (refused) {
+    console.log(`\n  ${c.red("✗")} ${one(r.refusal)} — nothing written${r.installed && !r.blocking && flags.overwrite !== true ? " (--overwrite replaces it)" : ""}\n`);
+    return 1;
+  }
+  if (dry) {
+    console.log(`\n  ${c.dim("(--dry-run: nothing written)")}\n`);
+    return 0;
+  }
+  if (!json) {
+    if (flags.yes !== true && !process.stdout.isTTY) throw new Error("import needs a person — the review is not going to a terminal, so pass --yes to mean it (or --dry-run, --json)");
+    if (!(await confirmed(flags, "import", `${r.installed ? "Replace" : "Install"} ${name} in ${into}? [y/N] `))) {
+      console.log(`\n  ${c.dim("nothing written")}\n`);
+      return 0;
+    }
+  }
+  const done = await pluginCall(url, flags, token, ws, { method: "POST", body: src.bytes, query: { expect: r.digest, expectPlan: r.planDigest, ...update } });
+  if (json) console.log(JSON.stringify(done, null, 2));
+  else {
+    console.log(`\n  ${c.green("✓")} ${c.bold(name)} is in ${c.bold(into)} ${c.dim(`— ${(done.written ?? []).length} files written; History undoes it`)}`);
+    if (r.hooks) console.log(`  ${c.dim(`its hooks run for an agent with hooks: [${one(r.hooks.name)}]`)}`);
+    console.log();
+  }
   return 0;
 }
 

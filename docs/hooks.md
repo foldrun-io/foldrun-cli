@@ -55,7 +55,7 @@ on: tool.before          # tool.before | tool.after | agent.before | agent.after
                          # subagent.before | subagent.after | memory.before | compaction.before
                          # webhook.before | run.before | run.after | failure.before
                          # approval.before | approval.after | secret.before | network.before
-                         # notify.before | deploy.before | deploy.after
+                         # notify.before | deploy.before | deploy.after | plugin
 tool: Bash               # which tools; Write|Edit, mcp__*, a short name like web
 timeout: 30              # seconds, 1-120 (30 for a hook that guards, 60 for one that watches)
 can: [ask]               # tool.before or agent.before: it may ask a person (see Ask a person)
@@ -90,8 +90,9 @@ reads them from the same list.
 | `secret.before` | a secret is about to be filled into a request | refuse it, seeing the secret's name, the site, the method and the path — never its value |
 | `network.before` | an agent's sandbox first reaches a site | refuse the site |
 | `notify.before` | an alert or a `notify:` message is about to leave | refuse it, or rewrite its body |
-| `deploy.before` | a deploy, an import of a whole project `.zip`, a restore, or a project replaced through the API, before it goes live (a skill import and single-file edits are not asked: each has its own checks) | refuse it, with words the deployer reads |
+| `deploy.before` | a deploy, an import of a whole project `.zip` or of a plugin, a restore, or a project replaced through the API, before it goes live (a skill import and single-file edits are not asked: each has its own checks) | refuse it, with words the deployer reads |
 | `deploy.after` | a deploy is live | see what changed; leave a note |
+| `plugin` | the events its `hooks.json` names | what the open Agent Plugins format allows: these hooks came in a plugin, and have programs of their own instead of a `run.mjs` ([Plugins](plugins#how-its-hooks-run)) |
 
 ## run.mjs
 
@@ -689,7 +690,7 @@ what it answers changes nothing.
 | `secret.before` | the egress proxy is about to fill one of your secrets into a request (a secret bound to sites, `${NAME}`) | the same as `network.before` | `secret` (the **name** only), `host`, `method`, `path` (no query), and the run's `account`, `project`, `run_id`, `agent`, `target`, `test` | refuse: the request is refused (403) with your words |
 | `network.before` | an agent's sandbox reaches a site through the egress proxy, after `network:` allowed it | `AGENTS.md`, the flow, the agent | `host`, `port`, and the run's fields as above | refuse the site |
 | `notify.before` | a `notify:` webhook or email, or an alert (a failed or stuck run, a trigger that stopped), is about to leave | `AGENTS.md`, the flow; an agent's, for its own runs only | `kind` (run, alert), `status`, `channel` (webhook, email), `to` (the webhook's site, or the address), `run_id`, `flow`, `body`, `test`, `account`, `project` | refuse it (it is not sent), or answer `{"body":{…}}` to send that body instead. An approval request's signed links are never handed to it, and it cannot place them: it reads the message without them, and foldrun adds them after it, in their own places (the end of an email, the link fields of a webhook body), whatever the hook wrote |
-| `deploy.before` | a deploy, an import of a whole project `.zip`, a restore, or a project replaced through the API; a skill import and single-file edits are not asked (each has its own checks) | `AGENTS.md` (organization, project) only | `door` (deploy, import, restore), `by` (`name`, `role`, `person`), `commit`, `isNew`, `files` (`added`, `updated`, `removed`, at most 500 paths each, `truncated`) | refuse: nothing is deployed; the deployer reads the hook's words |
+| `deploy.before` | a deploy, an import of a whole project `.zip` or of a plugin, a restore, or a project replaced through the API; a skill import and single-file edits are not asked (each has its own checks) | `AGENTS.md` (organization, project) only | `door` (deploy, import, restore), `by` (`name`, `role`, `person`), `commit`, `isNew`, `files` (`added`, `updated`, `removed`, at most 500 paths each, `truncated`) | refuse: nothing is deployed; the deployer reads the hook's words |
 | `deploy.after` | the deploy is live | `AGENTS.md` (organization, project) only | the same | note: it comes back in the deploy's answer and in the audit log |
 
 **How often.** `network.before` is asked once per site for each attempt of
