@@ -7,10 +7,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { linkAnywhere, zipEntryNames } from "./skill-source.mjs";
 
 const MANIFESTS = ["plugin.json", ".claude-plugin/plugin.json"];
 const MAX_FILES = 1000;
 const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_ZIP = 50 * 1024 * 1024;
 const DOTENV = /(?:^|\/)(?:\.env(?:\.[^/]*)?|[^/]+\.env)$/i;
 /** Never part of a plugin: a repository's own folder, and what the Finder leaves. */
 const SKIP = new Set([".git", ".DS_Store", "__MACOSX"]);
@@ -29,19 +31,34 @@ export function namesHoldPlugin(entries) {
  * @returns {Promise<{ label: string, bytes: Buffer, left: string[] } | null>}
  */
 export async function pluginSource(spec, o = {}) {
-  const full = path.resolve(o.cwd ?? process.cwd(), /^~[\\/]/.test(spec) ? path.join(o.home ?? os.homedir(), spec.slice(2)) : spec);
-  const st = fs.lstatSync(full, { throwIfNoEntry: false });
-  if (st?.isFile() && /\.zip$/i.test(full) && st.size <= MAX_BYTES) {
-    const { unzip } = /** @type {any} */ (await import("@foldrun/core"));
+  const typed = /^~[\\/]/.test(spec) ? `${o.home ?? os.homedir()}${path.sep}${spec.slice(2)}` : spec;
+  // Two readings of the path: the system's, which follows links, and the one
+  // as written. A plugin is read only where both are the same place.
+  let full, as;
+  try {
+    const cwd = fs.realpathSync(o.cwd ?? process.cwd());
+    full = fs.realpathSync.native(path.isAbsolute(typed) ? typed : `${cwd}${path.sep}${typed}`);
+    as = path.resolve(cwd, typed);
+  } catch {
+    return null; // not there, or not a path: the import it always was says so
+  }
+  const real = () => {
+    if (linkAnywhere(as) || fs.realpathSync(as) !== fs.realpathSync(full)) throw new Error("a link is on the way to it — name the real path");
+  };
+  const st = fs.lstatSync(full);
+  if (st.isFile() && /\.zip$/i.test(full) && st.size <= MAX_ZIP) {
     const bytes = fs.readFileSync(full);
-    try {
-      return namesHoldPlugin(unzip(bytes)) ? { label: path.basename(full), bytes, left: [] } : null;
-    } catch {
-      return null; // not a zip this reads: the import it always was says so
-    }
+    // By its list of names alone: what is in the files is the platform's to judge.
+    const names = zipEntryNames(bytes);
+    if (!names || !namesHoldPlugin(names)) return null;
+    real();
+    const own = names.map((e) => e.path).find((p) => DOTENV.test(p) || p.split("/").includes(".git"));
+    if (own) throw new Error(`it holds ${own}, which stays on this computer — nothing was sent; take it out of the zip, or import the plugin's folder, which leaves it out`);
+    return { label: path.basename(full), bytes, left: [] };
   }
   const has = (/** @type {string} */ rel) => fs.lstatSync(path.join(full, rel), { throwIfNoEntry: false })?.isFile();
-  if (!st?.isDirectory() || has("SKILL.md") || !MANIFESTS.some(has)) return null;
+  if (!st.isDirectory() || has("SKILL.md") || !MANIFESTS.some(has)) return null;
+  real();
   const { zip } = /** @type {any} */ (await import("@foldrun/core"));
   const top = path.basename(fs.realpathSync(full)).replace(/[^\w.-]+/g, "-").replace(/^\.+/, "") || "plugin";
   /** @type {{ path: string, data: Buffer }[]} */

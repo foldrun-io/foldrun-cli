@@ -257,7 +257,7 @@ function linkBelow(base, p) {
 
 /** An absolute path's real path is the path as written, save the system's own top-level aliases (macOS's
  *  /tmp, /var and /etc are /private/…): no folder of it is a link anyone made. @param {string} p */
-function linkAnywhere(p) {
+export function linkAnywhere(p) {
   const written = process.platform === "darwin" && /^\/(?:tmp|var|etc)(?:\/|$)/.test(p) ? `/private${p}` : p;
   try {
     return fs.realpathSync(p) !== written;

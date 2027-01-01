@@ -62,9 +62,9 @@ cloudagent import --remove github                # every part of it
 ```
 
 An update replaces the plugin's own files and deletes the ones the new
-version no longer has; the list is shown first. It is refused when one of
-those files was edited here since: take your change out, or remove the plugin
-first. Removing takes every file the plugin brought that nobody changed, keeps
+version no longer has; the list is shown first. A file you edited here since is
+marked: it is replaced when the new version still has it, so copy your change
+out first, and kept when it does not. Removing takes every file the plugin brought that nobody changed, keeps
 the edited ones, and says which agents still name a part of it.
 
 ## How its hooks run

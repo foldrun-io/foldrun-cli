@@ -50,6 +50,26 @@ test("a folder: .env and .git stay here, a link is refused", async () => {
   await assert.rejects(pluginSource(dir), /passwd is a link/);
 });
 
+test("a .zip: one that holds an .env is not sent, a large program inside is no matter, a link on the way is refused", async () => {
+  const { zip } = (await import("@foldrun/core")) as unknown as { zip: (f: { path: string; data: Buffer }[]) => Buffer };
+  const file = (name: string, extra: { path: string; data: Buffer }[]) => {
+    const p = path.join(fs.realpathSync(tmp), name);
+    fs.writeFileSync(p, zip([{ path: "g/plugin.json", data: Buffer.from("{}") }, ...extra]));
+    return p;
+  };
+  await assert.rejects(pluginSource(file("env.zip", [{ path: "g/.env", data: Buffer.from("K=1") }])), /holds g\/\.env, which stays/);
+  const big = file("big.zip", [{ path: "g/app.js", data: Buffer.alloc(2 * 1024 * 1024, "x") }]);
+  assert.ok(await pluginSource(big));
+  const dir = plugin();
+  const link = path.join(tmp, "way");
+  fs.symlinkSync(path.dirname(dir), link);
+  await assert.rejects(pluginSource(path.join(link, "github")), /a link is on the way/);
+  await assert.rejects(pluginSource(`${link}/github/../github`), /a link is on the way/);
+  const both = await cli(["import", "--list", "--remove", "github", "--yes", "--url", "http://127.0.0.1:9", "--token", "k"], { env: { HOME: tmp }, cwd: tmp });
+  assert.equal(both.code, 1);
+  assert.match(both.out, /one at a time/);
+});
+
 test("import: the review is shown, and what was reviewed is what is applied", async () => {
   const s = await serve({ "POST /v1/projects/desk/plugins": (_b, q) => (q.get("dryRun") ? review() : { ...review(), ok: true, written: ["skills/pr/SKILL.md"] }) });
   const r = await run(s.url, plugin(), "--to", "desk", "--yes");

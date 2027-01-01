@@ -18964,8 +18964,10 @@ async function hookAddCmd(positional, flags, layout) {
     throw new Error(`"${name}" is not a hook name — lowercase letters, digits and dashes, e.g. no-rm-rf`);
   }
   const on = flags.on;
-  if (typeof on !== "string" || !h.HOOK_EVENTS.includes(on)) {
-    throw new Error(`--on takes ${h.HOOK_EVENTS.join(", ")}${typeof on === "string" ? ` — not "${on}"` : ""}`);
+  // `plugin` marks a folder a plugin brought (foldrun import), not one to write here.
+  const events = h.HOOK_EVENTS.filter((/** @type {string} */ e) => e !== "plugin");
+  if (typeof on !== "string" || !events.includes(on)) {
+    throw new Error(`--on takes ${events.join(", ")}${typeof on === "string" ? ` — not "${on}"` : ""}`);
   }
   const tool = typeof flags.tool === "string" ? flags.tool.trim() : undefined;
   if (flags.tool !== undefined && !tool) throw new Error("--tool takes a tool name or pattern, like Bash, Write|Edit or mcp__*");
@@ -21525,6 +21527,7 @@ async function exportCmd(positional, flags, layout) {
  */
 async function importCmd(positional, flags, layout) {
   if (flags.list === true || flags.remove !== undefined) {
+    if (flags.list === true && flags.remove !== undefined) throw new Error("one at a time: --list, or --remove <plugin>");
     if (positional.length) throw new Error("--list and --remove <plugin> are about the plugins already there: nothing to import beside them");
     return pluginsCmd(flags, layout);
   }
