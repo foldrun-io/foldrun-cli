@@ -21745,7 +21745,7 @@ async function importPluginCmd(src, flags, layout) {
     const edited = new Map((r.plan.edited ?? []).map((/** @type {string} */ f) => [key(f), f]));
     for (const f of r.plan.overwrite) console.log(`    ${c.amber("~")} ${one(f)}${edited.has(key(f)) ? ` ${c.red("edited here: your change is lost")}` : ""}`);
     for (const f of r.plan.remove) console.log(`    ${c.red("-")} ${one(f)}`);
-    const handled = new Set([...r.plan.overwrite, ...r.plan.add, ...(r.plan.unchanged ?? [])].map(key));
+    const handled = new Set([...r.plan.overwrite, ...(r.plan.unchanged ?? [])].map(key));
     for (const [k, f] of edited) if (!handled.has(k)) console.log(`    ${c.amber("=")} ${one(f)} ${c.dim("edited here: kept, though the new version no longer has it")}`);
   }
   if (refused) {
