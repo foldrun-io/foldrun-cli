@@ -156,7 +156,7 @@ instruction.
 | `delegate:` | who the agent may hand follow-up work to, at most 5: the agent does its own work, ends its reply naming its picks (or none), and they run next |
 | `run:` | the line runs this shell command in its agent's sandbox and calls **no model** — see [Commands in place of a model](#commands-in-place-of-a-model) |
 | `context: inputs` | the agent is handed its instruction and the files its `inputs:` names, not the earlier agents' results or data (`all`, the default, hands them on) — see [Reusing an answer](#reusing-an-answer) |
-| `inputs:` | the project files the agent works from, `project/…` paths or globs, comma-separated, or `none` — named in its prompt, and pinned by `reuse:` |
+| `inputs:` | the project files the agent works from, `project/…` paths or globs, comma-separated, or `none` — named in its prompt, and pinned by `reuse:`. Large stored files it does not name are not brought: see [Which files an agent is given](#which-files-an-agent-is-given) |
 | `reuse: true` | a read-only checker given exactly the same as an earlier run (same instruction, files, agent and model) takes that run's answer instead of running: nothing is charged — see [Reusing an answer](#reusing-an-answer) |
 
 ### What is retried without a `retry:`
@@ -401,6 +401,31 @@ command in place of the agent's model, and the line passes when it exits 0:
 
 On the canvas it is **Run a command**; from a terminal, `cloudagent flow add
 <flow> command --at <n> --run "<command>"` (`--off` takes it off).
+
+### Which files an agent is given
+
+An agent's sandbox starts with a copy of the project, `project/storage/`
+included. In a project that keeps videos or large exports, that copy is most
+of the time a small job takes. `inputs:` says what the agent works from, and
+large files of `project/storage/` (1 MiB and more) it does not name stay behind:
+
+```markdown
+1. [[bot]] — Look for an order that waits.
+   inputs: none
+   run: node project/tools/orders/next.mjs
+2. [[editor]] — Edit the video.
+   inputs: project/storage/inputs/**
+```
+
+- Files under 1 MiB, and everything outside `project/storage/`, are always
+  there. The run's trail says how many files were not brought, and their size.
+- Without `inputs:` the agent is given everything.
+- A `run:` or `verify:` command sees the same files as the agent, so name what
+  it opens. An agent can still write to a path that was not brought: if the
+  project has a file there, its version is kept beside it as a conflict copy.
+- On your own computer without a sandbox, an agent works in the project folder
+  itself, so every file is there.
+- What comes back is only what the agent changed, with or without `inputs:`.
 
 ### Reusing an answer
 
