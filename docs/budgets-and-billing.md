@@ -277,7 +277,7 @@ models, compute and tools.
   run has.
 - **After the gift.** A manual adjustment alone cannot start paid work.
   Refunded payments and lost disputes do not count toward the amount paid.
-- New organizations with no plan work at the base limits (2 vCPU and 4 GiB at
+- New organizations with no plan work at the base limits (2 vCPU and 6 GiB at
   once, five runs at a time).
 
 A request that needs more credits returns `402 credits_empty`. A monthly
@@ -356,7 +356,7 @@ their own limits are built:
 
 | size | compute at once | one sandbox, at most | projects | runs waiting | queue lane |
 |---|---|---|---|---|---|
-| **every organization** | 2 vCPU · 4 GiB · 20 GiB disk | 2 vCPU · 4 GiB · 10 GiB disk | 2 | 10 | normal |
+| **every organization** | 2 vCPU · 6 GiB · 20 GiB disk | 2 vCPU · 6 GiB · 10 GiB disk | 2 | 10 | normal |
 
 The platform's operator can raise any of these for one organization.
 
