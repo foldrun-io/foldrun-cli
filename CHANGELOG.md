@@ -20,6 +20,12 @@ edited by a person.
 
 <!-- releases -->
 
+## [91.3.2] — 2027-01-02
+
+### docs
+
+- the bundled copy follows foldrun-docs (inputs: and large stored files) ([d7313f5](https://github.com/foldrun-io/foldrun-cli/commit/d7313f5))
+
 ## [91.3.1] — 2027-01-01
 
 ### deps
