@@ -592,6 +592,10 @@ Any other size works too, and small agents share a server. The server always
 has at least the cores you asked for, up to 16. Your plan's limit still applies: a size
 over it is brought down to it.
 
+On foldrun's cloud, an agent with more than 13 GiB of memory runs with at
+least 4 vCPU, because that much memory takes a big server. Ask for fewer and
+it runs, and is charged, with 4; the run's log says so.
+
 #### Agents from before `compute:`
 
 When upgrading an old agent, remove `size:` and `resources:`.

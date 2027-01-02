@@ -357,6 +357,10 @@ their own limits are built:
 | size | compute at once | one sandbox, at most | projects | runs waiting | queue lane |
 |---|---|---|---|---|---|
 | **every organization** | 2 vCPU · 6 GiB · 20 GiB disk | 2 vCPU · 6 GiB · 10 GiB disk | 2 | 10 | normal |
+| **Established** | 4 vCPU · 16 GiB · 40 GiB disk | 4 vCPU · 14 GiB · 20 GiB disk | 2 | 10 | normal |
+
+An organization becomes **Established** by itself: $25 or more paid, 7 days
+since the first payment, $5 or more used, and no open payment dispute.
 
 The platform's operator can raise any of these for one organization.
 
@@ -424,7 +428,8 @@ platform operator's, set in the console, and every surface reads the same
 ones: `foldrun organization limits`, Billing → Plan, `GET /v1/organization/limits`,
 and the public price list (`GET /v1/pricing`, each subscription's
 `limits`). Until the operator switches plan limits on, nothing here is
-limited and every figure reads "not set".
+limited and every figure reads "not set", except **shortest schedule**, which
+already holds.
 
 | limit | what counts |
 |---|---|
@@ -433,7 +438,7 @@ limited and every figure reads "not set".
 | **projects** | projects in the organization |
 | **API keys** | live keys made on purpose (dashboard or `foldrun keys create`, including keys with model access and A2A keys); a `foldrun login` key is your sign-in on one computer and is never counted, and rotating a key does not count against the key limit |
 | **scheduled flows** | flows with `trigger: schedule` across the organization's projects |
-| **shortest schedule** | the closest two fires of one schedule may be, in minutes |
+| **shortest schedule** | the closest two fires of one schedule may be, in minutes: 60 with no plan or on Starter, 15 on Pro and up. A file with a closer schedule is refused when you save or deploy it. One already there keeps running, at the first fire of each window, and the project's Triggers tab says so. To start work the moment something happens, use `trigger: storage` or `trigger: webhook` instead: neither has a gap |
 | **publish over A2A** | whether flows may be published to outside agents |
 | **runs at once** | runs of the organization that hold a slot together; one past it waits in the queue for one of the organization's own to finish, never refused |
 | **cloud foldrun code sessions at once** | cloud foldrun code turns running together (a turn on a snapshot of your folder, a session's own turn, or a cloud job sent with no folder); one past it waits in the queue the same way. Each turn is also a run, so runs at once holds it too |

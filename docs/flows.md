@@ -618,7 +618,7 @@ editors, see [Frontmatter in your editor](checks.md#frontmatter-in-your-editor).
 | `description` | what it is for |
 | `owner` | the person who answers for it — an email or a name; unset, the project's `owner:`, then the organization's |
 | `trigger` | how it starts — see below |
-| `schedule` / `timezone` | 5-field cron, and the zone it fires in — which is also the calendar every agent in this flow works to (see below) |
+| `schedule` / `timezone` | 5-field cron, and the zone it fires in — which is also the calendar every agent in this flow works to (see below). On foldrun's cloud two fires are [at least 60 minutes apart, unless your plan allows less](budgets-and-billing#plan-limits) |
 | `at` | ISO 8601 instant, for `trigger: once` |
 | `after` / `on` | the flow to chain on, and whether on `completed` (default), `failed`, `blocked` or `any` |
 | `path` | the `storage/` prefix to watch, for `trigger: storage` |
