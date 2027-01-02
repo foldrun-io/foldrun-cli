@@ -20528,7 +20528,7 @@ async function flowShowCmd(positional, flags, layout) {
       s.loop ? `loop ${s.loop}${s.until ? ` until ${s.until}` : ""}` : null,
       s.verify ? `verify: ${firstLine(s.verify, 40)}` : null,
       !s.subflow && s.retry ? [`retry ${s.retry}`, s.run === undefined ? s.retryModels?.join(" → ") : null, s.run === undefined ? s.retryEffort : null].filter(Boolean).join(" · ") : null,
-      s.waitFor === "event" ? "wait: event" : s.waitSecs != null ? `wait ${waitSpan(s.waitSecs)}` : null,
+      s.waitFor === "event" ? "wait: event" : s.waitTill !== undefined ? `wait until ${s.waitTill}` : s.waitSecs != null ? `wait ${waitSpan(s.waitSecs)}` : null,
       s.ask ? `ask: ${firstLine(s.ask, 40)}` : null,
       s.onFail ? `on-fail → ${s.onFail}` : null,
       s.output ? `output: ${s.output}` : null,
@@ -42362,7 +42362,7 @@ async function flowFilterCmd(positional, flags, layout) {
     }
     const f = lib.parseFlow(path.basename(rel), desk.files.get(rel));
     const read = typeof payload === "string" ? lib.webhookFilterPayload(payload) : payload;
-    answer = { flow: f.name, trigger: f.trigger, filter: f.filter, applies: lib.FILTERABLE_TRIGGERS.includes(f.trigger), ...(f.filter != null ? lib.matchFilter(f.filter, read) : { match: true, reason: "this flow has no filter: — every delivery starts it" }) };
+    answer = { flow: f.name, trigger: f.trigger, filter: f.filter, applies: lib.FILTERABLE_TRIGGERS.includes(f.trigger), ...(f.filter != null ? lib.matchFilter(f.filter, read, f.trigger) : { match: true, reason: "this flow has no filter: — every delivery starts it" }) };
   }
   if (flags.json) {
     console.log(JSON.stringify(answer, null, 2));

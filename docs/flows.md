@@ -77,6 +77,37 @@ it errors, or it runs out of time or turns:
 The rules that change what the agent is handed (`output:` / `schema:`, `run:`, `context:`, `inputs:`,
 `reuse:`) sit beside these and are listed in the same table.
 
+### Waiting until a time
+
+To do something at a time somebody chose ("post this tomorrow at 7 pm"), let
+one agent say when, and the next one wait for it:
+
+```markdown
+1. [[planner]] — Read the order and say when it goes out.
+   run: node project/tools/orders/when.mjs
+   output: json
+2. [[poster]] — Post it.
+   wait: until publish_at
+```
+
+- **What follows `until`** is a field of the JSON the agent before returned
+  (`publish_at`, or `post.publish_at` for a field inside another), or a date
+  and time written in the flow: `wait: until 2027-01-03T19:00`.
+- **A time is** `2027-01-03T19:00`, on the clock the agent works to
+  ([`timezone:`](#timezone--the-clock-the-agents-work-to)), or one with its
+  own offset: `2027-01-03T19:00+03:30`, `2027-01-03T15:30Z`.
+- **Waiting is free.** The run sleeps with no sandbox, as with `wait: 3d`. No
+  flow on a schedule has to look for what is due.
+- **It never starts early.** A missing field, a value that is not a date and
+  time, or a time more than 30 days away fails the agent and says why. A time
+  that has passed starts at once.
+- **Leave `overlap:` unset** in such a flow. A sleeping run is a live one, so
+  `queue` would hold the next order until this one has woken, and `skip` would
+  drop it.
+- **The time is read once**, when the run reaches the agent. If somebody may
+  cancel or move it meanwhile, have the agent check again before it acts, or
+  stop the run and start another.
+
 ## What a gate shows
 
 An agent parked at a gate shows, in its approval box, the previous group's
@@ -151,7 +182,7 @@ instruction.
 | `approve:` | park until a person releases it |
 | `ask:` | the same gate carrying a question; the typed answer reaches the prompt (a plain approval with no note reaches it as "approved with no note"). The run parks with no sandbox while it waits, so it costs nothing: prefer it to an agent's `ask_person` while it works, whose wait is paid, for any question known before the agent starts |
 | `preview:` | what the gate shows: paths under `storage/` (a `project/storage/` prefix is accepted), comma-separated, globs allowed — `draft/*.mdx, draft/images/*.webp`; at most 12 files |
-| `wait:` | `3d` (`s`/`m`/`h`/`d`, capped at 30 days) or `event` — the run page shows the event URL and can release it with a payload, recorded as released by you (approve with `payload`) |
+| `wait:` | `3d` (`s`/`m`/`h`/`d`, capped at 30 days), `until publish_at` ([a time](#waiting-until-a-time)) or `event` — the run page shows the event URL and can release it with a payload, recorded as released by you (approve with `payload`) |
 | `on-fail:` | another agent takes the work over, with the failure as context — and, for a gated agent, the person's approval and answer, which it acts within. The rescuer owes what the agent owed: its `verify:`, its `output:`, and a `loop:` line's `until:` marker (a loop that runs out of cycles goes to its rescuer too). A `verify:` that accepts `BLOCKED` never fails, so it never reaches the rescuer. An agent refused by the model supply itself — a spent usage window, a credential refused — is not handed to a rescuer on the same supply (the same `provider:`, or both on the project's): it would be refused the same way, and the issue is filed as the cap or the credential |
 | `delegate:` | who the agent may hand follow-up work to, at most 5: the agent does its own work, ends its reply naming its picks (or none), and they run next |
 | `run:` | the line runs this shell command in its agent's sandbox and calls **no model** — see [Commands in place of a model](#commands-in-place-of-a-model) |
@@ -845,14 +876,26 @@ What it is matched against depends on the trigger:
 | `flow` | `run`, `flow`, `status`, `ending` (`completed`, `failed` or `blocked`), `verdict`, `summary` |
 | `storage` | `by` (who wrote), `paths` (the files that landed under `path:`) |
 
+A flow for the videos put in one folder, and nothing else:
+
+```yaml
+trigger: storage
+path: inputs/                        # only this folder of storage/
+filter:
+  paths: { ends_with: [.mp4, .mov] } # only these kinds of file
+```
+
 The rules, all of them:
 
 - Every key must match. A nested map matches the nested field.
 - A list is the values allowed — any of them. A plain value is the one value.
 - An operator map says it explicitly: `in`, `not_in`, `exists` (`true` or
   `false`), and the text tests `starts_with`, `ends_with` and `contains`.
+  A text test takes one text, or a list any of which will do.
   There are no regular expressions: a sender controls the body, and a
   pattern it could make backtrack has no place before a run starts.
+- In a storage trigger's `paths`, a file ending is the same in capitals: `ends_with: .mp4`
+  matches `VIDEO.MP4` too. Every other text keeps its case.
 - Strings compare exactly and case-sensitively; numbers numerically (`1`
   equals `1.0`; the text `"1"` does not); `true`, `false` and `null` as
   themselves.
@@ -1194,7 +1237,7 @@ Saving adds one undo entry. The same patterns use the flow Markdown below.
 | Use a fallback agent | Let another agent take over a step if it fails. | `on-fail: [[fixer]]` on the protected step |
 | Require approval | Pause the next group until a person approves it, including any parallel siblings. | `2! [[publisher]]` |
 | Ask a person | Give a person's answer to an agent before it runs. | `ask: What should we cover?` on the receiving step |
-| Wait | Defer a group by a duration or until somebody resumes the run. | `wait: 30m` or `wait: event` |
+| Wait | Defer a group by a duration or until somebody resumes the run. | `wait: 30m`, `wait: until publish_at` or `wait: event` |
 | Run another flow | Call an existing flow at this position. | `2. [[flow:digest]]` |
 | Run a command | Run a one-line shell command in the selected agent's sandbox without a model call. | `run: node workspace/scripts/check.mjs` under that agent |
 | Choose workers | Let a coordinator assign work to zero or more members of a fixed roster of up to five agents. | `delegate: [[researcher]], [[writer]]` on the coordinator. Add a following agent line for optional synthesis. |
@@ -1284,7 +1327,7 @@ Everything a drop writes is ordinary flow grammar:
 | Evaluator loop | `loop: N`, `until: MARKER`, optionally `verify: judge: …` |
 | Approval gate | the `!` marker (`approve: true` on a `?` line) |
 | Ask a person before | `ask: <question>` |
-| Wait | `wait: 30m` or `wait: event` |
+| Wait | `wait: 30m`, `wait: until publish_at` or `wait: event` |
 | Rescue | `on-fail: [[agent]]` |
 | Command | `run: <command>` — the line runs a command, no model |
 | Orchestrator + workers, Consult | the agent added to `subagents:` / `agents:` in the **agent's own file** |

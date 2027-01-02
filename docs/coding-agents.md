@@ -212,6 +212,7 @@ Indented under a flow line, any of these rules for that agent:
 | `max: 10` | cap how many iterations `each:` produces |
 | `on-fail: [[agent]]` | who handles it when this agent fails |
 | `wait: 30m` | pause before running — `90s`, `30m`, `4h`, `3d` |
+| `wait: until publish_at` | pause until the time in that field of the previous agent's JSON, or a date and time written here; no sandbox, free while it waits |
 | `wait: event` | hold until something POSTs the run's event URL; the body reaches the agent |
 | `ask: <question>` | ask a human, use the answer |
 | `preview: draft/*.mdx` | what the approval box shows — paths under `storage/`, globs allowed |
