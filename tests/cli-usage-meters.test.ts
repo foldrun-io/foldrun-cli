@@ -126,6 +126,7 @@ const CATALOGUE = {
   ],
   contact: { label: "Contact us" }, meters: [],
   example: { name: "default step", vcpu: 2, memGiB: 2, creditsPerHour: 16 },
+  sizes: [{ vcpu: 4, memGiB: 13, creditsPerHour: 48.3 }],
   models: { margin: 1.2, providers: ["anthropic"], soon: ["zai"], prices: [{ provider: "anthropic", model: "claude-sonnet-5-5", inputPerMTok: 3.6, outputPerMTok: 18, cacheReadPerMTok: 0.36, cacheWritePerMTok: 4.5 }] },
 };
 
@@ -143,6 +144,7 @@ test("usage rates: each meter in dollars and credits, the plan, the subscription
   assert.match(r.out, /○ Starter +\$10\/mo +2 GB/);
   assert.doesNotMatch(r.out, /runs at once/);
   assert.match(r.out, /a default step \(2 vCPU, 2 GiB\) costs about 16 credits an hour/);
+  assert.match(r.out, /compute: \{vcpu: 4, memory: 13Gi\}\s+48\.3 credits an hour/);
   assert.match(r.out, /claude-sonnet-5-5 +in \$3\.6 +out \$18 +cache read \$0\.36/);
   assert.match(r.out, /coming: zai/);
 });

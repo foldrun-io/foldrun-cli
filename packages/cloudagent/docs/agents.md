@@ -574,6 +574,26 @@ With resource limits enabled, `cloudagent --local` reads `vcpu` and
 least 0.5 vCPU in half-core increments and at least 256Mi of memory.
 The disk limit applies to Kubernetes scratch space.
 
+#### Ready sizes
+
+On CloudAgent's cloud these ready sizes each fill one server, so they are the
+sizes the editor offers first. `cloudagent usage rates` and the Usage page show
+what an hour of each costs:
+
+| `compute:` | vCPU | memory |
+|---|---:|---:|
+| `{vcpu: 2, memory: 6Gi}` | 2 | 6 GiB |
+| `{vcpu: 4, memory: 6Gi}` | 4 | 6 GiB |
+| `{vcpu: 4, memory: 13Gi}` | 4 | 13 GiB |
+| `{vcpu: 8, memory: 13Gi}` | 8 | 13 GiB |
+| `{vcpu: 8, memory: 28Gi}` | 8 | 28 GiB |
+
+Any other size works too, and small agents share a server. The server always
+has at least the cores you asked for, up to 16. Your plan's limit still applies: a size
+over it is brought down to it.
+
+#### Agents from before `compute:`
+
 When upgrading an old agent, remove `size:` and `resources:`.
 `cloudagent check` reports `config/removed-field` with the replacement
 `compute:` line. The previous default figures were:
