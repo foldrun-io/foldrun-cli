@@ -498,7 +498,8 @@ platform operator's, set in the console, and every surface reads the same
 ones: `cloudagent organization limits`, Billing → Plan, `GET /v1/organization/limits`,
 and the public price list (`GET /v1/pricing`, each subscription's
 `limits`). Until the operator switches plan limits on, nothing here is
-limited and every figure reads "not set".
+limited and every figure reads "not set", except **shortest schedule**, which
+already holds.
 
 | limit | what counts |
 |---|---|
@@ -507,7 +508,7 @@ limited and every figure reads "not set".
 | **projects** | projects in the organization |
 | **API keys** | live keys made on purpose (dashboard or `cloudagent keys create`, including keys with model access and A2A keys); a `cloudagent login` key is your sign-in on one computer and is never counted, and rotating a key does not count against the key limit |
 | **scheduled flows** | flows with `trigger: schedule` across the organization's projects |
-| **shortest schedule** | the closest two fires of one schedule may be, in minutes |
+| **shortest schedule** | the closest two fires of one schedule may be, in minutes: 60 with no plan or on Starter, 15 on Pro and up. A file with a closer schedule is refused when you save or deploy it. One already there keeps running, at the first fire of each window, and the project's Triggers tab says so. To start work the moment something happens, use `trigger: storage` or `trigger: webhook` instead: neither has a gap |
 | **publish over A2A** | whether flows may be published to outside agents |
 | **runs at once** | runs of the organization that hold a slot together; one past it waits in the queue for one of the organization's own to finish, never refused |
 | **cloud cloudagent sessions at once** | cloud cloudagent turns running together (a turn on a snapshot of your folder, a session's own turn, or a cloud job sent with no folder); one past it waits in the queue the same way. Each turn is also a run, so runs at once holds it too |
