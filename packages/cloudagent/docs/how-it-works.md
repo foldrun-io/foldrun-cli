@@ -223,7 +223,7 @@ loop where every agent re-plans and nobody owns the task.
 | rule | what it does |
 |---|---|
 | `approve: true` / `ask: <question>` | park until a person releases it; the answer typed at the gate reaches the prompt |
-| `wait: 3d` / `wait: event` | hold for a duration, or until something POSTs the run's event URL |
+| `wait: 3d` / `wait: until publish_at` / `wait: event` | hold for a duration, until a time, or until something POSTs the run's event URL |
 | `retry: <n>` | attempts after the first, up to 5 |
 | `on-fail: <agent>` | another agent takes the work over, with the failure as context |
 | `verify: <command>` | a shell command, or `contains:` / `matches:` / `file:` / `judge:` |
