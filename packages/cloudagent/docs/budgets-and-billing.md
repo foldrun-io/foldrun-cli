@@ -427,8 +427,8 @@ their own limits are built:
 | size | compute at once | one sandbox, at most | projects | runs waiting | queue lane |
 |---|---|---|---|---|---|
 | **none / Starter** | 2 vCPU · 4 GiB · 20 GiB disk | 2 vCPU · 4 GiB · 10 GiB disk | 2 | 10 | normal |
-| **Pro** | 4 vCPU · 8 GiB · 40 GiB disk | 4 vCPU · 8 GiB · 20 GiB disk | 5 | 100 | normal |
-| **Max / Ultra** | 16 vCPU · 32 GiB · 160 GiB disk | 8 vCPU · 16 GiB · 40 GiB disk | unlimited | 400 | fast |
+| **Pro** | 4 vCPU · 16 GiB · 40 GiB disk | 4 vCPU · 14 GiB · 20 GiB disk | 5 | 100 | normal |
+| **Max / Ultra** | 16 vCPU · 32 GiB · 160 GiB disk | 8 vCPU · 32 GiB · 40 GiB disk | unlimited | 400 | fast |
 
 The platform's operator can raise any of these for one organization.
 

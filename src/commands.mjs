@@ -40806,6 +40806,11 @@ async function usageRatesCmd(flags) {
       console.log(`  ${d.plan?.id === p.id ? c.green("●") : c.dim("○")} ${pad(p.name, 8)} ${pad(`$${p.priceUsd}/mo`, 9)} ${typeof p.storageGb === "number" ? pad(`${p.storageGb} GB`, 8) : ""}`);
     }
     if (cat.example) console.log(`\n  ${c.dim(`a default step (${cat.example.vcpu} vCPU, ${cat.example.memGiB} GiB) costs about ${creditsText(cat.example.creditsPerHour)} credits an hour`)}`);
+    const sizes = Array.isArray(cat.sizes) ? cat.sizes : [];
+    if (sizes.length) {
+      console.log(`\n  ${c.bold("ready sizes")}  ${c.dim("for an agent's compute:, or write your own")}`);
+      for (const z of sizes) console.log(`  ${pad(`compute: {vcpu: ${z.vcpu}, memory: ${z.memGiB}Gi}`, 36)} ${c.dim(`${creditsText(z.creditsPerHour)} credits an hour`)}`);
+    }
     // The platform tools at the console's prices (FOL-569: extract per page,
     // scanned page and minute it read; a unit the operator has not priced is
     // not for sale).
